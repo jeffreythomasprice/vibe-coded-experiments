@@ -122,10 +122,10 @@ pub(crate) fn icon_prompt(icons: &[&Icon], cols: u32, rows: u32, notes: &Notes) 
         .zip(0u32..)
         .map(|(icon, i)| {
             format!(
-                "- row {}, column {}: {}. {}",
+                // No name: the model writes it under the picture.
+                "- row {}, column {}: {}",
                 i / cols + 1,
                 i % cols + 1,
-                icon.name.to_lowercase(),
                 notes.get(&icon.id).unwrap_or(&icon.description),
             )
         })

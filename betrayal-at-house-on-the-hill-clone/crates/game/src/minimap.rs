@@ -4,7 +4,7 @@
 use camera::{Camera, Rect};
 use glam::{Vec2, vec2};
 
-use crate::map_view::ui_scale;
+use crate::ui::ui_scale;
 
 /// The most of the window it takes, along each axis.
 const SHARE: f32 = 0.3;

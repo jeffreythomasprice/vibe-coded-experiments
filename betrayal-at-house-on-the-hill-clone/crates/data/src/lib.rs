@@ -12,6 +12,7 @@ mod generated {
 }
 pub use generated::*;
 
+mod cards;
 mod pose;
 pub use pose::{Action, Facing, Frame, Pose};
 
@@ -55,6 +56,8 @@ pub enum Invalid {
     StatOrder(&'static str),
     #[error("stats: a track needs at least 2 values, not {0}")]
     StatLength(u32),
+    #[error("card {card}: {problem}")]
+    Card { card: String, problem: &'static str },
 }
 
 impl DoorCount {
@@ -166,7 +169,7 @@ impl GameData {
                 return Err(Invalid::Things { room, min, max });
             }
         }
-        Ok(())
+        self.validate_cards()
     }
 }
 
@@ -246,6 +249,20 @@ mod tests {
     }
 
     #[test]
+    fn both_decks_have_cards_and_every_card_has_a_picture() -> Result<(), ParseError> {
+        let data = real()?;
+        assert_eq!(data.all_icons().len(), data.icons.len() + data.cards.len());
+        for (i, card) in data.cards.iter().enumerate() {
+            let id = card.id();
+            assert!(
+                !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{i} {id}: bad id"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rooms_only_name_what_exists() -> Result<(), ParseError> {
         let data = real()?;
         let texture = |id: &str, surfaces: &[Surface]| {
@@ -310,8 +327,8 @@ mod tests {
     fn door_counts() -> Result<(), ParseError> {
         let parse = |doors: &str| {
             format!(
-                "characters = []\nthings = []\ntextures = []\nicons = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
-                 areas = []\ndescription = \"\"\ntags = []\nsignature = \"\"\n\
+                "characters = []\nthings = []\ntextures = []\nicons = []\ncards = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
+                 areas = []\ncard = \"event\"\ndescription = \"\"\ntags = []\nsignature = \"\"\n\
                  doors = {doors}\nlayout = {{ style = \"open\" }}\n[stats]\nlength = 8\n\
                  good = {{ lowest = [2, 3], highest = [7, 8] }}\n\
                  average = {{ lowest = [2, 3], highest = [5, 6] }}\n\

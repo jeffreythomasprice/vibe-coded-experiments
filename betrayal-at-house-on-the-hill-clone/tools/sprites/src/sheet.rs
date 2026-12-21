@@ -124,7 +124,8 @@ impl Request {
         ids: &[String],
         cols: u32,
     ) -> Result<Self, SpriteError> {
-        let find = |id: &String| data.icons.iter().find(|icon| &icon.id == id);
+        let all = data.all_icons();
+        let find = |id: &String| all.iter().find(|icon| &icon.id == id);
         let unknown: Vec<_> = ids
             .iter()
             .filter(|id| find(id).is_none())

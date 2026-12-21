@@ -14,7 +14,7 @@ mod wander;
 pub use wander::REST;
 
 /// Cells walked a second.
-pub const SPEED: f32 = 6.0;
+pub const SPEED: f32 = 9.0;
 
 /// Seconds each idle frame is held.
 const BREATH: f32 = 0.6;

@@ -243,6 +243,7 @@ impl House {
         from: Location,
         goal: Option<Location>,
         within: Option<(Area, Pos)>,
+        extra: &dyn Fn(Area, Pos) -> u32,
     ) -> HashMap<Location, Reached> {
         let portals = self.portal_map();
         let start = Reached {
@@ -280,7 +281,11 @@ impl House {
             };
             for step in ways.into_iter().filter(inside) {
                 let to = step.to();
-                let entered = u32::from((to.area, to.pos) != (here.area, here.pos));
+                let entered = if (to.area, to.pos) == (here.area, here.pos) {
+                    0
+                } else {
+                    1 + extra(to.area, to.pos)
+                };
                 let cost = (rooms + entered, steps + 1);
                 let better = reached
                     .get(&to)
@@ -306,14 +311,23 @@ impl House {
     /// The way from `from` to `to` through the fewest rooms, and then the fewest steps,
     /// or `None` if there is no way.
     pub fn path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
-        steps_to(&self.search(from, Some(to), None), to)
+        steps_to(&self.search(from, Some(to), None, &|_, _| 0), to)
     }
 
     /// The fewest rooms that have to be entered to get from `from` to each room that can
     /// be got to. Going through a portal enters a room.
     pub fn room_hops(&self, from: Location) -> HashMap<(Area, Pos), u32> {
+        self.room_costs(from, |_, _| 0)
+    }
+
+    /// Like [`Self::room_hops`], where entering some rooms costs `extra` more.
+    pub fn room_costs(
+        &self,
+        from: Location,
+        extra: impl Fn(Area, Pos) -> u32,
+    ) -> HashMap<(Area, Pos), u32> {
         let mut hops = HashMap::new();
-        for (at, reached) in self.search(from, None, None) {
+        for (at, reached) in self.search(from, None, None, &extra) {
             hops.entry((at.area, at.pos))
                 .and_modify(|fewest: &mut u32| *fewest = (*fewest).min(reached.rooms))
                 .or_insert(reached.rooms);
@@ -324,7 +338,7 @@ impl House {
     /// Like [`Self::path`], by a way that stays in the room `from` is in.
     pub fn room_path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
         steps_to(
-            &self.search(from, Some(to), Some((from.area, from.pos))),
+            &self.search(from, Some(to), Some((from.area, from.pos)), &|_, _| 0),
             to,
         )
     }
@@ -332,7 +346,7 @@ impl House {
     /// The fewest steps to each cell of the room `from` is in that can be got to
     /// without leaving it.
     pub fn room_distances(&self, from: Location) -> HashMap<Location, u32> {
-        let reached = self.search(from, None, Some((from.area, from.pos)));
+        let reached = self.search(from, None, Some((from.area, from.pos)), &|_, _| 0);
         reached
             .keys()
             .filter_map(|&to| Some((to, steps_to(&reached, to)?.len() as u32)))
@@ -343,6 +357,19 @@ impl House {
     pub fn is_door(&self, at: Location) -> bool {
         self.room_at(at)
             .is_some_and(|(_, room)| room.plan.cells.get(at.col, at.row) == Cell::Door)
+    }
+
+    /// The cell of the doorway on `side` of a room that can be stood on, if any.
+    pub fn doorway(&self, area: Area, pos: Pos, side: Side) -> Option<Location> {
+        side.door_cells()
+            .into_iter()
+            .map(|(col, row)| Location {
+                area,
+                pos,
+                col,
+                row,
+            })
+            .find(|&at| self.is_standable(at))
     }
 
     /// The cells of a room that can be stood on, row by row.

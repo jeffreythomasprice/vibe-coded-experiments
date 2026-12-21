@@ -69,29 +69,16 @@ pub struct Placement {
     pub turns: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndReason {
-    DeckEmpty,
-    NoPlacements,
-}
-
-impl EndReason {
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::DeckEmpty => "The deck is empty",
-            Self::NoPlacements => "All remaining rooms have no valid placement options",
-        }
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum HouseError {
-    #[error("no room is waiting to be placed")]
-    Finished,
+    #[error("no room will ever fit there")]
+    NeverFits,
     #[error("the room cannot go there")]
     Illegal(Placement),
     #[error("there is no room to start the {} with", .0.title())]
     NoStart(Area),
+    #[error("there is no blocked door to open there")]
+    NotBlocked,
     #[error(transparent)]
     Generate(#[from] GenError),
 }
@@ -101,14 +88,12 @@ pub struct House {
     boards: [Board; 4],
     /// Drawn from the end.
     deck: Vec<Tile>,
-    /// Tiles that had nowhere to go when drawn.
+    /// Tiles that did not fit the place they were drawn for.
     discard: Vec<Tile>,
-    current: Option<Tile>,
-    ended: Option<EndReason>,
 }
 
 impl House {
-    /// Starts each board with a random room and draws the first tile from the rest.
+    /// Starts each board with a random room.
     pub fn new(data: &GameData, rng: &mut fastrand::Rng) -> Result<Self, HouseError> {
         let mut deck = Vec::with_capacity(data.rooms.len());
         for room in &data.rooms {
@@ -126,15 +111,11 @@ impl House {
             start(board, &mut deck, data, rng)?;
         }
 
-        let mut house = Self {
+        Ok(Self {
             boards,
             deck,
             discard: Vec::new(),
-            current: None,
-            ended: None,
-        };
-        house.draw(rng);
-        Ok(house)
+        })
     }
 
     pub fn boards(&self) -> &[Board] {
@@ -145,13 +126,9 @@ impl House {
         self.boards.iter().find(|board| board.area() == area)
     }
 
-    /// The tile waiting to be placed, not turned.
-    pub fn current(&self) -> Option<&Tile> {
-        self.current.as_ref()
-    }
-
-    pub fn ended(&self) -> Option<EndReason> {
-        self.ended
+    /// Whether every room has been placed.
+    pub fn ended(&self) -> bool {
+        self.deck.is_empty() && self.discard.is_empty()
     }
 
     pub fn deck_len(&self) -> usize {
@@ -162,85 +139,135 @@ impl House {
         self.discard.len()
     }
 
-    /// Every legal way to place `tile`.
-    pub fn placements<'a>(&'a self, tile: &'a Tile) -> impl Iterator<Item = Placement> + 'a {
-        self.boards
-            .iter()
-            .filter(|board| tile.areas.contains(&board.area()))
-            .flat_map(move |board| {
-                board.openings().into_iter().flat_map(move |pos| {
-                    (0..4)
-                        .filter(move |&turns| board.accepts(pos, &tile.turned(turns)))
-                        .map(move |turns| Placement {
-                            area: board.area(),
-                            pos,
-                            turns,
-                        })
-                })
-            })
-    }
-
-    /// Whether the current tile can be placed like this.
-    pub fn is_legal(&self, placement: Placement) -> bool {
-        let Some(tile) = &self.current else {
-            return false;
+    /// The quarter turns of `tile` that let it be placed at `pos`, entered through the
+    /// door on its side `entry`.
+    pub fn turns_for(&self, tile: &Tile, area: Area, pos: Pos, entry: Side) -> Vec<u8> {
+        let Some(board) = self.board(area) else {
+            return Vec::new();
         };
-        tile.areas.contains(&placement.area)
-            && self
-                .board(placement.area)
-                .is_some_and(|board| board.accepts(placement.pos, &tile.turned(placement.turns)))
-    }
-
-    /// Places the current tile, generating the room's inside, and draws the next one.
-    pub fn place(
-        &mut self,
-        data: &GameData,
-        placement: Placement,
-        rng: &mut fastrand::Rng,
-    ) -> Result<(), HouseError> {
-        let tile = self.current.as_ref().ok_or(HouseError::Finished)?;
-        if !self.is_legal(placement) {
-            return Err(HouseError::Illegal(placement));
+        if !tile.areas.contains(&area) {
+            return Vec::new();
         }
-        let tile = tile.turned(placement.turns);
-        let board = self
-            .boards
-            .iter_mut()
-            .find(|board| board.area() == placement.area)
-            .ok_or(HouseError::Illegal(placement))?;
-        board.insert(data, placement.pos, tile, &[], rng)?;
-        self.current = None;
-        self.draw(rng);
-        Ok(())
+        (0..4)
+            .filter(|&turns| {
+                let turned = tile.turned(turns);
+                turned.doors.contains(&entry) && board.accepts(pos, &turned)
+            })
+            .collect()
     }
 
-    fn can_place(&self, tile: &Tile) -> bool {
-        self.placements(tile).next().is_some()
-    }
-
-    /// Draws until a tile that fits somewhere turns up, or ends the game.
-    fn draw(&mut self, rng: &mut fastrand::Rng) {
+    /// Draws rooms until one fits at `pos`, to be entered through its side `entry`. The
+    /// ones that do not go to the discard pile, which is shuffled back in when the deck
+    /// runs out. If no room left will ever fit, that is [`HouseError::NeverFits`], and
+    /// the caller should board the position up.
+    pub fn draw_for(
+        &mut self,
+        area: Area,
+        pos: Pos,
+        entry: Side,
+        rng: &mut fastrand::Rng,
+    ) -> Result<Tile, HouseError> {
         loop {
             if let Some(tile) = self.deck.pop() {
-                if self.can_place(&tile) {
-                    self.current = Some(tile);
-                    return;
+                if !self.turns_for(&tile, area, pos, entry).is_empty() {
+                    return Ok(tile);
                 }
-                tracing::debug!(room = %tile.room, "nowhere to go; discarded");
+                tracing::debug!(room = %tile.room, "does not fit; discarded");
                 self.discard.push(tile);
-            } else if self.discard.is_empty() {
-                self.ended = Some(EndReason::DeckEmpty);
-                return;
-            } else if self.discard.iter().any(|tile| self.can_place(tile)) {
+            } else if self
+                .discard
+                .iter()
+                .any(|tile| !self.turns_for(tile, area, pos, entry).is_empty())
+            {
                 tracing::debug!(tiles = self.discard.len(), "reshuffling the discard pile");
                 self.deck.append(&mut self.discard);
                 rng.shuffle(&mut self.deck);
             } else {
-                self.ended = Some(EndReason::NoPlacements);
-                return;
+                return Err(HouseError::NeverFits);
             }
         }
     }
+
+    /// Boards up an empty position that no room will ever fit.
+    pub fn board_up(&mut self, area: Area, pos: Pos) {
+        if let Some(board) = self.boards.iter_mut().find(|board| board.area() == area) {
+            board.kill(pos);
+        }
+    }
+
+    /// Puts a drawn `tile` down, turned, generating the room's inside. `entry` is the
+    /// side it is to be entered through.
+    pub fn place(
+        &mut self,
+        data: &GameData,
+        tile: &Tile,
+        placement: Placement,
+        entry: Side,
+        rng: &mut fastrand::Rng,
+    ) -> Result<(), HouseError> {
+        let Placement { area, pos, turns } = placement;
+        if !self
+            .turns_for(tile, area, pos, entry)
+            .contains(&(turns % 4))
+        {
+            return Err(HouseError::Illegal(placement));
+        }
+        let board = self
+            .boards
+            .iter_mut()
+            .find(|board| board.area() == area)
+            .ok_or(HouseError::Illegal(placement))?;
+        board.insert(data, pos, tile.turned(turns), &[], rng)?;
+        Ok(())
+    }
+
+    /// The sides of the room at `pos` whose doors face a neighbour's wall, which
+    /// [`Self::open_door`] can open.
+    pub fn openable_doors(&self, area: Area, pos: Pos) -> Vec<Side> {
+        let Some(board) = self.board(area) else {
+            return Vec::new();
+        };
+        let mut sides = board.blocked_doors(pos);
+        sides.retain(|&side| board.room(pos.neighbor(side)).is_some());
+        sides
+    }
+
+    /// Makes a door in the neighbour that the door on `side` of the room at `pos` faces.
+    /// The neighbour's inside is made again; returns where it is.
+    pub fn open_door(
+        &mut self,
+        data: &GameData,
+        area: Area,
+        pos: Pos,
+        side: Side,
+        rng: &mut fastrand::Rng,
+    ) -> Result<Pos, HouseError> {
+        if !self.openable_doors(area, pos).contains(&side) {
+            return Err(HouseError::NotBlocked);
+        }
+        let neighbor = pos.neighbor(side);
+        let stairs = if neighbor == Pos::ORIGIN {
+            stairs_of(area)
+        } else {
+            Vec::new()
+        };
+        let board = self
+            .boards
+            .iter_mut()
+            .find(|board| board.area() == area)
+            .ok_or(HouseError::NotBlocked)?;
+        board.add_door(data, neighbor, side.opposite(), &stairs, rng)?;
+        Ok(neighbor)
+    }
+}
+
+/// The staircases in the starting room of `area`.
+fn stairs_of(area: Area) -> Vec<&'static str> {
+    STAIR_LINKS
+        .iter()
+        .filter(|&&(a, b, _)| a == area || b == area)
+        .map(|&(_, _, id)| id)
+        .collect()
 }
 
 /// Puts the first room of the deck that will do on `board`.
@@ -251,11 +278,7 @@ fn start(
     rng: &mut fastrand::Rng,
 ) -> Result<(), HouseError> {
     let area = board.area();
-    let stairs: Vec<&str> = STAIR_LINKS
-        .iter()
-        .filter(|&&(a, b, _)| a == area || b == area)
-        .map(|&(_, _, id)| id)
-        .collect();
+    let stairs = stairs_of(area);
     for index in 0..deck.len() {
         let tile = &deck[index];
         if !tile.areas.contains(&area) || tile.doors.len() < START_DOORS {

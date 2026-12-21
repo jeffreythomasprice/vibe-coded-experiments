@@ -103,6 +103,7 @@ fn key(code: KeyCode) -> Option<Key> {
         KeyCode::KeyQ => Key::TurnLeft,
         KeyCode::KeyE => Key::TurnRight,
         KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter => Key::EndTurn,
+        KeyCode::Escape => Key::Cancel,
         _ => return None,
     })
 }
@@ -131,8 +132,8 @@ impl Graphics {
     fn draw(&mut self) -> bool {
         let time = now();
         let viewport = self.renderer.viewport();
-        self.demo
-            .update((time - self.last_frame).min(MAX_STEP), viewport);
+        let dt = (time - self.last_frame).min(MAX_STEP);
+        self.demo.update(dt, viewport, self.renderer.sprites_mut());
         self.last_frame = time;
 
         let mut world = DrawList::new(self.renderer.sprites());

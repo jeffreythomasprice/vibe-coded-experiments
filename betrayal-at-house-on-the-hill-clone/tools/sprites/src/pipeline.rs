@@ -35,10 +35,9 @@ fn missing_things<'a>(paths: &Paths, data: &'a GameData) -> Result<Vec<&'a Thing
         .collect())
 }
 
-fn missing_icons<'a>(paths: &Paths, data: &'a GameData) -> Result<Vec<&'a Icon>, SpriteError> {
+fn missing_icons<'a>(paths: &Paths, icons: &'a [Icon]) -> Result<Vec<&'a Icon>, SpriteError> {
     let covered = covered(paths)?;
-    Ok(data
-        .icons
+    Ok(icons
         .iter()
         .filter(|icon| !covered.contains(&icon.id))
         .collect())
@@ -75,7 +74,7 @@ pub fn plan_text(paths: &Paths) -> Result<String, SpriteError> {
         // Writing to a String cannot fail.
         let _ = writeln!(text, "{w}x{h} cols={}: {}", sheet.cols, sheet.ids.join(" "));
     }
-    for sheet in icon_sheets(&missing_icons(paths, &data)?, false)? {
+    for sheet in icon_sheets(&missing_icons(paths, &data.all_icons())?, false)? {
         let _ = writeln!(text, "icons cols={}: {}", sheet.cols, sheet.ids.join(" "));
     }
     let _ = writeln!(text, "textures: {}", missing_textures(paths, &data).len());
@@ -269,7 +268,8 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
             tracing::warn!(path = %sheet.display(), "skipping a sheet with no manifest");
         }
     }
-    let icons = cut.take(data.icons.iter().map(|icon| icon.id.as_str()));
+    let all_icons = data.all_icons();
+    let icons = cut.take(all_icons.iter().map(|icon| icon.id.as_str()));
     icons.save(&paths.icons)?;
     cut.save(&paths.things)?;
     for t in &data.textures {
@@ -296,7 +296,7 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
     summary(
         "icons",
         &paths.icons,
-        data.icons.iter().map(|icon| &icon.id).collect(),
+        all_icons.iter().map(|icon| &icon.id).collect(),
     );
     summary(
         "things",
@@ -315,10 +315,11 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
 pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
     let data = paths.data()?;
     create_dir(&paths.texture_raw)?;
+    let all_icons = data.all_icons();
     let wanted = Wanted {
         things: missing_things(paths, &data)?,
         textures: missing_textures(paths, &data),
-        icons: missing_icons(paths, &data)?,
+        icons: missing_icons(paths, &all_icons)?,
         characters: character::missing(paths, &data.characters)?,
     };
     generate_all(paths, &data, wanted, jobs, false)?;
@@ -385,7 +386,8 @@ pub fn redo(
         .iter()
         .filter(|t| ids.contains(&t.id))
         .collect();
-    let icons: Vec<_> = data.icons.iter().filter(|i| ids.contains(&i.id)).collect();
+    let all_icons = data.all_icons();
+    let icons: Vec<_> = all_icons.iter().filter(|i| ids.contains(&i.id)).collect();
     let characters: Vec<_> = data
         .characters
         .iter()

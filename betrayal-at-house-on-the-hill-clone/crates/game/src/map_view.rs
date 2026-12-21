@@ -2,29 +2,30 @@
 //! space, where they stay the same size at any zoom.
 
 use camera::{Camera, Rect};
+use cards::{Target, item_rules};
 use glam::{Vec2, vec2};
-use house::{Link, Placement, Pos, Tile};
+use house::{Link, Pos};
 use rooms::Side;
 use stats::{Stat, Track};
 
+use crate::card_view::target_prompt;
 use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
-use crate::map::{Map, Member, Spot};
+use crate::map::{Map, Member, Opening, Reveal, Spot};
 use crate::minimap::MINIMAP_PAD;
+use crate::panel_view::{STAT_NAMES, STAT_ROW, STATS_HEADER, STATS_PAD, TRACK_STEP};
 use crate::room_view::{THING_LAYER, XRAY_LAYER};
+use crate::ui::layout::rect;
+use crate::ui::theme::{self, BACKING, DIMMED};
+use crate::ui::widgets::{self, Button, Style};
+use crate::ui::{self, PANEL_LAYER, TOOLTIP_LAYER, UI_LAYER, label, ui_scale, wrap};
 
 /// Over what hangs on the walls, and under the floor things.
 const EXIT_LAYER: i32 = THING_LAYER - 1;
 const PREVIEW_LAYER: i32 = 50;
-pub(crate) const UI_LAYER: i32 = 100;
 
-const BACKING: Color = [0, 0, 0, 190];
-/// Nearly solid, as the stats go over text.
-const STATS_BACKING: Color = [10, 10, 14, 245];
-const DIMMED: Color = [150, 145, 135, 255];
 const LEGAL_OUTLINE: Color = [200, 220, 160, 110];
 const PREVIEW_FILL: Color = [110, 140, 220, 90];
-const ILLEGAL_FILL: Color = [220, 60, 60, 110];
 /// Over a placed room that the active character can get to.
 const REACH_FILL: Color = [200, 220, 160, 60];
 const CONNECTS: Color = [80, 220, 100, 255];
@@ -57,22 +58,12 @@ const XRAY_ALPHA: u8 = 90;
 /// Rooms narrower than this on screen go without their names.
 const NAMED_FROM: f32 = 40.0;
 
-/// Over the rest of the interface.
-const STATS_LAYER: i32 = UI_LAYER + 1;
-/// The column of stat names, wide enough for the longest.
-const STAT_NAMES: f32 = 80.0;
-/// Between the points of a stat track.
-const TRACK_STEP: f32 = 18.0;
-/// The height of one stat: the arrow, the track and its numbers.
-const STAT_ROW: f32 = 34.0;
-/// Above the first stat, for the character's name.
-const STATS_HEADER: f32 = 22.0;
-const STATS_PAD: f32 = 8.0;
 /// The width and height of an icon.
 const ICON: f32 = 16.0;
 
 const HELP: &str = "Click a room: move there  Click a space: place room  Space: end turn  \
-    Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan  Click a portrait: find them";
+    Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan  Click a portrait: stats and \
+    items  Esc: close";
 
 /// The text shown for what the pointer is over.
 struct Hover {
@@ -91,7 +82,7 @@ impl Hover {
         let size = screen.viewport / screen.scale;
         let x = top.x.min(size.x - half).max(half);
         let y = top.y.min(size.y - height).max(2.0);
-        label(ui, font, &self.lines, vec2(x, y), 1.0);
+        label(ui, font, &self.lines, vec2(x, y), 1.0, UI_LAYER);
     }
 }
 
@@ -123,49 +114,6 @@ impl Screen {
     }
 }
 
-/// Whole, so that text stays crisp.
-pub(crate) fn ui_scale(viewport: Vec2) -> f32 {
-    if viewport.y >= 720.0 { 2.0 } else { 1.0 }
-}
-
-/// Breaks `text` between words so that no line is wider than `width`, if words allow.
-pub(crate) fn wrap(
-    list: &DrawList,
-    font: FontId,
-    text: &str,
-    scale: f32,
-    width: f32,
-) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for word in text.split_whitespace() {
-        match lines.last_mut() {
-            Some(line) if list.text_width(font, &format!("{line} {word}"), scale) <= width => {
-                line.push(' ');
-                line.push_str(word);
-            }
-            _ => lines.push(word.to_owned()),
-        }
-    }
-    lines
-}
-
-/// Text on a dark box, with the middle of its top at `top`.
-pub(crate) fn label(list: &mut DrawList, font: FontId, lines: &[String], top: Vec2, scale: f32) {
-    let line_height = 10.0 * scale;
-    for (row, line) in lines.iter().enumerate() {
-        let width = list.text_width(font, line, scale);
-        let at = (top + vec2(-width / 2.0, row as f32 * line_height)).round();
-        let pad = Vec2::splat(scale);
-        list.rect(
-            at - pad,
-            vec2(width, 8.0 * scale) + 2.0 * pad,
-            BACKING,
-            UI_LAYER,
-        );
-        list.text(font, line, at, scale, WHITE, UI_LAYER);
-    }
-}
-
 /// One of the interface's icons over the stats, with the `origin` part of it at `at`.
 fn icon(list: &mut DrawList, id: SpriteId, at: Vec2, origin: Vec2, tint: Color) {
     let Some(size) = list.sprite_size(id) else {
@@ -175,7 +123,7 @@ fn icon(list: &mut DrawList, id: SpriteId, at: Vec2, origin: Vec2, tint: Color) 
     sprite.scale = Vec2::splat(ICON) / size;
     sprite.origin = origin;
     sprite.tint = tint;
-    sprite.layer = STATS_LAYER;
+    sprite.layer = PANEL_LAYER;
     list.sprite(sprite);
 }
 
@@ -216,18 +164,105 @@ impl Map {
         let layout = Layout::new(&self.house);
         self.draw_boards(world, ui, screen, &layout);
         for (index, member) in self.party.iter().enumerate() {
-            self.draw_member(world, screen, &layout, member, index == self.active);
+            if !member.dead {
+                self.draw_member(world, screen, &layout, member, index == self.active);
+            }
         }
-        let hover = self.draw_current(world, screen, &layout);
+        let mut hover = if self.card.is_none() {
+            self.draw_current(world, screen, &layout)
+        } else {
+            self.draw_targets(world, screen, &layout);
+            None
+        };
+        // Under the bars, which stay on top of whatever the view is over.
+        let tip = self.draw_markers(ui, screen);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
-        self.draw_end_turn(ui, screen);
-        // Last, so nothing covers it.
+        self.draw_buttons(ui, screen);
+        // What a room holds is said in place of what it costs to get there.
+        if tip.is_some() {
+            hover = None;
+        }
         if let Some(hover) = hover {
             hover.draw(ui, self.font, screen);
         }
-        if let Some(index) = self.hovered_portrait(screen.viewport) {
+        self.draw_card(ui, screen);
+        if let Some((text, anchor)) = tip {
+            let window = screen.viewport / screen.scale;
+            widgets::tooltip(ui, self.font, &text, anchor, window);
+        }
+        // Last, so nothing covers it.
+        if let Some(index) = self.shown_panel() {
             self.draw_stats(ui, screen, index);
+        }
+    }
+
+    /// The open card with its dice, or what it wants picked.
+    fn draw_card(&self, ui: &mut DrawList, screen: &Screen) {
+        let size = screen.viewport / screen.scale;
+        if let Some(target) = self.targeting() {
+            let lines = wrap(
+                ui.table(),
+                self.font,
+                target_prompt(target),
+                1.0,
+                size.x - 16.0,
+            );
+            let top = vec2(size.x / 2.0, size.y - 60.0).round();
+            label(ui, self.font, &lines, top, 1.0, TOOLTIP_LAYER);
+        }
+        let Some(layout) = self.card_layout(ui.table(), screen.viewport) else {
+            return;
+        };
+        // Once resolved, the card keeps the color of whoever it was last about.
+        let member = self.card.as_ref().and_then(|card| {
+            let resolution = &card.resolution;
+            resolution
+                .member()
+                .or_else(|| resolution.rolled().map(|rolled| rolled.member))
+        });
+        let member = self.party.get(member.unwrap_or(self.active));
+        let edge = member.map_or(theme::EDGE, |member| member.color);
+        let pointer = self.cursor.map(|at| at / screen.scale);
+        layout.draw(ui, self.font, edge, pointer);
+        if let Some(dice) = &self.dice {
+            let across = (layout.panel.min.x + layout.panel.max.x) / 2.0;
+            dice.draw(ui, across.round(), layout.dice_top);
+        }
+    }
+
+    /// Highlights what can be picked for the open card.
+    fn draw_targets(&self, world: &mut DrawList, screen: &Screen, layout: &Layout) {
+        let Some(target) = self.targeting() else {
+            return;
+        };
+        let member = self.card.as_ref().and_then(|card| card.resolution.member());
+        let Some(here) = member.and_then(|index| self.room_of(index)) else {
+            return;
+        };
+        let pointer = self
+            .pointer_on_map(screen.viewport)
+            .map(|at| screen.camera.screen_to_world(at, screen.viewport));
+        let over = |rect| pointer.is_some_and(|at| ui::contains(rect, at));
+        match target {
+            Target::Doorway => {
+                for (_, rect) in self.doorways(here) {
+                    let fill = if over(rect) { PREVIEW_FILL } else { REACH_FILL };
+                    world.rect(rect.min, rect.max - rect.min, fill, PREVIEW_LAYER);
+                    widgets::outline(world, rect, theme::ACCENT, PREVIEW_LAYER);
+                }
+            }
+            Target::Room => {
+                let Some((column, board)) = layout.column(here.0).zip(self.house.board(here.0))
+                else {
+                    return;
+                };
+                for (pos, _) in board.rooms() {
+                    let room = rect(column.origin(pos), Vec2::splat(ROOM));
+                    let fill = if over(room) { PREVIEW_FILL } else { REACH_FILL };
+                    world.rect(room.min, room.max - room.min, fill, PREVIEW_LAYER);
+                }
+            }
         }
     }
 
@@ -253,7 +288,7 @@ impl Map {
                 }
                 if screen.length(ROOM) >= NAMED_FROM {
                     let width = screen.length(ROOM) - 4.0;
-                    let lines = wrap(ui, self.font, &room.tile.name, 1.0, width);
+                    let lines = wrap(ui.table(), self.font, &room.tile.name, 1.0, width);
                     // Zoomed far out, a long name is wider than its room. Lower every other
                     // one, so that neighbours do not run together.
                     let crowded = lines
@@ -266,7 +301,7 @@ impl Map {
                         TILE * 1.25
                     };
                     let top = screen.at(origin + vec2(ROOM / 2.0, down));
-                    label(ui, self.font, &lines, top, 1.0);
+                    label(ui, self.font, &lines, top, 1.0, UI_LAYER);
                 }
             }
             let middle = (column.left + column.right) / 2.0;
@@ -277,10 +312,10 @@ impl Map {
             } else {
                 2.0
             };
-            let title = wrap(ui, self.font, area.title(), scale, width);
+            let title = wrap(ui.table(), self.font, area.title(), scale, width);
             let height = 10.0 * scale * title.len() as f32 + 2.0;
             let above = screen.at(vec2(middle, layout.top)) - vec2(0.0, height);
-            label(ui, self.font, &title, above, scale);
+            label(ui, self.font, &title, above, scale, UI_LAYER);
         }
     }
 
@@ -350,6 +385,7 @@ impl Map {
         let under = cursor.map(|at| screen.camera.screen_to_world(at, screen.viewport));
         // Over a placed room a click moves the active character, so leave the room in view.
         let placed = under
+            .filter(|_| self.reveal.is_none())
             .and_then(|under| layout.pick(under))
             .filter(|&(area, pos)| {
                 let board = self.house.board(area);
@@ -365,16 +401,45 @@ impl Map {
             })
         });
 
-        let Some(tile) = self.house.current() else {
-            return hover;
-        };
+        // A room is being discovered: its position is settled, and once a room has been
+        // drawn for it, so are its doors.
+        if let Some((opening, tile)) = self.reveal.as_ref().and_then(Reveal::shown) {
+            let (column, board) = layout
+                .column(opening.area)
+                .zip(self.house.board(opening.area))?;
+            let origin = column.origin(opening.pos);
+            let lines = match tile {
+                None => {
+                    placeholder(world, origin, PREVIEW_FILL, &[]);
+                    return hover;
+                }
+                Some(tile) => {
+                    let doors: Vec<(Side, Color)> = tile
+                        .turned(self.turns)
+                        .doors
+                        .iter()
+                        .map(|&side| {
+                            let color = match board.link(opening.pos, side) {
+                                Link::Connects => CONNECTS,
+                                Link::Blocked => BLOCKED,
+                                Link::Open | Link::Exit => OPEN,
+                            };
+                            (side, color)
+                        })
+                        .collect();
+                    placeholder(world, origin, PREVIEW_FILL, &doors);
+                    vec![tile.name.clone()]
+                }
+            };
+            return Some(Hover {
+                lines,
+                above: origin + vec2(ROOM / 2.0, 0.0),
+            });
+        }
+
         // At least two device pixels wide.
         let width = (2.0 / screen.camera.zoom).max(TILE / 8.0);
-        let revealable = self
-            .house
-            .placements(tile)
-            .filter(|&placement| self.reveal_cost(placement).is_some());
-        for Placement { area, pos, .. } in revealable {
+        for Opening { area, pos, .. } in self.openings() {
             if let Some(column) = layout.column(area) {
                 let inset = Vec2::splat(width / 2.0);
                 outline(
@@ -388,47 +453,15 @@ impl Map {
             }
         }
 
-        let Some(under) = under.filter(|_| placed.is_none()) else {
-            return hover;
-        };
-        let turned: Tile = tile.turned(self.turns);
-        let mut lines = vec![tile.name.clone()];
-        let origin = match self.hovered(layout, under) {
-            Some(placement) => {
-                let (column, board) = layout
-                    .column(placement.area)
-                    .zip(self.house.board(placement.area))?;
-                let origin = column.origin(placement.pos);
-                let doors: Vec<(Side, Color)> = turned
-                    .doors
-                    .iter()
-                    .map(|&side| {
-                        let color = match board.link(placement.pos, side) {
-                            Link::Connects => CONNECTS,
-                            Link::Blocked => BLOCKED,
-                            // The front door is only on a room already placed.
-                            Link::Open | Link::Exit => OPEN,
-                        };
-                        (side, color)
-                    })
-                    .collect();
-                let fill = if let Some(cost) = self.reveal_cost(placement) {
-                    lines.extend(self.cost_lines(cost));
-                    PREVIEW_FILL
-                } else {
-                    ILLEGAL_FILL
-                };
-                placeholder(world, origin, fill, &doors);
-                origin
-            }
-            None => {
-                let origin = under - Vec2::splat(ROOM / 2.0);
-                let doors: Vec<(Side, Color)> =
-                    turned.doors.iter().map(|&side| (side, OPEN)).collect();
-                placeholder(world, origin, PREVIEW_FILL, &doors);
-                origin
-            }
-        };
+        // Over a spot that a door leads to, which is not known to hold anything yet.
+        let (area, pos) = under
+            .filter(|_| placed.is_none())
+            .and_then(|under| self.hovered(layout, under))?;
+        let opening = self.opening_at(area, pos)?;
+        let origin = layout.column(area)?.origin(pos);
+        placeholder(world, origin, PREVIEW_FILL, &[]);
+        let mut lines = vec!["Unexplored".to_owned()];
+        lines.extend(self.cost_lines(opening.cost));
         Some(Hover {
             lines,
             above: origin + vec2(ROOM / 2.0, 0.0),
@@ -443,48 +476,31 @@ impl Map {
         ]
     }
 
-    fn draw_end_turn(&self, ui: &mut DrawList, screen: &Screen) {
-        let button = self.end_turn_button(screen.viewport);
-        let size = button.max - button.min;
-        let cursor = self.cursor.map(|at| at / screen.scale);
-        let over =
-            cursor.is_some_and(|at| at.cmpge(button.min).all() && at.cmple(button.max).all());
-        ui.rect(button.min, size, BACKING, UI_LAYER);
-        let corners = [
-            button.min,
-            vec2(button.max.x, button.min.y),
-            button.max,
-            vec2(button.min.x, button.max.y),
-        ];
-        let edge = if over { WHITE } else { PORTRAIT_EDGE };
-        for (i, &from) in corners.iter().enumerate() {
-            ui.line(from, corners[(i + 1) % 4], 1.0, edge, UI_LAYER);
+    /// The pictures of what rooms hold, and what to say about the one pointed at.
+    fn draw_markers(&self, ui: &mut DrawList, screen: &Screen) -> Option<(Vec<String>, Rect)> {
+        for marker in self.room_markers(screen.viewport) {
+            let picture = marker.fixture.icon.as_ref();
+            if let Some(&picture) = picture.and_then(|id| self.item_pictures.get(id)) {
+                widgets::slot(ui, marker.rect, picture, theme::EDGE, UI_LAYER);
+            }
         }
-        let text = "End turn";
-        let width = ui.text_width(self.font, text, 1.0);
-        let at = (button.min + (size - vec2(width, 8.0)) / 2.0).round();
-        ui.text(self.font, text, at, 1.0, WHITE, UI_LAYER);
+        self.fixture_tip(screen.viewport)
     }
 
-    /// Where the stats of the member at `index` in `party` go, in UI units: under
-    /// their portrait, and kept on screen.
-    pub(crate) fn stat_panel(&self, index: usize, viewport: Vec2) -> Option<Rect> {
-        let mut portraits = self.portraits(viewport).into_iter();
-        let (_, portrait, side) = portraits.find(|&(at, ..)| at == index)?;
-        let points = self.party.get(index)?.stats.might.values().len() + 1;
-        let size = vec2(
-            2.0 * STATS_PAD + STAT_NAMES + points as f32 * TRACK_STEP,
-            STATS_HEADER + Stat::ALL.len() as f32 * STAT_ROW + STATS_PAD / 2.0,
-        );
-        let right = self.status_width(viewport);
-        let min = vec2(
-            portrait.x.min(right - size.x).max(4.0),
-            portrait.y + side + 6.0,
-        );
-        Some(Rect {
-            min,
-            max: min + size,
-        })
+    /// End turn, and whatever can be used in the room.
+    fn draw_buttons(&self, ui: &mut DrawList, screen: &Screen) {
+        let pointer = self.cursor.map(|at| at / screen.scale);
+        let style = if self.idle() && !self.everyone_dead() {
+            Style::Plain
+        } else {
+            Style::Disabled
+        };
+        let end = self.end_turn_button(screen.viewport);
+        Button::new(end, "End turn", style).draw(ui, self.font, pointer, 1.0, UI_LAYER);
+        for (_, text, rect) in self.fixture_buttons(screen.viewport) {
+            let button = Button::new(rect, text, Style::Go);
+            button.draw(ui, self.font, pointer, 1.0, UI_LAYER);
+        }
     }
 
     fn draw_stats(&self, ui: &mut DrawList, screen: &Screen, index: usize) {
@@ -492,25 +508,76 @@ impl Map {
         let Some((panel, member)) = panel.zip(self.party.get(index)) else {
             return;
         };
-        let edge = Vec2::splat(2.0);
-        let size = panel.max - panel.min;
-        ui.rect(
-            panel.min - edge,
-            size + 2.0 * edge,
-            member.color,
-            STATS_LAYER,
-        );
-        ui.rect(panel.min, size, STATS_BACKING, STATS_LAYER);
-        let title = panel.min + Vec2::splat(STATS_PAD);
-        let name = &member.character.name;
-        ui.text(self.font, name, title, 1.0, WHITE, STATS_LAYER);
+        let area = panel.rect;
+        widgets::panel(ui, area, member.color, PANEL_LAYER);
+        if self.pinned == Some(index) {
+            widgets::outline(ui, area, theme::ACCENT, PANEL_LAYER);
+        }
+        let title = area.min + Vec2::splat(STATS_PAD);
+        let mut name = member.character.name.clone();
+        if member.dead {
+            name.push_str(" (dead)");
+        }
+        ui.text(self.font, &name, title, 1.0, WHITE, PANEL_LAYER);
         for (row, stat) in Stat::ALL.into_iter().enumerate() {
-            let top = panel.min + vec2(STATS_PAD, STATS_HEADER + row as f32 * STAT_ROW);
+            let top = area.min + vec2(STATS_PAD, STATS_HEADER + row as f32 * STAT_ROW);
             let at = top + vec2(0.0, 14.0);
-            ui.text(self.font, stat.name(), at, 1.0, WHITE, STATS_LAYER);
+            ui.text(self.font, stat.name(), at, 1.0, WHITE, PANEL_LAYER);
             // The middle of the death end.
             let start = top + vec2(STAT_NAMES + TRACK_STEP / 2.0, 18.0);
             self.draw_track(ui, start, member.stats.get(stat), member.color);
+        }
+        if let Some(mut at) = panel.conditions {
+            for condition in &member.conditions {
+                ui.text(
+                    self.font,
+                    &condition.name,
+                    at,
+                    1.0,
+                    theme::DANGER,
+                    PANEL_LAYER,
+                );
+                at.y += 10.0;
+            }
+        }
+        let pointer = self.cursor.map(|at| at / screen.scale);
+        let mut hovered = None;
+        for slot in &panel.slots {
+            let Some(item) = member.inventory.get(slot.serial) else {
+                continue;
+            };
+            let over = pointer.is_some_and(|at| ui::contains(slot.rect, at));
+            let usable = index == self.active && self.can_use(item);
+            let edge = if usable && over {
+                WHITE
+            } else if usable {
+                theme::ACCENT
+            } else {
+                theme::EDGE
+            };
+            if let Some(&picture) = self.item_pictures.get(&item.id) {
+                widgets::slot(ui, slot.rect, picture, edge, PANEL_LAYER);
+            }
+            if let Some(drop) = slot.drop {
+                Button::new(drop, "x", Style::Plain).draw(ui, self.font, pointer, 1.0, PANEL_LAYER);
+                if pointer.is_some_and(|at| ui::contains(drop, at)) {
+                    hovered = Some((format!("Drop the {}", item.name), slot.rect));
+                }
+            }
+            if over {
+                let how = if usable { " Click to use." } else { "" };
+                let tip = format!("{}: {}{how}", item.name, item_rules(item));
+                hovered = Some((tip, slot.rect));
+            }
+        }
+        if let Some((tip, over)) = hovered {
+            // Under the whole panel, so as not to hide the other slots.
+            let anchor = rect(
+                vec2(over.min.x, over.min.y),
+                vec2(over.max.x - over.min.x, area.max.y - over.min.y),
+            );
+            let window = screen.viewport / screen.scale;
+            widgets::tooltip(ui, self.font, &[tip], anchor, window);
         }
     }
 
@@ -519,12 +586,12 @@ impl Map {
     fn draw_track(&self, ui: &mut DrawList, start: Vec2, track: &Track, color: Color) {
         let point = |level: usize| start + vec2(level as f32 * TRACK_STEP, 0.0);
         let end = point(track.values().len());
-        ui.line(start, end, 2.0, PORTRAIT_EDGE, STATS_LAYER);
+        ui.line(start, end, 2.0, theme::EDGE, PANEL_LAYER);
         icon(ui, self.skull, start, vec2(0.5, 0.5), WHITE);
         for (level, value) in (1..).zip(track.values()) {
             let at = point(level);
             let tick = at - vec2(1.0, 3.0);
-            ui.rect(tick, vec2(2.0, 6.0), PORTRAIT_EDGE, STATS_LAYER);
+            ui.rect(tick, vec2(2.0, 6.0), theme::EDGE, PANEL_LAYER);
             let text = value.to_string();
             let width = ui.text_width(self.font, &text, 1.0);
             let under = (at + vec2(-width / 2.0, 5.0)).round();
@@ -533,7 +600,7 @@ impl Map {
             } else {
                 DIMMED
             };
-            ui.text(self.font, &text, under, 1.0, shade, STATS_LAYER);
+            ui.text(self.font, &text, under, 1.0, shade, PANEL_LAYER);
         }
         // Clear of the skull, which is taller than a tick.
         let lift = if track.is_dead() { 9.0 } else { 3.0 };
@@ -568,23 +635,17 @@ impl Map {
                 fill(ui, origin + inset, far, MINI_ROOM);
             }
         }
-        if let Some(tile) = self.house.current() {
-            let revealable = self
-                .house
-                .placements(tile)
-                .filter(|&placement| self.reveal_cost(placement).is_some());
-            for Placement { area, pos, .. } in revealable {
-                if let Some(column) = layout.column(area) {
-                    let min = minimap.to_map(column.origin(pos) + inset);
-                    let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
-                    outline(ui, min, side, 1.0, LEGAL_OUTLINE, UI_LAYER);
-                }
+        for Opening { area, pos, .. } in self.openings() {
+            if let Some(column) = layout.column(area) {
+                let min = minimap.to_map(column.origin(pos) + inset);
+                let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
+                outline(ui, min, side, 1.0, LEGAL_OUTLINE, UI_LAYER);
             }
         }
         // The active one last, so their mark is on top.
         let order = self.party.iter().cycle().skip(self.active + 1);
         for (turn, member) in order.take(self.party.len()).enumerate() {
-            let Some(spot) = Spot::of(layout, &member.mob) else {
+            let Some(spot) = Spot::of(layout, &member.mob).filter(|_| !member.dead) else {
                 continue;
             };
             let side = if turn + 1 == self.party.len() {
@@ -607,7 +668,7 @@ impl Map {
     }
 
     /// How far right the status at the top may reach: short of the minimap and its panel.
-    fn status_width(&self, viewport: Vec2) -> f32 {
+    pub(crate) fn status_width(&self, viewport: Vec2) -> f32 {
         self.minimap(viewport).rect.min.x - MINIMAP_PAD - 8.0
     }
 
@@ -638,13 +699,18 @@ impl Map {
 
     fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
         let size = screen.viewport / screen.scale;
-        let status = match (self.house.current(), self.house.ended()) {
-            (Some(tile), _) => {
+        let drawn = self.reveal.as_ref().and_then(Reveal::shown);
+        let status = match drawn {
+            _ if self.everyone_dead() => "Everyone is dead".to_owned(),
+            _ if self.notice().is_some() => self.notice().unwrap_or_default().to_owned(),
+            Some((_, Some(tile))) => {
                 let areas: Vec<&str> = tile.areas.iter().map(|area| area.title()).collect();
-                format!("Next: {} ({})", tile.name, areas.join(", "))
+                let turn = "Q/E turns it, click the spot to place it";
+                format!("{} ({}): {turn}", tile.name, areas.join(", "))
             }
-            (None, Some(reason)) => format!("Placement finished: {}", reason.message()),
-            (None, None) => String::new(),
+            Some((_, None)) => "Drawing a room".to_owned(),
+            None if self.house.ended() => "No rooms are left to discover".to_owned(),
+            None => String::new(),
         };
         let counts = format!(
             "Deck: {}  Discard: {}",
@@ -656,7 +722,7 @@ impl Map {
         let room = self.status_width(screen.viewport);
         let width = room - 16.0;
         // The large font, unless that takes more than two lines or splits no further.
-        let large = wrap(ui, self.font, &status, 2.0, width);
+        let large = wrap(ui.table(), self.font, &status, 2.0, width);
         let fits = large.len() <= 2
             && large
                 .iter()
@@ -664,9 +730,9 @@ impl Map {
         let (scale, lines) = if fits {
             (2.0, large)
         } else {
-            (1.0, wrap(ui, self.font, &status, 1.0, width))
+            (1.0, wrap(ui.table(), self.font, &status, 1.0, width))
         };
-        let counts = wrap(ui, self.font, &counts, 1.0, width);
+        let counts = wrap(ui.table(), self.font, &counts, 1.0, width);
         let portraits = self.portraits(screen.viewport);
         // The active one's name goes beside their portrait, under any waiting their turn.
         let left = 8.0 + PORTRAIT + 10.0;
@@ -677,7 +743,7 @@ impl Map {
             .fold(8.0, f32::max);
         let mut name = self.party.get(self.active).map_or_else(Vec::new, |member| {
             wrap(
-                ui,
+                ui.table(),
                 self.font,
                 &member.character.name,
                 1.0,
@@ -708,9 +774,23 @@ impl Map {
             portrait.scale = Vec2::splat(size / PORTRAIT);
             portrait.layer = UI_LAYER;
             ui.sprite(portrait);
+            if member.dead {
+                let corner = vec2(size, 0.0);
+                let far = min + Vec2::splat(size);
+                let width = (size / 12.0).max(3.0);
+                ui.line(min, far, width, theme::DANGER, UI_LAYER);
+                ui.line(min + corner, far - corner, width, theme::DANGER, UI_LAYER);
+            }
         }
         let under_active = vec2(8.0 + PORTRAIT / 2.0, 8.0 + PORTRAIT + 5.0);
-        label(ui, self.font, &["Active".to_owned()], under_active, 1.0);
+        label(
+            ui,
+            self.font,
+            &["Active".to_owned()],
+            under_active,
+            1.0,
+            UI_LAYER,
+        );
         for (row, line) in name.iter().enumerate() {
             let at = vec2(left, name_top + 10.0 * row as f32);
             ui.text(self.font, line, at, 1.0, PORTRAIT_EDGE, UI_LAYER);
@@ -724,7 +804,7 @@ impl Map {
             ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
         }
 
-        let help = wrap(ui, self.font, HELP, 1.0, size.x - 16.0);
+        let help = wrap(ui.table(), self.font, HELP, 1.0, size.x - 16.0);
         let top = size.y - 10.0 * help.len() as f32 - 6.0;
         ui.rect(
             vec2(0.0, top - 6.0),

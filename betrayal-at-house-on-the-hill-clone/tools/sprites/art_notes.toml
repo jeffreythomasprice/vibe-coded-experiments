@@ -14,6 +14,12 @@ wall_safe = "A small square steel safe door with a combination dial, with a fram
 grand_staircase = "A wide wooden staircase with curved banisters, seen from the front. No black box or walls around it."
 wall_sconce = "An iron wall bracket holding one thick lit candle with a bright orange flame and dripping wax. No wall behind it."
 blocked_door = "A wide, low double wooden doorway nailed shut with several rough planks crossed over it, with visible nail heads. Seen flat from the front, filling the whole width. Only the door and planks, no wall or bricks around it."
+# card icons
+skeleton_key = "A chunky dark iron key with a very thick shaft, two large square teeth and a big white skull as its bow."
+planchette = "A solid flat brown wooden heart shape, point upward, with one round glass lens in the middle. A plain smooth surface with no stripes."
+whispering_choir = "Three separate pale blue ghost heads side by side, each with two black eyes and a round open black mouth."
+falling_plaster = "Several large jagged white chunks of ceiling tumbling downward with small motion lines above them. No paper or sheet."
+scrawled_note = "A torn yellow paper pinned with a nail, covered in a few jagged black zigzag lines. Absolutely no letters or words."
 # textures
 riveted_iron = "Large dark grey and rust-brown iron plates joined by rows of rivets. Not bricks."
 gravel_path = "Small grey pebbles with a few dull weeds. Dark and muted, not bright."

@@ -179,16 +179,11 @@ impl<'a> DrawList<'a> {
 
     /// How far [`Self::text`] would reach to the right. Zero until the font is loaded.
     pub fn text_width(&self, font: FontId, text: &str, scale: f32) -> f32 {
-        let Some(font) = self.table.font(font) else {
-            return 0.0;
-        };
-        let width = |line: &str| {
-            line.chars()
-                .filter_map(|c| font.glyphs.get(&c))
-                .map(|glyph| glyph.advance)
-                .sum::<f32>()
-        };
-        text.lines().map(width).fold(0.0, f32::max) * scale
+        self.table.text_width(font, text, scale)
+    }
+
+    pub fn table(&self) -> &'a SpriteTable {
+        self.table
     }
 
     /// The quads in drawing order.

@@ -119,6 +119,7 @@ stats = { might = "poor", speed = "average", sanity = "average", knowledge = "go
 [[rooms]]
 id = "front_gate"
 name = "Front Gate & Drive"
+card = "event"
 areas = ["grounds"]
 description = "A long gravel drive winds from a rusted gate up to the house, lined with leafless oaks."
 tags = ["outdoor", "entry", "grounds"]
@@ -129,6 +130,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "garden"
 name = "Overgrown Garden"
+card = "event"
 areas = ["grounds"]
 description = "Formal flower beds gone wild, choked with thorns around a fountain that no longer runs."
 tags = ["outdoor", "garden", "grounds"]
@@ -139,6 +141,7 @@ layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["fl
 [[rooms]]
 id = "hedge_maze"
 name = "Hedge Maze"
+card = "event"
 areas = ["grounds"]
 description = "Towering, untrimmed hedges form narrow paths that never seem to lead the same way twice."
 tags = ["outdoor", "garden", "maze"]
@@ -149,6 +152,7 @@ layout = { style = "maze", fill = "hedge_wall", loops = 2 }
 [[rooms]]
 id = "graveyard"
 name = "Family Graveyard"
+card = "event"
 areas = ["grounds"]
 description = "Generations of the family lie beneath tilted stones inside a sagging iron fence."
 tags = ["outdoor", "graveyard", "death"]
@@ -159,6 +163,7 @@ layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["he
 [[rooms]]
 id = "greenhouse"
 name = "Greenhouse"
+card = "item"
 areas = ["grounds"]
 description = "A humid glass house where something has kept growing long after the gardener stopped coming."
 tags = ["greenhouse", "garden", "grounds"]
@@ -169,6 +174,7 @@ layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["fl
 [[rooms]]
 id = "carriage_house"
 name = "Carriage House & Stables"
+card = "item"
 areas = ["grounds"]
 description = "Empty stalls and a dim coach bay that still smells of hay and old leather."
 tags = ["stable", "grounds", "workshop"]
@@ -179,6 +185,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "foyer"
 name = "Foyer"
+card = "event"
 areas = ["ground_floor"]
 description = "A two-story entrance hall where the front door has a habit of slamming shut."
 tags = ["indoor", "living", "decay", "entry", "formal"]
@@ -189,6 +196,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "parlor"
 name = "Parlor"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "A once-cozy sitting room where the family received guests, both living and otherwise."
 tags = ["indoor", "living", "decay", "social", "occult"]
@@ -199,6 +207,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "dining_room"
 name = "Dining Room"
+card = "event"
 areas = ["ground_floor"]
 description = "A feast was laid here and abandoned mid-course."
 tags = ["indoor", "living", "decay", "dining", "formal"]
@@ -209,6 +218,7 @@ layout = { style = "grid", pitch = [6, 4], motif = [{ at = [0, 0], things = ["ch
 [[rooms]]
 id = "kitchen"
 name = "Kitchen"
+card = "event"
 areas = ["ground_floor", "basement"]
 description = "A soot-blackened workroom of iron and copper, with a fire that never quite goes out."
 tags = ["indoor", "decay", "cooking"]
@@ -219,6 +229,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "pantry"
 name = "Pantry"
+card = "item"
 areas = ["ground_floor", "basement"]
 description = "Cramped shelving stocked with provisions of doubtful age and origin."
 tags = ["indoor", "decay", "storage", "cooking"]
@@ -229,6 +240,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "library"
 name = "Library"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "Floor-to-ceiling books, many of them on subjects no respectable family should study."
 tags = ["indoor", "living", "decay", "study", "books"]
@@ -239,6 +251,7 @@ layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["bo
 [[rooms]]
 id = "ballroom"
 name = "Ballroom"
+card = "event"
 areas = ["ground_floor"]
 description = "A vast polished floor where faint waltz music can be heard after midnight."
 tags = ["indoor", "living", "decay", "formal", "social", "music"]
@@ -249,6 +262,7 @@ layout = { style = "open", things = [2, 3] }
 [[rooms]]
 id = "trophy_room"
 name = "Trophy Room"
+card = "item"
 areas = ["ground_floor", "second_floor"]
 description = "Glass eyes follow visitors from every wall of this hunter's den."
 tags = ["indoor", "living", "decay", "trophy", "social"]
@@ -259,6 +273,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "music_room"
 name = "Music Room"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "A bright-windowed salon full of instruments that are not quite silent."
 tags = ["indoor", "living", "decay", "music"]
@@ -269,6 +284,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "master_bedroom"
 name = "Master Bedroom"
+card = "event"
 areas = ["second_floor"]
 description = "The lord and lady's chamber, preserved exactly as it was on their last night."
 tags = ["indoor", "living", "decay", "sleeping", "dressing", "master"]
@@ -279,6 +295,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "bedroom"
 name = "Bedroom"
+card = "item"
 areas = ["ground_floor", "second_floor"]
 description = "A modest room for a guest or a lesser relative, with the bed still unmade."
 tags = ["indoor", "living", "decay", "sleeping", "dressing"]
@@ -289,6 +306,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "closet"
 name = "Closet"
+card = "item"
 areas = ["ground_floor", "second_floor", "basement"]
 description = "A tight, dark space just big enough to hide in, if you are the only one hiding."
 tags = ["indoor", "decay", "storage", "closet"]
@@ -299,6 +317,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "nursery"
 name = "Nursery"
+card = "event"
 areas = ["second_floor"]
 description = "A pale little room where a lullaby starts up on its own."
 tags = ["indoor", "living", "decay", "childhood", "sleeping"]
@@ -309,6 +328,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "playroom"
 name = "Children's Playroom"
+card = "item"
 areas = ["ground_floor", "second_floor"]
 description = "Toys are scattered as if their owners only just ran off to hide."
 tags = ["indoor", "living", "decay", "childhood", "play"]
@@ -319,6 +339,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "bathroom"
 name = "Bathroom"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "Cold tile, rusted fixtures, and a tub that fills when nobody is looking."
 tags = ["indoor", "decay", "bathing", "plumbing"]
@@ -329,6 +350,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "study"
 name = "Study"
+card = "item"
 areas = ["ground_floor", "second_floor"]
 description = "The master's private office, full of correspondence and secrets."
 tags = ["indoor", "living", "decay", "study"]
@@ -339,6 +361,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "portrait_gallery"
 name = "Portrait Gallery"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "A long hall where every ancestor has an opinion about intruders."
 tags = ["indoor", "living", "decay", "gallery", "formal"]
@@ -349,6 +372,7 @@ layout = { style = "hallway", widths = [4, 6], fill = "wall" }
 [[rooms]]
 id = "sewing_room"
 name = "Sewing Room"
+card = "item"
 areas = ["ground_floor", "second_floor"]
 description = "Headless dress forms stand in a huddle among half-finished garments."
 tags = ["indoor", "living", "decay", "crafting", "dressing"]
@@ -359,6 +383,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "observatory"
 name = "Observatory Tower"
+card = "event"
 areas = ["second_floor"]
 description = "A domed tower room open to the night sky, reached by a tight spiral stair."
 tags = ["indoor", "decay", "astronomy", "study"]
@@ -369,6 +394,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "wine_cellar"
 name = "Wine Cellar"
+card = "item"
 areas = ["basement"]
 description = "Cool brick vaults of racked bottles, with one wall that sounds hollow."
 tags = ["indoor", "decay", "underground", "cellar", "storage"]
@@ -379,6 +405,7 @@ layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["ba
 [[rooms]]
 id = "boiler_room"
 name = "Boiler Room"
+card = "event"
 areas = ["basement"]
 description = "A clanking, hissing tangle of pipes around a furnace with a mouth like a beast."
 tags = ["indoor", "decay", "underground", "machinery", "plumbing"]
@@ -389,6 +416,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "laboratory"
 name = "Laboratory"
+card = "item"
 areas = ["basement"]
 description = "Someone in the family pursued science well past the point of decency."
 tags = ["indoor", "decay", "underground", "science", "machinery"]
@@ -399,6 +427,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "crypt"
 name = "Crypt"
+card = "event"
 areas = ["basement"]
 description = "A vaulted burial chamber for those the family would not put in the graveyard."
 tags = ["indoor", "decay", "underground", "death", "tomb"]
@@ -409,6 +438,7 @@ layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["sa
 [[rooms]]
 id = "dungeon"
 name = "Dungeon"
+card = "item"
 areas = ["basement"]
 description = "Damp stone cells that the house plans do not mention."
 tags = ["indoor", "decay", "underground", "prison"]
@@ -419,6 +449,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "ritual_chamber"
 name = "Ritual Chamber"
+card = "event"
 areas = ["basement"]
 description = "A round room where the source of the haunting may have been invited in."
 tags = ["indoor", "decay", "underground", "occult", "ritual"]
@@ -429,6 +460,7 @@ layout = { style = "open" }
 [[rooms]]
 id = "corridor"
 name = "Candlelit Corridor"
+card = "event"
 areas = ["ground_floor", "second_floor"]
 description = "A narrow passage where the candles gutter as if someone just walked past."
 tags = ["indoor", "living", "decay", "hall"]
@@ -439,6 +471,7 @@ layout = { style = "hallway", widths = [2], fill = "wall", things = [0, 1] }
 [[rooms]]
 id = "plank_bridge"
 name = "Plank Bridge"
+card = "event"
 areas = ["basement"]
 description = "Creaking boards strung across a drop with no bottom that anyone has found."
 tags = ["decay", "underground", "bridge"]
@@ -450,6 +483,7 @@ layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
 [[rooms]]
 id = "flooded_cistern"
 name = "Flooded Cistern"
+card = "event"
 areas = ["basement"]
 description = "Stone walkways cross black water that now and then ripples from underneath."
 tags = ["decay", "underground", "cistern"]
@@ -2659,3 +2693,828 @@ name = "Dark Water"
 surface = "fill"
 description = "Still, black-green water with a few dull ripples."
 tags = []
+
+# Cards. A newly placed room draws one from the deck its `card` names. A check rolls as
+# many dice as the stat, each showing 0, 1 or 2; `outcomes` are read from the top, the
+# first whose `at_least` the total reaches.
+
+# Events: one stat check.
+
+[[cards]]
+kind = "event"
+id = "breath_on_the_neck"
+name = "Breath on the Neck"
+text = "Something exhales just behind your ear. The air smells of old pennies."
+icon = "A pale puff of cold breath curling beside a human ear."
+check = ["sanity"]
+outcomes = [
+  { at_least = 5, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "weeping_wallpaper"
+name = "Weeping Wallpaper"
+text = "The pattern is running. Beneath it, someone has written the same sum over and over."
+icon = "A strip of old striped green wallpaper peeling and dripping dark water."
+check = ["knowledge"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 1, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "swinging_chandelier"
+name = "Swinging Chandelier"
+text = "The chain groans. Every candle leans your way at once."
+icon = "A brass chandelier with lit candles, tilted on a broken chain."
+check = ["speed"]
+outcomes = [
+  { at_least = 4 },
+  { at_least = 2, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "rats_in_the_walls"
+name = "Rats in the Walls"
+text = "The plaster bulges, then splits, and they pour out around your ankles."
+icon = "A grey rat with red eyes poking out of a ragged hole in plaster."
+check = ["might"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "might", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "slick_tiles"
+name = "Slick Tiles"
+text = "Your heel finds something wet. It is warmer than water should be."
+icon = "A cracked floor tile with a glossy dark red puddle and a skid mark."
+check = ["speed"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }, { do = "end_turn" }] },
+]
+
+[[cards]]
+kind = "event"
+id = "mirror_self"
+name = "Mirror Self"
+text = "Your reflection is a moment late, and then it smiles first."
+icon = "A tall oval wooden mirror showing a shadowy face with a wide white smile."
+check = ["sanity"]
+outcomes = [
+  { at_least = 6, effects = [{ do = "draw", card = "item" }], text = "It slides something under the glass to you: draw an item." },
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "ledger_of_debts"
+name = "Ledger of Debts"
+text = "A ledger lies open. Your own name is there, with a figure beside it."
+icon = "A thick open ledger book with red lines of writing and a quill."
+check = ["knowledge"]
+outcomes = [
+  { at_least = 5, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "lose_item" }], text = "Something collects. Lose an item." },
+]
+
+[[cards]]
+kind = "event"
+id = "whispering_choir"
+name = "Whispering Choir"
+text = "A dozen voices practise a hymn, just too quietly to make out the words."
+icon = "Three pale ghostly heads singing with open mouths."
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 2, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }, { do = "lose", stat = "knowledge", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "cold_spot"
+name = "Cold Spot"
+text = "You walk into a column of winter the shape of a person."
+icon = "A pale blue icy human silhouette."
+check = ["sanity"]
+outcomes = [
+  { at_least = 4 },
+  { at_least = 1, effects = [{ do = "lose", stat = "speed", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "lose", stat = "speed", amount = 1 }, { do = "lose", stat = "might", amount = 1 }] },
+]
+
+# Events: a choice of stats.
+
+[[cards]]
+kind = "event"
+id = "collapsing_shelf"
+name = "Collapsing Shelf"
+text = "A tall shelf tips out from the wall. Hold it up, or get clear."
+icon = "A tall wooden shelf tipping over with jars and books falling off."
+check = ["might", "speed"]
+outcomes = [
+  { at_least = 4 },
+  { at_least = 2, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 3 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "clasped_diary"
+name = "Locked Diary"
+text = "A small diary with a brass clasp. Pick it, or break it."
+icon = "A small brown leather diary held shut by a brass clasp."
+check = ["knowledge", "might"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "snarling_hound"
+name = "Snarling Hound"
+text = "A gaunt hound blocks the way, lips drawn back. Stare it down, or slip past."
+icon = "The head of a gaunt black hound baring white teeth."
+check = ["might", "speed"]
+outcomes = [
+  { at_least = 5, effects = [{ do = "gain", stat = "might", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "riddle_on_the_lintel"
+name = "Riddle on the Lintel"
+text = "Words are carved over the door. They seem to expect an answer."
+icon = "A grey stone lintel carved with a large question mark."
+check = ["knowledge", "sanity"]
+outcomes = [
+  { at_least = 5, effects = [{ do = "draw", card = "item" }], text = "A panel clicks open: draw an item." },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "falling_plaster"
+name = "Falling Plaster"
+text = "The ceiling sags like a wet sack. Dive, or shoulder through it."
+icon = "Broken chunks of white ceiling plaster falling with dust."
+check = ["speed", "might"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "voice_in_the_pipes"
+name = "Voice in the Pipes"
+text = "The pipes knock out a message. Ignore it, or work out what it says."
+icon = "A bent rusty iron pipe with small sound lines coming from its open end."
+check = ["sanity", "knowledge"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "moves", amount = 2 }], text = "It tells you a shortcut: 2 more moves this turn." },
+  { at_least = 1 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+]
+
+# Events: a flat roll.
+
+[[cards]]
+kind = "event"
+id = "bell_pull_rings"
+name = "Bell Pull Rings"
+text = "A bell pull jerks by itself. Somewhere below, something comes to answer it."
+icon = "A red tasselled bell pull cord beside a ringing brass bell."
+roll = 2
+outcomes = [
+  { at_least = 4, effects = [{ do = "draw", card = "item" }], text = "It brings you something: draw an item." },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "thirteen_strikes"
+name = "The Clock Strikes Thirteen"
+text = "You count twice to be sure."
+icon = "A round clock face with thirteen marks and black hands."
+roll = 3
+outcomes = [
+  { at_least = 5, effects = [{ do = "gain", stat = "speed", amount = 1 }] },
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "spilled_tarot"
+name = "Spilled Tarot"
+text = "Cards lie fanned across the floor, all face down but one."
+icon = "Scattered tarot cards, one face up showing a yellow sun."
+roll = 2
+outcomes = [
+  { at_least = 3, effects = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = 1 }] },
+  { at_least = 1 },
+  { at_least = 0, effects = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = -1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "sudden_draft"
+name = "Sudden Draft"
+text = "Every door in the house breathes in."
+icon = "Curling white gusts of wind blowing through an open wooden door."
+roll = 2
+outcomes = [
+  { at_least = 3 },
+  { at_least = 1, effects = [{ do = "end_turn" }] },
+  { at_least = 0, effects = [{ do = "move", to = "random_room" }], text = "It carries you to another room on this floor." },
+]
+
+[[cards]]
+kind = "event"
+id = "coins_in_the_cushions"
+name = "Coins in the Cushions"
+text = "Your hand goes down the back of a chair further than it ought to."
+icon = "A red armchair cushion with gold coins spilling from a fold."
+roll = 2
+outcomes = [
+  { at_least = 3, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 1 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }], text = "Something in there bites: 1 physical damage." },
+]
+
+[[cards]]
+kind = "event"
+id = "visitors_book"
+name = "Guest Book"
+text = "The pages hold a century of visitors. Few signed out."
+icon = "An open guest book with rows of signatures and a red ribbon marker."
+roll = 2
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 2 }] },
+  { at_least = 2, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+]
+
+# Events: no roll.
+
+[[cards]]
+kind = "event"
+id = "family_likeness"
+name = "Family Likeness"
+text = "Three generations of portraits share one chin. It explains a great deal."
+icon = "A small gold framed portrait of a stern man with a large chin."
+effects = [{ do = "gain", stat = "knowledge", amount = 1 }]
+
+[[cards]]
+kind = "event"
+id = "children_laughing"
+name = "Children Laughing"
+text = "Small feet run past the door. There are no children here."
+icon = "A red and white child's rubber ball with a small shadowy footprint."
+effects = [{ do = "lose", stat = "sanity", amount = 1 }]
+
+[[cards]]
+kind = "event"
+id = "warm_hearth"
+name = "Warm Hearth"
+text = "A fire is burning, freshly laid. You decide not to ask by whom."
+icon = "A stone fireplace with a bright orange fire."
+effects = [{ do = "heal", stats = ["might"] }]
+
+[[cards]]
+kind = "event"
+id = "scrawled_note"
+name = "Scrawled Note"
+text = "\"It only counts the ones it can hear.\" The ink is still wet."
+icon = "A torn yellow note pinned with a nail, with scrawled black writing."
+effects = [{ do = "gain", stat = "knowledge", amount = 1 }, { do = "lose", stat = "sanity", amount = 1 }]
+
+[[cards]]
+kind = "event"
+id = "moments_calm"
+name = "A Moment's Calm"
+text = "For once, nothing creaks. You catch your breath."
+icon = "A lit white candle with a tall steady flame in a brass holder."
+effects = [{ do = "heal_lowest" }]
+
+# Events: take it or leave it.
+
+[[cards]]
+kind = "event"
+id = "lidded_jar"
+name = "Lidded Jar"
+text = "Something shifts inside a clay jar sealed with wax."
+icon = "A brown clay jar with a lid sealed with red wax."
+prompt = "Break the seal?"
+roll = 2
+outcomes = [
+  { at_least = 3, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 1 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "unlabeled_tonic"
+name = "Unlabeled Tonic"
+text = "A blue bottle, half full, its label scraped away."
+icon = "A half full blue glass bottle with a cork."
+prompt = "Drink it?"
+roll = 3
+outcomes = [
+  { at_least = 5, effects = [{ do = "gain", stat = "might", amount = 1 }, { do = "gain", stat = "speed", amount = 1 }] },
+  { at_least = 3, effects = [{ do = "heal", stats = ["might", "speed"] }] },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 3 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "velvet_curtain"
+name = "Velvet Curtain"
+text = "The hem of a heavy curtain stirs where there is no window."
+icon = "A heavy dark red velvet curtain pulled slightly aside, black behind."
+prompt = "Pull it aside?"
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "hole_in_the_wall"
+name = "Hole in the Wall"
+text = "A ragged hole, just wide enough for an arm. Something glints."
+icon = "A ragged black hole in a brick wall with a small gold glint inside."
+prompt = "Reach in?"
+check = ["speed"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 2 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "sealed_envelope"
+name = "Sealed Envelope"
+text = "It is addressed to you, in handwriting you half remember."
+icon = "A cream envelope closed with a red wax seal."
+prompt = "Open it?"
+roll = 2
+outcomes = [
+  { at_least = 3, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 1, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+]
+
+# Events: they reach others.
+
+[[cards]]
+kind = "event"
+id = "dinner_gong"
+name = "Dinner Gong"
+text = "A gong booms through every floor. Nobody struck it."
+icon = "A round bronze gong on a wooden stand with a mallet."
+who = "house"
+check = ["sanity"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "tremor"
+name = "Tremor"
+text = "The whole floor lurches sideways."
+icon = "A jagged crack splitting a wooden floor, with small shake lines."
+who = "floor"
+check = ["speed"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "shared_vision"
+name = "Shared Vision"
+text = "For a moment you all see the house as it was, lit and full of guests."
+icon = "A single wide open eye with yellow rays around it."
+who = "room"
+effects = [{ do = "gain", stat = "knowledge", amount = 1 }]
+
+[[cards]]
+kind = "event"
+id = "ghostly_procession"
+name = "Ghostly Procession"
+text = "Mourners file through, carrying something long between them."
+icon = "A line of three hooded grey ghost mourners."
+who = "room"
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+]
+
+# Events: they move people or change the house.
+
+[[cards]]
+kind = "event"
+id = "soft_boards"
+name = "Rotten Floorboards"
+text = "The boards give like wet bread."
+icon = "Splintered broken floorboards around a black hole."
+check = ["speed"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "move", to = "basement" }, { do = "damage", kind = "physical", dice = 1 }, { do = "end_turn" }] },
+]
+
+[[cards]]
+kind = "event"
+id = "laundry_chute"
+name = "Laundry Chute"
+text = "You lean on a panel. It was not a panel."
+icon = "An open square metal laundry chute hatch with a white sheet hanging in."
+effects = [{ do = "move", to = "basement" }]
+
+[[cards]]
+kind = "event"
+id = "wrong_turn"
+name = "Wrong Turn"
+text = "You go out the way you came in, and come out somewhere else."
+icon = "Two bent yellow arrows looping around each other."
+effects = [{ do = "move", to = "random_room" }]
+
+[[cards]]
+kind = "event"
+id = "garden_mist"
+name = "Garden Mist"
+text = "Fog rolls indoors, smelling of turned earth."
+icon = "Swirling grey fog around a single green leaf."
+check = ["knowledge"]
+outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "move", to = "grounds" }], text = "You wander out to somewhere in the grounds." },
+]
+
+[[cards]]
+kind = "event"
+id = "hidden_passage"
+name = "Hidden Passage"
+text = "A bookcase swings wide on a cramped, dusty way between the walls."
+icon = "A wooden bookcase swung open like a door showing a dark gap."
+effects = [{ do = "move", to = "choose" }]
+
+# Events: they stay in the room.
+
+[[cards]]
+kind = "event"
+id = "hidden_safe"
+name = "Wall Safe"
+text = "Behind a crooked picture, a dial waits for the right numbers."
+icon = "A small grey steel wall safe with a round brass dial."
+fixture = { trigger = "use", check = "knowledge", outcomes = [
+  { at_least = 5, effects = [{ do = "draw", card = "item" }, { do = "remove_fixture" }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }], text = "The dial shocks you: 1 physical damage." },
+] }
+
+[[cards]]
+kind = "event"
+id = "weeping_statue"
+name = "Weeping Statue"
+text = "A stone figure with its face in its hands. It was not crying a moment ago."
+icon = "A grey stone statue with its face in its hands and blue tears."
+fixture = { trigger = "enter", check = "sanity", outcomes = [
+  { at_least = 3 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+] }
+
+[[cards]]
+kind = "event"
+id = "fallen_beams"
+name = "Fallen Beams"
+text = "Half the ceiling lies across the floor. Getting in here will take climbing."
+icon = "Two thick broken wooden beams lying crossed."
+fixture = { extra_cost = 1 }
+
+[[cards]]
+kind = "event"
+id = "candle_shrine"
+name = "Candle Shrine"
+text = "A ring of candles around a faded photograph. Kneeling here steadies the nerves."
+icon = "Three lit white candles around a small framed photograph."
+fixture = { trigger = "use", effects = [{ do = "gain", stat = "sanity", amount = 1 }, { do = "end_turn" }] }
+
+# Events: they stay on a character.
+
+[[cards]]
+kind = "event"
+id = "clinging_silk"
+name = "Clinging Silk"
+text = "Webs as thick as sheets fold around you."
+icon = "A thick white spider web with a small black spider."
+condition = { check = "might", at_least = 4, movement = "stuck" }
+
+[[cards]]
+kind = "event"
+id = "twisted_ankle"
+name = "Twisted Ankle"
+text = "A loose stair rod rolls under your foot."
+icon = "A bare foot and ankle wrapped in a white bandage with red pain lines."
+condition = { check = "might", at_least = 3, movement = "halved" }
+
+[[cards]]
+kind = "event"
+id = "haunting_tune"
+name = "Haunting Tune"
+text = "A music box melody lodges behind your eyes."
+icon = "An open wooden music box with black music notes rising from it."
+condition = { check = "knowledge", at_least = 4, each_turn = [{ do = "lose", stat = "sanity", amount = 1 }] }
+
+[[cards]]
+kind = "event"
+id = "chill_in_the_bones"
+name = "Chill in the Bones"
+text = "You cannot stop shivering."
+icon = "A blue white bone covered in small icicles."
+condition = { check = "sanity", at_least = 4, movement = "slowed" }
+
+# Items: passive.
+
+[[cards]]
+kind = "item"
+id = "iron_charm"
+name = "Iron Charm"
+text = "A horseshoe nail bent into a knot. Your grandmother would approve."
+icon = "A small dark iron amulet, a nail twisted into a knot, on a leather cord."
+use = "passive"
+bonus = [{ stat = "sanity", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "worn_boots"
+name = "Worn Boots"
+text = "Someone ran a long way in these."
+icon = "A pair of scuffed brown leather boots with loose laces."
+use = "passive"
+bonus = [{ stat = "speed", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "reading_glasses"
+name = "Reading Glasses"
+text = "The small print in this house is worth reading."
+icon = "A pair of round gold-rimmed spectacles."
+use = "passive"
+bonus = [{ stat = "knowledge", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "leather_bracers"
+name = "Leather Bracers"
+text = "Stiff, studded, and only slightly too big."
+icon = "A pair of brown studded leather wrist guards with buckles."
+use = "passive"
+bonus = [{ stat = "might", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "ancestral_locket"
+name = "Ancestral Locket"
+text = "The portrait inside looks a little like you."
+icon = "An open oval gold locket with a tiny painted portrait."
+use = "passive"
+bonus = [{ stat = "sanity", amount = 1 }, { stat = "knowledge", amount = 1 }]
+
+# Items: used as they are found.
+
+[[cards]]
+kind = "item"
+id = "strange_cake"
+name = "Strange Cake"
+text = "Iced, fresh, and set for one. You are suddenly very hungry."
+icon = "A small round cake with green icing and a single cherry."
+use = "pickup"
+roll = 2
+outcomes = [
+  { at_least = 4, effects = [{ do = "gain", stat = "might", amount = 1 }, { do = "gain", stat = "speed", amount = 1 }] },
+  { at_least = 2, effects = [{ do = "heal", stats = ["might", "speed"] }] },
+  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }] },
+]
+
+[[cards]]
+kind = "item"
+id = "honeycomb"
+name = "Honeycomb"
+text = "Dripping gold in a house with no bees."
+icon = "A dripping chunk of golden honeycomb."
+use = "pickup"
+effects = [{ do = "gain", stat = "might", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "torn_diary_pages"
+name = "Torn Diary Pages"
+text = "You should not have read them. You read all of them."
+icon = "A few torn yellowed pages covered in scratchy handwriting."
+use = "pickup"
+effects = [{ do = "gain", stat = "knowledge", amount = 2 }, { do = "lose", stat = "sanity", amount = 1 }]
+
+# Items: used when the holder likes.
+
+[[cards]]
+kind = "item"
+id = "field_dressing"
+name = "Field Dressing"
+text = "Clean linen and iodine."
+icon = "A rolled white bandage beside a small brown iodine bottle."
+use = "on_demand"
+effects = [{ do = "heal", stats = ["might", "speed"] }]
+
+[[cards]]
+kind = "item"
+id = "calming_draught"
+name = "Calming Draught"
+text = "Valerian, mostly."
+icon = "A corked glass vial of pale blue liquid."
+use = "on_demand"
+effects = [{ do = "heal", stats = ["sanity", "knowledge"] }]
+
+[[cards]]
+kind = "item"
+id = "stimulant_ampoule"
+name = "Stimulant Ampoule"
+text = "For when you need to be somewhere else."
+icon = "A glass syringe filled with bright orange fluid."
+use = "on_demand"
+effects = [{ do = "moves", amount = 2 }]
+
+[[cards]]
+kind = "item"
+id = "folded_floor_plan"
+name = "Folded Floor Plan"
+text = "It shows ways through that the house would rather you forgot."
+icon = "A folded, stained architectural floor plan."
+use = "on_demand"
+effects = [{ do = "move", to = "choose" }]
+
+[[cards]]
+kind = "item"
+id = "skeleton_key"
+name = "Skeleton Key"
+text = "It fits locks that are not there yet."
+icon = "A long old iron skeleton key with a skull-shaped bow."
+use = "on_demand"
+effects = [{ do = "open_door" }]
+
+# Items: once a turn, at a risk.
+
+[[cards]]
+kind = "item"
+id = "cracked_hand_mirror"
+name = "Cracked Hand Mirror"
+text = "Sometimes it shows what is behind you. Sometimes what will be."
+icon = "A silver hand mirror with a cracked glass."
+use = "reusable"
+roll = 2
+outcomes = [
+  { at_least = 3, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 1 },
+  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+]
+
+[[cards]]
+kind = "item"
+id = "planchette"
+name = "Planchette"
+text = "Ask it something. It is eager."
+icon = "A heart-shaped wooden planchette with a round glass window."
+use = "reusable"
+check = ["sanity"]
+outcomes = [
+  { at_least = 5, effects = [{ do = "moves", amount = 2 }], text = "The spirits guide you: 2 more moves." },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+]
+
+[[cards]]
+kind = "item"
+id = "dowsing_rod"
+name = "Dowsing Rod"
+text = "A forked twig that pulls toward things people hid."
+icon = "A forked wooden dowsing rod."
+use = "reusable"
+roll = 3
+outcomes = [
+  { at_least = 6, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 2 },
+  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+]
+
+# Items: roll helpers.
+
+[[cards]]
+kind = "item"
+id = "bent_horseshoe"
+name = "Bent Horseshoe"
+text = "Lucky for someone."
+icon = "A rusty bent horseshoe."
+use = "passive"
+extra_dice = { stats = ["might", "speed"], count = 1 }
+
+[[cards]]
+kind = "item"
+id = "worry_stone"
+name = "Worry Stone"
+text = "Rubbed smooth by a very nervous thumb."
+icon = "A smooth flat green polished stone with a thumb hollow."
+use = "passive"
+extra_dice = { stats = ["sanity"], count = 1 }
+
+[[cards]]
+kind = "item"
+id = "lucky_thimble"
+name = "Lucky Thimble"
+text = "Once a turn, things can go differently."
+icon = "A dented silver sewing thimble."
+use = "passive"
+reroll = ["might", "speed", "sanity", "knowledge"]
+
+# Items: movement and companions.
+
+[[cards]]
+kind = "item"
+id = "pocket_watch"
+name = "Pocket Watch"
+text = "It runs fast. So, it turns out, do you."
+icon = "An open brass pocket watch on a chain."
+use = "passive"
+moves = 1
+
+[[cards]]
+kind = "item"
+id = "stray_dog"
+name = "Stray Dog"
+text = "It has decided you are its person."
+icon = "A scruffy little brown dog sitting with its tongue out."
+use = "passive"
+bonus = [{ stat = "speed", amount = 1 }, { stat = "sanity", amount = 1 }]
+
+[[cards]]
+kind = "item"
+id = "familiar_cat"
+name = "Familiar Cat"
+text = "It looks at the empty corners so that you do not have to."
+icon = "A black cat with bright yellow eyes sitting upright."
+use = "passive"
+bonus = [{ stat = "knowledge", amount = 1 }]
+reroll = ["sanity"]
+
+# Items: cursed.
+
+[[cards]]
+kind = "item"
+id = "grinning_mask"
+name = "Grinning Mask"
+text = "It comes off eventually, they say."
+icon = "A white carved theatre mask with a wide unsettling grin."
+use = "passive"
+bonus = [{ stat = "might", amount = 2 }, { stat = "sanity", amount = -1 }]
+cursed = true
+
+[[cards]]
+kind = "item"
+id = "black_ring"
+name = "Black Ring"
+text = "You only meant to try it on."
+icon = "A heavy black ring set with a dark red gem."
+use = "passive"
+bonus = [{ stat = "knowledge", amount = 1 }]
+each_turn = [{ do = "lose", stat = "sanity", amount = 1 }]
+cursed = true

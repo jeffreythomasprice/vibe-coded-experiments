@@ -7,10 +7,9 @@ use glam::{Vec2, vec2};
 
 use crate::gfx::{Camera, DrawList, FontId, SpriteTable, WHITE};
 use crate::map::{Key, Map};
-use crate::map_view::{Screen, ui_scale};
+use crate::map_view::Screen;
 use crate::select::CharacterSelect;
-
-const UI_LAYER: i32 = 100;
+use crate::ui::{UI_LAYER, ui_scale};
 
 const GAME_DATA: &str = include_str!("../../../data.toml");
 
@@ -50,9 +49,10 @@ impl Demo {
         }
     }
 
-    pub fn update(&mut self, dt: f32, viewport: Vec2) {
+    pub fn update(&mut self, dt: f32, viewport: Vec2, table: &mut SpriteTable) {
         if let Phase::Playing(map) = &mut self.phase {
             map.update(dt, viewport, &mut self.rng);
+            map.step_reveal(&self.data, table, viewport, &mut self.rng);
         }
     }
 
@@ -106,8 +106,8 @@ impl Demo {
     }
 
     pub fn key(&mut self, key: Key, pressed: bool, repeat: bool, viewport: Vec2) {
-        if let Some(map) = self.map() {
-            map.key(key, pressed, repeat, viewport);
+        if let Phase::Playing(map) = &mut self.phase {
+            map.key(key, pressed, repeat, viewport, &mut self.rng);
         }
     }
 

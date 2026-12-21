@@ -335,6 +335,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cards"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "fastrand",
+ "stats",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -782,6 +791,7 @@ dependencies = [
  "atlas",
  "bytemuck",
  "camera",
+ "cards",
  "data",
  "fastrand",
  "glam",

@@ -1,0 +1,22 @@
+//! The event and item cards: the two decks, what characters hold, and how a card is
+//! resolved. Where people and things are is the caller's business; anything a card does
+//! about that comes back as a [`Command`].
+
+mod deck;
+mod describe;
+pub mod dice;
+mod face;
+mod inventory;
+mod resolve;
+
+#[cfg(test)]
+mod tests;
+
+pub use deck::Decks;
+pub use describe::{
+    condition_rules, describe, describe_all, fixture_details, fixture_rules, item_rules,
+    outcome_range, outcome_text,
+};
+pub use face::{Banner, Face, condition_face, fixture_face, upkeep_face};
+pub use inventory::{Inventory, Item};
+pub use resolve::{Answer, Command, CommandKind, Holder, Resolution, Rolled, Step, Table, Target};

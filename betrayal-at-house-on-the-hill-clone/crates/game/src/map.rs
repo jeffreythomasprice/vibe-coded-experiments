@@ -1,19 +1,29 @@
 //! The map screen's state and how input changes it. Drawing is in `map_view`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use camera::{Camera, CameraController, Rect};
-use data::{Area, Facing, GameData, Pose};
+use cards::{Answer, Decks, Inventory};
+use data::{Area, CardKind, Condition, Facing, Fixture, GameData, Pose};
 use glam::{Vec2, vec2};
-use house::{House, HouseError, Link, Location, Placement, Pos};
+use house::{House, HouseError, Location, Pos};
 use mobs::{Mob, MobError, MobKind, Motion};
 use stats::Stats;
 
+use crate::card_view::{CardContext, CardLayout, Control};
 use crate::gfx::{Color, FontId, SpriteId, SpriteTable, TILE};
 use crate::layout::Layout;
-use crate::map_view::ui_scale;
 use crate::minimap::{MINIMAP_PAD, Minimap};
+use crate::panel_view::PANEL_GAP;
 use crate::room_view::RoomView;
+use crate::ui::dice::DiceRoll;
+use crate::ui::{self, ui_scale};
+
+mod flow;
+mod reveal;
+use flow::Source;
+pub(crate) use flow::{Lasting, OpenCard};
+pub(crate) use reveal::{Opening, Reveal};
 
 /// How much one press of a zoom key, or one notch of the wheel, zooms.
 const KEY_ZOOM: f32 = 1.25;
@@ -50,6 +60,8 @@ pub enum Key {
     TurnLeft,
     TurnRight,
     EndTurn,
+    /// Closes whatever is on top.
+    Cancel,
 }
 
 impl Key {
@@ -114,6 +126,9 @@ pub(crate) struct Member {
     pub(crate) stats: Stats,
     /// Their outline, their mark on the minimap and the edge of their portrait.
     pub(crate) color: Color,
+    pub(crate) inventory: Inventory,
+    pub(crate) conditions: Vec<Lasting<Condition>>,
+    pub(crate) dead: bool,
 }
 
 /// Where a member shows in the world.
@@ -160,6 +175,8 @@ pub(crate) struct Map {
     pub(crate) skull: SpriteId,
     /// Points at the present value on a stat track.
     pub(crate) arrow: SpriteId,
+    /// The picture of each item card, by its id.
+    pub(crate) item_pictures: HashMap<String, SpriteId>,
     pub(crate) house: House,
     pub(crate) views: BTreeMap<(Area, Pos), RoomView>,
     /// In turn order.
@@ -172,8 +189,12 @@ pub(crate) struct Map {
     reach: HashMap<(Area, Pos), u32>,
     /// In device pixels, when the pointer is over the page.
     pub(crate) cursor: Option<Vec2>,
-    /// How far the waiting room is turned, in clockwise quarter turns.
+    /// How far the room just drawn is turned, in clockwise quarter turns.
     pub(crate) turns: u8,
+    /// A room being discovered by the active character, if one is.
+    pub(crate) reveal: Option<Reveal>,
+    /// Something to tell the player for a while, and the seconds it has left.
+    notice: Option<(String, f32)>,
     camera: CameraController,
     fitted: bool,
     held: HashSet<Key>,
@@ -181,6 +202,30 @@ pub(crate) struct Map {
     drag: Option<Vec2>,
     /// The left button went down on the minimap and is still held.
     scrubbing: bool,
+    pub(crate) decks: Decks,
+    /// The deck each room draws from, by its id.
+    room_cards: HashMap<String, CardKind>,
+    pub(crate) card: Option<OpenCard>,
+    /// Cards still to be shown after the open one.
+    queue: VecDeque<Source>,
+    pub(crate) dice: Option<DiceRoll>,
+    pub(crate) fixtures: HashMap<(Area, Pos), Vec<Lasting<Fixture>>>,
+    /// The fixtures already used this turn.
+    used_fixtures: HashSet<u32>,
+    next_id: u32,
+    /// The turn ends once nothing is left to deal with.
+    turn_over: bool,
+    /// Whether the active character has nothing left to move with. The turn then ends
+    /// unless there is something in their room only they may use first.
+    lingering: bool,
+    /// The active character's speed is still to be given.
+    grant_due: bool,
+    /// Whose stats are held open by a click, as a place in `party`.
+    pub(crate) pinned: Option<usize>,
+    /// Whose stats show because the pointer is on their portrait or panel.
+    peek: Option<usize>,
+    /// Someone the view should jump to, at the next update.
+    look: Option<usize>,
 }
 
 impl Map {
@@ -219,6 +264,9 @@ impl Map {
                     mob: Mob::new(MobKind::Player, at),
                     stats: Stats::roll(&character.stats, &data.stats, rng),
                     color,
+                    inventory: Inventory::default(),
+                    conditions: Vec::new(),
+                    dead: false,
                 })
             })
             .collect::<Result<Vec<_>, MobError>>()?;
@@ -229,6 +277,14 @@ impl Map {
             boards: table.resolve("things/blocked_door"),
             skull: table.resolve("icons/skull"),
             arrow: table.resolve("icons/arrow"),
+            item_pictures: data
+                .all_icons()
+                .into_iter()
+                .map(|icon| {
+                    let sprite = table.resolve(&format!("icons/{}", icon.id));
+                    (icon.id, sprite)
+                })
+                .collect(),
             house,
             views: BTreeMap::new(),
             party,
@@ -237,29 +293,36 @@ impl Map {
             reach: HashMap::new(),
             cursor: None,
             turns: 0,
+            reveal: None,
+            notice: None,
             camera,
             fitted: false,
             held: HashSet::new(),
             drag: None,
             scrubbing: false,
+            decks: Decks::new(data, rng),
+            room_cards: data
+                .rooms
+                .iter()
+                .map(|room| (room.id.clone(), room.card))
+                .collect(),
+            card: None,
+            queue: VecDeque::new(),
+            dice: None,
+            fixtures: HashMap::new(),
+            used_fixtures: HashSet::new(),
+            next_id: 0,
+            turn_over: false,
+            lingering: false,
+            grant_due: false,
+            pinned: None,
+            peek: None,
+            look: None,
         };
         map.add_views(table);
         map.begin_turn();
+        map.advance(rng);
         Ok(map)
-    }
-
-    /// Gives whoever's turn it is their speed to move with.
-    fn begin_turn(&mut self) {
-        let member = self.party.get(self.active);
-        let speed = member.and_then(|member| member.stats.speed.value());
-        self.moves_left = speed.unwrap_or(0);
-        self.refresh_reach();
-    }
-
-    fn end_turn(&mut self) {
-        self.turns = 0;
-        self.active = (self.active + 1) % self.party.len();
-        self.begin_turn();
     }
 
     /// Works out again how far off the rooms are, after the active character or the
@@ -267,7 +330,8 @@ impl Map {
     fn refresh_reach(&mut self) {
         let member = self.party.get(self.active);
         self.reach = member.map_or_else(HashMap::new, |member| {
-            self.house.room_hops(member.mob.destination())
+            let extra = |area, pos| self.extra_cost(area, pos);
+            self.house.room_costs(member.mob.destination(), extra)
         });
     }
 
@@ -275,26 +339,6 @@ impl Map {
     /// the speed for it.
     pub(crate) fn move_cost(&self, area: Area, pos: Pos) -> Option<u32> {
         let cost = *self.reach.get(&(area, pos))?;
-        (cost <= self.moves_left).then_some(cost)
-    }
-
-    /// What placing the waiting room like this would cost, if it can be done: the active
-    /// character has to go into it through a door of a room they can get to.
-    pub(crate) fn reveal_cost(&self, placement: Placement) -> Option<u32> {
-        if !self.house.is_legal(placement) {
-            return None;
-        }
-        let tile = self.house.current()?.turned(placement.turns);
-        let board = self.house.board(placement.area)?;
-        let doors = tile.doors.iter().copied();
-        let cost = doors
-            .filter(|&side| board.link(placement.pos, side) == Link::Connects)
-            .filter_map(|side| {
-                let neighbor = (placement.area, placement.pos.neighbor(side));
-                self.reach.get(&neighbor)
-            })
-            .min()?
-            + 1;
         (cost <= self.moves_left).then_some(cost)
     }
 
@@ -326,13 +370,24 @@ impl Map {
             member.mob.update(&self.house, dt);
         }
         self.wander(dt, rng);
+        self.age_notice(dt);
+        if let Some(dice) = &mut self.dice {
+            dice.update(dt);
+        }
+        if let Some(index) = self.look.take() {
+            self.look_at(index, viewport);
+        }
     }
 
     /// Lets those left standing drift about their rooms, keeping to cells of their own.
     fn wander(&mut self, dt: f32, rng: &mut fastrand::Rng) {
         for index in 0..self.party.len() {
+            // Whoever is discovering a room stays where they are put.
+            if self.reveal.is_some() && index == self.active {
+                continue;
+            }
             let taken = self.taken(index);
-            if let Some(member) = self.party.get_mut(index) {
+            if let Some(member) = self.party.get_mut(index).filter(|member| !member.dead) {
                 member.mob.wander(&self.house, dt, &taken, rng);
             }
         }
@@ -343,7 +398,7 @@ impl Map {
         self.party
             .iter()
             .enumerate()
-            .filter(|&(other, _)| other != index)
+            .filter(|&(other, member)| other != index && !member.dead)
             .map(|(_, member)| member.mob.destination())
             .collect()
     }
@@ -374,19 +429,41 @@ impl Map {
         at.cmpge(button.min).all() && at.cmple(button.max).all()
     }
 
-    /// The pointer, unless it is over the minimap, a portrait or a button rather than the
-    /// map.
+    /// The pointer, unless it is over the minimap, a portrait, a button or a panel rather
+    /// than the map, or a card is in the way.
     pub(crate) fn pointer_on_map(&self, viewport: Vec2) -> Option<Vec2> {
         let minimap = self.minimap(viewport);
+        let carded = self.card.is_some() && self.targeting().is_none();
         self.cursor.filter(|&cursor| {
             !self.scrubbing
+                && !carded
                 && !minimap.contains(cursor)
                 && !self.on_end_turn(cursor, viewport)
+                && !self.on_panel(cursor, viewport)
                 && self.portrait_at(cursor, viewport).is_none()
         })
     }
 
+    /// Whose stat panel is showing, as a place in `party`.
+    pub(crate) fn shown_panel(&self) -> Option<usize> {
+        self.pinned.or(self.peek)
+    }
+
+    /// Whether the point, in device pixels, is on the panel or the gap above it.
+    fn on_panel(&self, cursor: Vec2, viewport: Vec2) -> bool {
+        let panel = self
+            .shown_panel()
+            .and_then(|index| self.stat_panel(index, viewport));
+        panel.is_some_and(|panel| {
+            let at = cursor / ui_scale(viewport);
+            let mut rect = panel.rect;
+            rect.min.y -= PANEL_GAP;
+            ui::contains(rect, at)
+        })
+    }
+
     /// Whose portrait the pointer is over, as a place in `party`.
+    #[cfg(test)]
     pub(crate) fn hovered_portrait(&self, viewport: Vec2) -> Option<usize> {
         self.portrait_at(self.cursor?, viewport)
     }
@@ -422,6 +499,15 @@ impl Map {
             self.camera.center_on(world, viewport);
         }
         self.cursor = to;
+        match to.and_then(|to| self.portrait_at(to, viewport)) {
+            Some(index) => self.peek = Some(index),
+            // The panel stays while the pointer is on it.
+            None => {
+                if !to.is_some_and(|to| self.on_panel(to, viewport)) {
+                    self.peek = None;
+                }
+            }
+        }
     }
 
     /// The left button was released.
@@ -441,7 +527,14 @@ impl Map {
     }
 
     /// `repeat` is set for the presses the system makes while a key is held.
-    pub fn key(&mut self, key: Key, pressed: bool, repeat: bool, viewport: Vec2) {
+    pub fn key(
+        &mut self,
+        key: Key,
+        pressed: bool,
+        repeat: bool,
+        viewport: Vec2,
+        rng: &mut fastrand::Rng,
+    ) {
         if !pressed {
             self.held.remove(&key);
             return;
@@ -451,14 +544,29 @@ impl Map {
             Key::ZoomOut => self
                 .camera
                 .zoom_by(KEY_ZOOM.recip(), viewport / 2.0, viewport),
-            Key::TurnLeft if !repeat => self.turns = (self.turns + 3) % 4,
-            Key::TurnRight if !repeat => self.turns = (self.turns + 1) % 4,
+            Key::TurnLeft if !repeat => self.turn_drawn(3),
+            Key::TurnRight if !repeat => self.turn_drawn(1),
             Key::TurnLeft | Key::TurnRight => {}
-            Key::EndTurn if !repeat => self.end_turn(),
+            Key::EndTurn if !repeat => self.end_turn(rng),
             Key::EndTurn => {}
+            Key::Cancel if !repeat => self.cancel(rng),
+            Key::Cancel => {}
             Key::Left | Key::Right | Key::Up | Key::Down => {
                 self.held.insert(key);
             }
+        }
+    }
+
+    /// Closes what is on top: a pick being asked for, then a held panel, then a card
+    /// that has been resolved.
+    fn cancel(&mut self, rng: &mut fastrand::Rng) {
+        if self.targeting().is_some() {
+            self.answer(Answer::Cancel, rng);
+        } else if self.pinned.is_some() {
+            self.pinned = None;
+            self.peek = None;
+        } else {
+            self.dismiss(rng);
         }
     }
 
@@ -469,34 +577,9 @@ impl Map {
         self.scrubbing = false;
     }
 
-    /// Where the waiting room would go with the pointer over `world`: an empty position
-    /// on a board it is allowed on. It may still not be legal there.
-    pub(crate) fn hovered(&self, layout: &Layout, world: Vec2) -> Option<Placement> {
-        let tile = self.house.current()?;
-        let (area, pos) = layout.pick(world)?;
-        let free = tile.areas.contains(&area) && self.house.board(area)?.is_empty_at(pos);
-        free.then_some(Placement {
-            area,
-            pos,
-            turns: self.turns,
-        })
-    }
-
-    /// Sends whoever's turn it is to a random cell of a placed room, one that nobody
-    /// else is on or heading for, if there is such a cell.
-    fn send_active(&mut self, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
-        let taken = self.taken(self.active);
-        let cells: Vec<Location> = self.house.standable_cells(area, pos).collect();
-        let free: Vec<Location> = cells
-            .iter()
-            .copied()
-            .filter(|cell| !taken.contains(cell))
-            .collect();
-        let Some(target) = rng.choice(free).or_else(|| rng.choice(cells)) else {
-            tracing::warn!(?area, ?pos, "nowhere to stand in the room");
-            return;
-        };
-        let Some(member) = self.party.get_mut(self.active) else {
+    /// Walks the member to `target`, or puts them there if there is no way.
+    fn send(&mut self, index: usize, target: Location) {
+        let Some(member) = self.party.get_mut(index) else {
             return;
         };
         if !member.mob.go(&self.house, target) {
@@ -505,10 +588,120 @@ impl Map {
         }
     }
 
-    /// Jumps to whoever's portrait was clicked, or to the place clicked on the minimap, or
-    /// ends the turn at its button, or sends whoever's turn it is to the room clicked, or
-    /// else places the waiting room under the pointer. Moving costs speed, and either
-    /// running out of it or placing a room, which takes them into it, ends their turn.
+    /// Sends whoever's turn it is to a random cell of a placed room.
+    fn send_active(&mut self, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
+        match self.cell_in(self.active, area, pos, rng) {
+            Some(target) => self.send(self.active, target),
+            None => tracing::warn!(?area, ?pos, "nowhere to stand in the room"),
+        }
+    }
+
+    /// The layout of the open card, if it is one that shows.
+    pub(crate) fn card_layout(&self, table: &SpriteTable, viewport: Vec2) -> Option<CardLayout> {
+        let card = self.card.as_ref()?;
+        if self.targeting().is_some() {
+            return None;
+        }
+        let resolution = &card.resolution;
+        let member = resolution.member().and_then(|index| self.party.get(index));
+        let roller = resolution
+            .rolled()
+            .and_then(|rolled| self.party.get(rolled.member));
+        let picture = resolution.face().icon.as_ref();
+        let context = CardContext {
+            font: self.font,
+            member: member.map(|member| (member.character.name.as_str(), member.color)),
+            roller: roller.map(|member| member.character.name.as_str()),
+            picture: picture.and_then(|id| self.item_pictures.get(id).copied()),
+            split: card.split,
+            settled: self.settled(),
+            dice: member
+                .map(|member| {
+                    resolution
+                        .face()
+                        .check
+                        .iter()
+                        .map(|&stat| {
+                            let value = member.stats.get(stat).value().unwrap_or(0);
+                            (stat, value + member.inventory.extra_dice(stat))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+        Some(CardLayout::new(resolution, &context, table, viewport))
+    }
+
+    /// A click while a panel shows: on it, on a portrait, or elsewhere while it is held.
+    /// Returns whether that was all the click was.
+    fn click_panel(&mut self, cursor: Vec2, viewport: Vec2, rng: &mut fastrand::Rng) -> bool {
+        if self.on_panel(cursor, viewport)
+            && let Some(index) = self.shown_panel()
+        {
+            if self.pinned != Some(index) {
+                self.pinned = Some(index);
+                return true;
+            }
+            let at = cursor / ui_scale(viewport);
+            let slots = self.stat_panel(index, viewport);
+            let slots = slots.map(|panel| panel.slots).unwrap_or_default();
+            let dropped = slots
+                .iter()
+                .find(|slot| slot.drop.is_some_and(|drop| ui::contains(drop, at)));
+            if let Some(slot) = dropped {
+                self.drop_item(slot.serial);
+            } else if index == self.active
+                && let Some(slot) = slots.iter().find(|slot| ui::contains(slot.rect, at))
+            {
+                self.use_item(slot.serial, rng);
+            }
+            return true;
+        }
+        if let Some(index) = self.portrait_at(cursor, viewport) {
+            self.pinned = Some(index);
+            self.look_at(index, viewport);
+            return true;
+        }
+        let held = self.pinned.take().is_some();
+        if held {
+            self.peek = None;
+        }
+        held
+    }
+
+    /// A click while a card is open: one of its buttons, or off it to put it away.
+    fn click_card(
+        &mut self,
+        table: &SpriteTable,
+        cursor: Vec2,
+        viewport: Vec2,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(layout) = self.card_layout(table, viewport) else {
+            return;
+        };
+        let at = cursor / ui_scale(viewport);
+        // Nothing is pressed by accident while the dice are still going.
+        if !self.settled() {
+            return;
+        }
+        match layout.control_at(at) {
+            Some(Control::Answer(answer)) => self.answer(answer, rng),
+            Some(Control::Share(share)) => {
+                if let Some(card) = &mut self.card {
+                    card.split = share;
+                }
+            }
+            Some(Control::Continue) => self.dismiss(rng),
+            None if !layout.covers(at) => self.dismiss(rng),
+            None => {}
+        }
+    }
+
+    /// Passes a click to whatever is on top under the pointer: a panel, a card, a button,
+    /// the minimap or the map. There, it sends whoever's turn it is to the room clicked,
+    /// or else starts discovering a room at the empty position clicked (see `reveal`),
+    /// which ends their turn. Moving costs speed, and running out of it ends the turn too.
     pub fn click(
         &mut self,
         data: &GameData,
@@ -519,8 +712,7 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
-        if let Some(index) = self.portrait_at(cursor, viewport) {
-            self.look_at(index, viewport);
+        if self.click_panel(cursor, viewport, rng) {
             return Ok(());
         }
         let minimap = self.minimap(viewport);
@@ -529,53 +721,57 @@ impl Map {
             self.camera.center_on(minimap.world_at(cursor), viewport);
             return Ok(());
         }
-        if self.on_end_turn(cursor, viewport) {
-            self.end_turn();
+        let under = self.camera().screen_to_world(cursor, viewport);
+        if self.targeting().is_some() {
+            self.pick_target(data, table, under, rng);
             return Ok(());
         }
-        let before = Layout::new(&self.house);
-        let under = self.camera().screen_to_world(cursor, viewport);
-        if let Some((area, pos)) = before.pick(under)
-            && self
-                .house
-                .board(area)
-                .is_some_and(|board| board.room(pos).is_some())
+        if self.card.is_some() {
+            self.click_card(table, cursor, viewport, rng);
+            return Ok(());
+        }
+        if self.everyone_dead() {
+            return Ok(());
+        }
+        if self.reveal.is_some() {
+            self.click_reveal(under);
+            return Ok(());
+        }
+        if self.on_end_turn(cursor, viewport) {
+            self.end_turn(rng);
+            return Ok(());
+        }
+        let at = cursor / ui_scale(viewport);
+        let fixture = self.fixture_buttons(viewport).into_iter();
+        let mut fixture = fixture.filter(|(_, _, rect)| ui::contains(*rect, at));
+        if let Some((id, ..)) = fixture.next() {
+            self.use_fixture(id, rng);
+            return Ok(());
+        }
+        let layout = Layout::new(&self.house);
+        let Some((area, pos)) = layout.pick(under) else {
+            return Ok(());
+        };
+        if self
+            .house
+            .board(area)
+            .is_some_and(|board| board.room(pos).is_some())
         {
             let Some(cost) = self.move_cost(area, pos) else {
                 return Ok(());
             };
+            let from = self.room_of(self.active);
             self.send_active(area, pos, rng);
             self.moves_left -= cost;
-            if self.moves_left == 0 {
-                self.end_turn();
-            } else {
+            self.lingering |= self.moves_left == 0;
+            if from == Some((area, pos)) {
                 self.refresh_reach();
+            } else {
+                self.arrive(self.active, area, pos);
             }
-            return Ok(());
-        }
-        let Some(placement) = self
-            .hovered(&before, under)
-            .filter(|&placement| self.reveal_cost(placement).is_some())
-        else {
-            return Ok(());
-        };
-        self.house.place(data, placement, rng)?;
-        self.add_views(table);
-        self.send_active(placement.area, placement.pos, rng);
-        self.end_turn();
-
-        // A board that grew to the left pushed things along; follow the new room, so it
-        // does not jump away from the pointer.
-        let after = Layout::new(&self.house);
-        let origin = |layout: &Layout| {
-            layout
-                .column(placement.area)
-                .map(|column| column.origin(placement.pos))
-        };
-        if let Some((old, new)) = origin(&before).zip(origin(&after)) {
-            self.follow(&after);
-            self.camera
-                .drag((old - new) * self.camera.camera().zoom, viewport);
+            self.advance(rng);
+        } else if let Some(opening) = self.opening_at(area, pos) {
+            self.begin_reveal(opening, rng);
         }
         Ok(())
     }
@@ -586,6 +782,7 @@ mod tests {
     use super::*;
     use crate::gfx::test_bundle;
     use crate::layout::ROOM;
+    use house::Link;
 
     const VIEWPORT: Vec2 = vec2(1600.0, 900.0);
 
@@ -783,40 +980,44 @@ mod tests {
         let mut rng = fastrand::Rng::with_seed(5);
         let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
         map.update(0.0, VIEWPORT, &mut rng);
+        // Cards move people about, which is not what this is about.
+        map.room_cards.clear();
+        let mut game: Game = (data, table, rng, map);
 
-        while let Some(tile) = map.house.current().cloned() {
-            map.moves_left = 100;
-            let placement = map
-                .house
-                .placements(&tile)
-                .find(|&placement| map.reveal_cost(placement).is_some())
-                .ok_or("a drawn tile must be revealable")?;
-            let layout = Layout::new(&map.house);
-            let column = layout.column(placement.area).ok_or("no column")?;
-            let middle = column.origin(placement.pos) + Vec2::splat(ROOM / 2.0);
-            map.turns = placement.turns;
-            map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
-            map.camera.center_on(middle, VIEWPORT);
-            let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
-            map.cursor_moved(Some(on_screen), VIEWPORT);
-            let before = map.views.len();
-            let mover = map.active;
-            map.click(&data, &mut table, &mut rng, VIEWPORT)?;
-            assert_eq!(map.views.len(), before + 1);
-            assert_eq!(map.active, (mover + 1) % 3);
-            let to = map.party[mover].mob.destination();
-            assert_eq!((to.area, to.pos), (placement.area, placement.pos));
+        let (mut placed, mut boarded) = (0, 0);
+        for _ in 0..500 {
+            let Some(opening) = openings(&mut game).into_iter().next() else {
+                break;
+            };
+            let before = game.3.views.len();
+            let mover = game.3.active;
+            discover(&mut game, opening)?;
+            // Whether the room went down or the spot was boarded up, the turn is over.
+            assert_eq!(game.3.active, (mover + 1) % 3);
+            let board = game.3.house.board(opening.area).ok_or("no board")?;
+            if board.is_dead(opening.pos) {
+                boarded += 1;
+                assert_eq!(game.3.views.len(), before);
+            } else {
+                placed += 1;
+                assert_eq!(game.3.views.len(), before + 1);
+                let to = game.3.party[mover].mob.destination();
+                assert_eq!((to.area, to.pos), (opening.area, opening.pos));
+            }
             // Look at everything again, so the next position is on screen.
-            map.fitted = false;
-            map.update(0.0, VIEWPORT, &mut rng);
+            game.3.fitted = false;
+            let (_, _, rng, map) = &mut game;
+            map.update(0.0, VIEWPORT, rng);
         }
-        assert!(map.house.ended().is_some());
+        assert!(placed > 5, "{placed} placed, {boarded} boarded up");
+        assert!(openings(&mut game).is_empty());
+        let (_, _, rng, map) = &mut game;
         let rooms = (0..3)
-            .map(|index| room_of(&map, index))
+            .map(|index| room_of(map, index))
             .collect::<Result<Vec<_>, _>>()?;
-        settle(&mut map, &mut rng);
+        settle(map, rng);
         for (index, room) in rooms.into_iter().enumerate() {
-            assert_eq!(room_of(&map, index)?, room);
+            assert_eq!(room_of(map, index)?, room);
         }
         Ok(())
     }
@@ -858,16 +1059,16 @@ mod tests {
 
     #[test]
     fn a_turn_starts_with_the_speed_of_whoever_has_it() -> Result<(), Box<dyn std::error::Error>> {
-        let (_, _, _, mut map) = three_players()?;
+        let (_, _, mut rng, mut map) = three_players()?;
         for _ in 0..4 {
             let speed = map.party[map.active].stats.speed.value();
             assert_eq!(Some(map.moves_left), speed);
             let mover = map.active;
             map.moves_left = 0;
-            map.key(Key::EndTurn, true, false, VIEWPORT);
+            map.key(Key::EndTurn, true, false, VIEWPORT, &mut rng);
             assert_eq!(map.active, (mover + 1) % 3);
             // Holding the key does not skip anyone else.
-            map.key(Key::EndTurn, true, true, VIEWPORT);
+            map.key(Key::EndTurn, true, true, VIEWPORT, &mut rng);
             assert_eq!(map.active, (mover + 1) % 3);
         }
         Ok(())
@@ -876,6 +1077,7 @@ mod tests {
     #[test]
     fn moving_spends_speed_until_the_turn_ends() -> Result<(), Box<dyn std::error::Error>> {
         let (data, mut table, mut rng, mut map) = three_players()?;
+        map.room_cards.clear();
         let (area, cost) = another_room(&map)?;
         assert!(cost > 0);
         let start = room_of(&map, 0)?;
@@ -908,24 +1110,204 @@ mod tests {
 
     #[test]
     fn a_room_out_of_reach_is_not_revealed() -> Result<(), Box<dyn std::error::Error>> {
-        let (data, mut table, mut rng, mut map) = three_players()?;
-        let tile = map.house.current().cloned().ok_or("no tile")?;
-        map.moves_left = 100;
-        let placements: Vec<Placement> = map.house.placements(&tile).collect();
-        let (placement, cost) = placements
+        let (data, table, rng, mut map) = three_players()?;
+        map.room_cards.clear();
+        let mut game: Game = (data, table, rng, map);
+        // The nearest is the cheapest, and costs the most the character has to give.
+        let all = openings(&mut game);
+        let opening = all.first().copied().ok_or("nothing to discover")?;
+
+        game.3.moves_left = opening.cost - 1;
+        assert_eq!(game.3.opening_at(opening.area, opening.pos), None);
+        spot(&mut game, opening.area, opening.pos)?;
+        assert!(game.3.reveal.is_none());
+        assert_eq!((game.3.views.len(), game.3.active), (4, 0));
+
+        game.3.moves_left = opening.cost;
+        assert!(game.3.opening_at(opening.area, opening.pos).is_some());
+        spot(&mut game, opening.area, opening.pos)?;
+        assert!(game.3.reveal.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_is_drawn_until_the_character_is_beside_the_spot() -> TestResult {
+        let mut game = three_players()?;
+        game.3.room_cards.clear();
+        let all = openings(&mut game);
+        // One that takes a walk to a room other than the one they are in.
+        let here = game.3.room_of(game.3.active);
+        let far = all
+            .iter()
+            .copied()
+            .find(|o| here != Some((o.area, o.from)))
+            .ok_or("everything is next door")?;
+        let (deck, discard) = (game.3.house.deck_len(), game.3.house.discard_len());
+        let speed = game.3.moves_left;
+        spot(&mut game, far.area, far.pos)?;
+
+        // Under way: the speed for the walk is spent, the room is not drawn or shown.
+        assert!(matches!(game.3.reveal, Some(Reveal::Approach(_))));
+        assert_eq!(game.3.moves_left, speed - (far.cost - 1));
+        assert_eq!(game.3.room_of(game.3.active), Some((far.area, far.from)));
+        assert_eq!(
+            game.3.house.deck_len() + game.3.house.discard_len(),
+            deck + discard
+        );
+        frames(&mut game, 1);
+        assert!(matches!(game.3.reveal, Some(Reveal::Approach(_))));
+        assert_eq!(
+            game.3.house.deck_len() + game.3.house.discard_len(),
+            deck + discard
+        );
+
+        // Once there, one is drawn, but the spot is still empty.
+        until(&mut game, turning)?;
+        let mob = &game.3.party[game.3.active].mob;
+        assert!(mob.is_idle());
+        assert_eq!(game.3.room_of(game.3.active), Some((far.area, far.from)));
+        let board = game.3.house.board(far.area).ok_or("no board")?;
+        assert!(board.is_empty_at(far.pos));
+        assert_eq!(game.3.views.len(), 4);
+        assert!(game.3.card.is_none());
+        assert_eq!(
+            game.3.house.deck_len() + game.3.house.discard_len(),
+            deck + discard - 1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_spot_cannot_be_changed_once_a_room_is_drawn() -> TestResult {
+        let mut game = three_players()?;
+        game.3.room_cards.clear();
+        let all = openings(&mut game);
+        let first = all.first().copied().ok_or("nothing to discover")?;
+        let other = all
+            .iter()
+            .copied()
+            .find(|o| (o.area, o.pos) != (first.area, first.pos))
+            .ok_or("only one spot")?;
+        open_onto(&mut game, first)?;
+        assert!(turning(&game.3));
+
+        // Another spot, and a room that is placed: nothing changes.
+        spot(&mut game, other.area, other.pos)?;
+        spot(&mut game, first.area, first.from)?;
+        assert!(turning(&game.3));
+        let Some(Reveal::Turning(held, _)) = &game.3.reveal else {
+            return Err("not turning".into());
+        };
+        assert_eq!((held.area, held.pos), (first.area, first.pos));
+        assert_eq!(game.3.views.len(), 4);
+        // Nor can the turn be ended with a room in hand.
+        let (_, _, rng, map) = &mut game;
+        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        assert!(turning(map));
+        assert_eq!(map.active, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_drawn_room_only_turns_the_ways_it_fits() -> TestResult {
+        let mut game = three_players()?;
+        game.3.room_cards.clear();
+        let all = openings(&mut game);
+        let opening = all.first().copied().ok_or("nothing to discover")?;
+        open_onto(&mut game, opening)?;
+        let Some(Reveal::Turning(held, tile)) = game.3.reveal.clone() else {
+            return Err("not turning".into());
+        };
+        let fitting = game
+            .3
+            .house
+            .turns_for(&tile, held.area, held.pos, held.entry());
+        assert!(fitting.contains(&game.3.turns));
+        let (_, _, rng, map) = &mut game;
+        for key in [Key::TurnRight, Key::TurnRight, Key::TurnLeft, Key::TurnLeft] {
+            map.key(key, true, false, VIEWPORT, rng);
+            assert!(fitting.contains(&map.turns), "{} of {fitting:?}", map.turns);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_room_goes_down_at_the_doorway_and_its_card_waits_until_they_are_in() -> TestResult {
+        let mut game = three_players()?;
+        let all = openings(&mut game);
+        let opening = all.first().copied().ok_or("nothing to discover")?;
+        let kind = CardKind::Event;
+        for deck in game.3.room_cards.values_mut() {
+            *deck = kind;
+        }
+        open_onto(&mut game, opening)?;
+        spot(&mut game, opening.area, opening.pos)?;
+        assert!(matches!(game.3.reveal, Some(Reveal::Entering { .. })));
+        assert_eq!(game.3.views.len(), 4);
+
+        // The room appears when they get to the doorway, and they are not yet in it.
+        until(&mut game, |map| map.views.len() == 5)?;
+        assert!(game.3.card.is_none());
+        let doorway = game
+            .3
+            .house
+            .doorway(opening.area, opening.from, opening.side);
+        let mob = &game.3.party[game.3.active].mob;
+        assert!(!mob.is_idle() || Some(mob.destination()) != doorway);
+        assert_eq!(game.3.moves_left, 0);
+        let placed = game
+            .3
+            .house
+            .board(opening.area)
+            .and_then(|b| b.room(opening.pos));
+        assert!(placed.is_some());
+
+        // Only once they have stepped in is its card shown.
+        until(&mut game, |map| map.card.is_some())?;
+        let mob = &game.3.party[game.3.active].mob;
+        assert!(mob.is_idle());
+        let at = mob.destination();
+        assert_eq!((at.area, at.pos), (opening.area, opening.pos));
+        Ok(())
+    }
+
+    #[test]
+    fn a_spot_no_room_will_fit_is_boarded_up_and_the_turn_ends() -> TestResult {
+        let mut game = three_players()?;
+        game.3.room_cards.clear();
+        // Use up every room that can go on the ground floor, leaving those that cannot.
+        let area = Area::GroundFloor;
+        let board = game.3.house.board(area).ok_or("no board")?;
+        let pos = *board.openings().first().ok_or("no spot")?;
+        let (_, side) = *board.entrances(pos).first().ok_or("no door")?;
+        while game
+            .3
+            .house
+            .draw_for(area, pos, side.opposite(), &mut game.2)
+            .is_ok()
+        {}
+        assert!(!game.3.house.ended(), "every room fits the ground floor");
+
+        let all = openings(&mut game);
+        let opening = all
             .into_iter()
-            .find_map(|placement| Some((placement, map.reveal_cost(placement)?)))
-            .ok_or("nothing to reveal")?;
-        map.turns = placement.turns;
-
-        map.moves_left = cost - 1;
-        point_at(&mut map, placement.area, placement.pos)?;
-        map.click(&data, &mut table, &mut rng, VIEWPORT)?;
-        assert_eq!((map.views.len(), map.active), (4, 0));
-
-        map.moves_left = cost;
-        map.click(&data, &mut table, &mut rng, VIEWPORT)?;
-        assert_eq!((map.views.len(), map.active), (5, 1));
+            .find(|o| o.area == area)
+            .ok_or("no spot on the ground floor")?;
+        let mover = game.3.active;
+        open_onto(&mut game, opening)?;
+        // Nothing to turn: the spot is boarded up, and they are told.
+        assert!(game.3.reveal.is_none());
+        assert!(game.3.notice().is_some());
+        assert_eq!(game.3.active, (mover + 1) % 3);
+        let board = game.3.house.board(area).ok_or("no board")?;
+        assert!(board.is_dead(opening.pos));
+        assert_eq!(board.link(opening.from, opening.side), Link::Blocked);
+        assert!(board.blocked_doors(opening.from).contains(&opening.side));
+        let still = openings(&mut game);
+        assert!(!still.iter().any(|o| (o.area, o.pos) == (area, opening.pos)));
+        for member in &game.3.party {
+            assert!(game.3.house.is_standable(member.mob.destination()));
+        }
         Ok(())
     }
 
@@ -959,11 +1341,508 @@ mod tests {
             map.cursor_moved(Some(middle), VIEWPORT);
             assert_eq!(map.hovered_portrait(VIEWPORT), Some(index));
             let panel = map.stat_panel(index, VIEWPORT).ok_or("no panel")?;
+            let panel = panel.rect;
             assert!(panel.min.cmpge(Vec2::ZERO).all(), "{panel:?}");
             assert!(panel.max.cmple(window).all(), "{panel:?}");
             // Under the portrait, so as not to hide whose it is.
             assert!(panel.min.y >= min.y + size, "{panel:?}");
         }
+        Ok(())
+    }
+
+    type Game = (GameData, SpriteTable, fastrand::Rng, Map);
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn click_at(game: &mut Game, at: Vec2) -> Result<(), HouseError> {
+        let (data, table, rng, map) = game;
+        map.cursor_moved(Some(at * ui_scale(VIEWPORT)), VIEWPORT);
+        map.click(data, table, rng, VIEWPORT)
+    }
+
+    fn click_middle(game: &mut Game, rect: Rect) -> Result<(), HouseError> {
+        click_at(game, (rect.min + rect.max) / 2.0)
+    }
+
+    fn escape(game: &mut Game) {
+        let (_, _, rng, map) = game;
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+    }
+
+    /// Lets the dice come to rest.
+    fn wait(game: &mut Game) {
+        let (_, _, rng, map) = game;
+        map.update(1.0, VIEWPORT, rng);
+    }
+
+    /// Clicks the card's button for `control`.
+    fn press(game: &mut Game, control: Control) -> Result<(), Box<dyn std::error::Error>> {
+        wait(game);
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        let button = layout.buttons.iter().find(|(_, c)| *c == control);
+        let rect = button.ok_or("no such button")?.0.rect;
+        click_middle(game, rect)?;
+        Ok(())
+    }
+
+    /// Runs the game for `count` frames, as it is every frame.
+    fn frames(game: &mut Game, count: usize) {
+        let (data, table, rng, map) = game;
+        for _ in 0..count {
+            map.update(1.0 / 60.0, VIEWPORT, rng);
+            map.step_reveal(data, table, VIEWPORT, rng);
+        }
+    }
+
+    /// Runs frames until `done`, which has to happen within a minute.
+    fn until(game: &mut Game, done: impl Fn(&Map) -> bool) -> TestResult {
+        for _ in 0..3600 {
+            if done(&game.3) {
+                return Ok(());
+            }
+            frames(game, 1);
+        }
+        Err("it never happened".into())
+    }
+
+    fn turning(map: &Map) -> bool {
+        matches!(map.reveal, Some(Reveal::Turning(..)))
+    }
+
+    /// Where the active character could discover a room, with plenty of speed, in a
+    /// fixed order.
+    fn openings(game: &mut Game) -> Vec<Opening> {
+        let map = &mut game.3;
+        map.moves_left = 100;
+        map.refresh_reach();
+        let mut openings = map.openings();
+        openings.sort_by_key(|o| (o.area as u8, o.pos, o.cost));
+        openings
+    }
+
+    /// Clicks the position.
+    fn spot(game: &mut Game, area: Area, pos: Pos) -> TestResult {
+        let (data, table, rng, map) = game;
+        point_at(map, area, pos)?;
+        map.click(data, table, rng, VIEWPORT)?;
+        Ok(())
+    }
+
+    /// Clicks the opening, and goes on until a room has been drawn for it and is being
+    /// turned, or the position has been boarded up.
+    fn open_onto(game: &mut Game, opening: Opening) -> TestResult {
+        spot(game, opening.area, opening.pos)?;
+        until(game, |map| turning(map) || map.reveal.is_none())
+    }
+
+    /// Discovers a room at the opening: draws, turns it a little, puts it down and steps
+    /// in, or boards the position up if nothing fits. Stops once the reveal is over.
+    fn discover(game: &mut Game, opening: Opening) -> TestResult {
+        open_onto(game, opening)?;
+        if turning(&game.3) {
+            let (_, _, rng, map) = &mut *game;
+            for _ in 0..rng.u8(0..4) {
+                map.key(Key::TurnRight, true, false, VIEWPORT, rng);
+            }
+            spot(game, opening.area, opening.pos)?;
+        }
+        until(game, |map| map.reveal.is_none())
+    }
+
+    /// Discovers a room somewhere, so that the active character draws `card` for it.
+    fn reveal(game: &mut Game, card: &str) -> TestResult {
+        let kind = match game.0.card(card).ok_or("no such card")? {
+            data::Card::Event { .. } => CardKind::Event,
+            data::Card::Item { .. } => CardKind::Item,
+        };
+        for deck in game.3.room_cards.values_mut() {
+            *deck = kind;
+        }
+        assert!(game.3.decks.stack(card));
+        // Somewhere there is a room that fits.
+        let all = openings(game);
+        let opening = all.first().copied().ok_or("nothing to reveal")?;
+        open_onto(game, opening)?;
+        assert!(turning(&game.3));
+        spot(game, opening.area, opening.pos)?;
+        until(game, |map| map.card.is_some())
+    }
+
+    /// Gives the member an item, as if they had found it.
+    fn give(game: &mut Game, member: usize, card: &str) -> Result<u32, &'static str> {
+        let (data, _, _, map) = game;
+        let item = data.card(card).and_then(cards::Item::from_card);
+        let item = item.ok_or("not an item")?;
+        let member = map.party.get_mut(member).ok_or("no such member")?;
+        member.inventory.add(item, &mut member.stats);
+        let held = member.inventory.items().last();
+        held.map(cards::Item::serial).ok_or("nothing held")
+    }
+
+    fn pin(game: &mut Game, index: usize) -> TestResult {
+        let portraits = game.3.portraits(VIEWPORT);
+        let (_, min, size) = portraits
+            .into_iter()
+            .find(|&(at, ..)| at == index)
+            .ok_or("no portrait")?;
+        click_at(game, min + Vec2::splat(size / 2.0))?;
+        assert_eq!(game.3.pinned, Some(index));
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_rooms_card_holds_the_turn_until_it_is_put_away() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "rats_in_the_walls")?;
+        assert_eq!(game.3.views.len(), 5);
+        assert!(game.3.card.is_some());
+        assert_eq!(game.3.active, 0);
+
+        // Nothing gets past it before it is rolled.
+        escape(&mut game);
+        click_at(&mut game, vec2(5.0, 440.0))?;
+        let (_, _, rng, map) = &mut game;
+        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        assert!(map.card.is_some());
+        assert_eq!(map.active, 0);
+
+        press(&mut game, Control::Answer(Answer::Roll))?;
+        assert!(game.3.dice.is_some(), "the dice show");
+        let card = game.3.card.as_ref().ok_or("no card")?;
+        assert!(card.resolution.rolled().is_some());
+        if matches!(card.resolution.step(), cards::Step::Split { amount: 2, .. }) {
+            press(&mut game, Control::Share(1))?;
+            press(&mut game, Control::Answer(Answer::Split(1)))?;
+        }
+        wait(&mut game);
+        escape(&mut game);
+        assert!(game.3.card.is_none());
+        assert_eq!(game.3.active, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn clicking_off_a_resolved_card_puts_it_away() -> TestResult {
+        let mut game = three_players()?;
+        let knowledge = game.3.party[0].stats.knowledge.level();
+        reveal(&mut game, "family_likeness")?;
+        assert_eq!(game.3.party[0].stats.knowledge.level(), knowledge + 1);
+        assert_eq!(game.3.active, 0);
+        click_at(&mut game, vec2(5.0, 440.0))?;
+        assert!(game.3.card.is_none());
+        assert_eq!(game.3.active, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_clicked_portrait_holds_its_stats_open() -> TestResult {
+        let mut game = three_players()?;
+        pin(&mut game, 1)?;
+        // Away from it, the panel stays.
+        game.3.cursor_moved(Some(VIEWPORT / 2.0), VIEWPORT);
+        assert_eq!(game.3.shown_panel(), Some(1));
+        escape(&mut game);
+        assert_eq!(game.3.shown_panel(), None);
+
+        pin(&mut game, 2)?;
+        let rooms = game.3.views.len();
+        click_at(&mut game, vec2(5.0, 440.0))?;
+        assert_eq!(game.3.shown_panel(), None);
+        assert_eq!((game.3.views.len(), game.3.active), (rooms, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_hovered_panel_can_be_reached_and_held() -> TestResult {
+        let mut game = three_players()?;
+        let (_, min, size) = game.3.portraits(VIEWPORT)[0];
+        let scale = ui_scale(VIEWPORT);
+        let portrait = (min + Vec2::splat(size / 2.0)) * scale;
+        game.3.cursor_moved(Some(portrait), VIEWPORT);
+        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?.rect;
+        // Across the gap and onto it.
+        let gap = vec2(panel.min.x + 4.0, panel.min.y - 3.0);
+        game.3.cursor_moved(Some(gap * scale), VIEWPORT);
+        assert_eq!(game.3.shown_panel(), Some(0));
+        click_middle(&mut game, panel)?;
+        assert_eq!(game.3.pinned, Some(0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_item_is_used_from_the_panel() -> TestResult {
+        let mut game = three_players()?;
+        give(&mut game, 0, "field_dressing")?;
+        let healthy = game.3.party[0].stats.might.level();
+        game.3.party[0].stats.might.adjust(-2);
+        pin(&mut game, 0)?;
+        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
+        click_middle(&mut game, panel.slots[0].rect)?;
+        assert_eq!(game.3.party[0].stats.might.level(), healthy);
+        assert!(game.3.party[0].inventory.items().is_empty());
+        assert!(game.3.card.is_some(), "what it did is shown");
+        escape(&mut game);
+        assert_eq!((game.3.card.is_none(), game.3.active), (true, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_item_can_be_dropped_on_its_holders_turn() -> TestResult {
+        let mut game = three_players()?;
+        give(&mut game, 0, "iron_charm")?;
+        give(&mut game, 0, "grinning_mask")?;
+        pin(&mut game, 0)?;
+        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
+        assert!(panel.slots[1].drop.is_none(), "cursed");
+        click_middle(&mut game, panel.slots[0].drop.ok_or("no way to drop")?)?;
+        let items = game.3.party[0].inventory.items();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "grinning_mask");
+        Ok(())
+    }
+
+    #[test]
+    fn the_skeleton_key_opens_a_door_that_is_clicked() -> TestResult {
+        let mut game = three_players()?;
+        // Build until someone stands in a room with a door into a wall.
+        game.3.room_cards.clear();
+        let blocked = |map: &Map| {
+            let room = map.room_of(map.active);
+            room.is_some_and(|(area, pos)| !map.house.openable_doors(area, pos).is_empty())
+        };
+        for _ in 0..40 {
+            if blocked(&game.3) {
+                break;
+            }
+            let all = openings(&mut game);
+            let (_, _, rng, map) = &mut game;
+            let opening = rng.choice(all).ok_or("nothing to discover")?;
+            map.fitted = false;
+            map.update(0.0, VIEWPORT, rng);
+            discover(&mut game, opening)?;
+            // Everyone takes a turn in their new room before the next is built.
+            for _ in 0..3 {
+                if blocked(&game.3) {
+                    break;
+                }
+                let (_, _, rng, map) = &mut game;
+                map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+            }
+        }
+        assert!(blocked(&game.3), "no blocked door turned up");
+        settle(&mut game.3, &mut fastrand::Rng::with_seed(1));
+
+        let active = game.3.active;
+        give(&mut game, active, "skeleton_key")?;
+        let here = game.3.room_of(active).ok_or("nowhere")?;
+        let before = game.3.house.openable_doors(here.0, here.1);
+        pin(&mut game, active)?;
+        let panel = game.3.stat_panel(active, VIEWPORT).ok_or("no panel")?;
+        click_middle(&mut game, panel.slots[0].rect)?;
+        assert_eq!(game.3.targeting(), Some(cards::Target::Doorway));
+
+        // Backing out keeps the key.
+        escape(&mut game);
+        assert!(game.3.card.is_none());
+        assert_eq!(game.3.party[active].inventory.items().len(), 1);
+
+        pin(&mut game, active)?;
+        click_middle(&mut game, panel.slots[0].rect)?;
+        let (side, doorway) = *game.3.doorways(here).first().ok_or("no doorway")?;
+        let middle = (doorway.min + doorway.max) / 2.0;
+        game.3.camera.center_on(middle, VIEWPORT);
+        let on_screen = game.3.camera().world_to_screen(middle, VIEWPORT);
+        click_at(&mut game, on_screen / ui_scale(VIEWPORT))?;
+        let after = game.3.house.openable_doors(here.0, here.1);
+        assert_eq!(after.len(), before.len() - 1);
+        assert!(!after.contains(&side));
+        assert!(game.3.card.is_none());
+        assert!(game.3.party[active].inventory.items().is_empty());
+        for member in &game.3.party {
+            assert!(game.3.house.is_standable(member.mob.destination()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn whoever_reveals_a_room_has_first_use_of_what_it_leaves() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "candle_shrine")?;
+        escape(&mut game);
+        // Their moving is over, but their turn is not.
+        assert_eq!(game.3.active, 0);
+        assert_eq!(game.3.moves_left, 0);
+        let buttons = game.3.fixture_buttons(VIEWPORT);
+        let [(_, _, rect)] = &buttons[..] else {
+            return Err("one button".into());
+        };
+        let sanity = game.3.party[0].stats.sanity.level();
+        click_middle(&mut game, *rect)?;
+        assert_eq!(game.3.party[0].stats.sanity.level(), sanity + 1);
+        assert!(game.3.fixture_buttons(VIEWPORT).is_empty());
+        // Praying takes the rest of the turn.
+        escape(&mut game);
+        assert_eq!(game.3.active, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn the_turn_can_be_ended_without_using_what_a_room_leaves() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "candle_shrine")?;
+        escape(&mut game);
+        assert_eq!(game.3.active, 0);
+        {
+            let (_, _, rng, map) = &mut game;
+            map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        }
+        assert_eq!(game.3.active, 1);
+        // It is still there for them when it comes round.
+        for _ in 0..2 {
+            let (_, _, rng, map) = &mut game;
+            map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        }
+        assert_eq!(game.3.active, 0);
+        assert_eq!(game.3.fixture_buttons(VIEWPORT).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_condition_is_checked_when_its_holders_turn_comes() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "clinging_silk")?;
+        escape(&mut game);
+        assert_eq!(game.3.party[0].conditions.len(), 1);
+        for _ in 0..2 {
+            let (_, _, rng, map) = &mut game;
+            map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        }
+        assert_eq!(game.3.active, 0);
+        assert!(game.3.card.is_some());
+        assert_eq!(game.3.moves_left, 0, "not before the check");
+        press(&mut game, Control::Answer(Answer::Roll))?;
+        wait(&mut game);
+        escape(&mut game);
+        let member = &game.3.party[0];
+        let speed = member.stats.speed.value().ok_or("dead")?;
+        let expected = if member.conditions.is_empty() {
+            speed
+        } else {
+            0
+        };
+        assert_eq!(game.3.moves_left, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn the_dead_are_passed_over() -> TestResult {
+        let mut game = three_players()?;
+        give(&mut game, 1, "iron_charm")?;
+        game.3.party[1].stats.sanity.adjust(-100);
+        game.3.bury();
+        assert!(game.3.party[1].dead);
+        assert_eq!(game.3.party[1].inventory.items().len(), 1);
+        for expected in [2, 0, 2] {
+            let (_, _, rng, map) = &mut game;
+            map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+            assert_eq!(map.active, expected);
+        }
+        // Their stats can still be looked at.
+        pin(&mut game, 1)?;
+        Ok(())
+    }
+
+    #[test]
+    fn dying_on_your_own_turn_ends_it() -> TestResult {
+        let mut game = three_players()?;
+        game.3.party[0].stats.sanity.adjust(-100);
+        game.3.party[0].stats.sanity.adjust(1);
+        reveal(&mut game, "children_laughing")?;
+        assert!(game.3.party[0].dead);
+        escape(&mut game);
+        assert_eq!(game.3.active, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn the_dice_stay_until_the_card_is_put_away() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "slick_tiles")?;
+        press(&mut game, Control::Answer(Answer::Roll))?;
+        for _ in 0..600 {
+            wait(&mut game);
+        }
+        assert!(game.3.dice.is_some());
+        escape(&mut game);
+        assert!(game.3.card.is_none());
+        assert!(game.3.dice.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_dice_go_under_the_buttons_and_stay_on_screen() -> TestResult {
+        for viewport in [VIEWPORT, vec2(1280.0, 720.0)] {
+            let mut game = three_players()?;
+            reveal(&mut game, "rats_in_the_walls")?;
+            let layout = game.3.card_layout(&game.1, viewport).ok_or("no card")?;
+            for (button, _) in &layout.buttons {
+                assert!(layout.dice_top >= button.rect.max.y);
+            }
+            let window = viewport / ui_scale(viewport);
+            assert!(layout.dice_top + crate::ui::dice::ROW_HEIGHT <= window.y);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_a_room_holds_is_pictured_there_and_explained() -> TestResult {
+        let mut game = three_players()?;
+        assert!(game.3.room_markers(VIEWPORT).is_empty());
+        reveal(&mut game, "candle_shrine")?;
+        escape(&mut game);
+        let at = game.3.room_of(0).ok_or("nowhere")?;
+        game.3.fitted = false;
+        let (_, _, rng, map) = &mut game;
+        map.update(0.0, VIEWPORT, rng);
+
+        let markers = map.room_markers(VIEWPORT);
+        let [marker] = &markers[..] else {
+            return Err("one marker".into());
+        };
+        assert_eq!(marker.at, at);
+        assert_eq!(marker.fixture.icon.as_deref(), Some("candle_shrine"));
+
+        // On the room's top left corner cell, a little smaller than it, not mid-room.
+        let scale = ui_scale(VIEWPORT);
+        let camera = map.camera();
+        let origin = Layout::new(&map.house)
+            .column(at.0)
+            .ok_or("no column")?
+            .origin(at.1);
+        let to_ui = |world: Vec2| camera.world_to_screen(world, VIEWPORT) / scale;
+        let (cell_min, cell_max) = (to_ui(origin), to_ui(origin + Vec2::splat(TILE)));
+        assert!(marker.rect.min.cmpge(cell_min).all());
+        assert!(marker.rect.max.cmple(cell_max).all());
+        assert!((marker.rect.max - marker.rect.min).x < (cell_max - cell_min).x);
+
+        let middle = (marker.rect.min + marker.rect.max) / 2.0;
+        map.cursor_moved(Some(middle * ui_scale(VIEWPORT)), VIEWPORT);
+        let (text, _) = map.fixture_tip(VIEWPORT).ok_or("nothing said")?;
+        assert_eq!(text, ["Candle Shrine", "+1 Sanity, your turn ends"]);
+
+        map.fixtures.clear();
+        assert!(map.room_markers(VIEWPORT).is_empty());
+        assert!(map.fixture_tip(VIEWPORT).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_offered_check_says_how_many_dice_before_it_is_accepted() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "velvet_curtain")?;
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        let said = layout.status.0.join("\n");
+        assert!(said.contains("Sanity check, "), "{said}");
+        assert!(said.contains(" dice"), "{said}");
         Ok(())
     }
 }

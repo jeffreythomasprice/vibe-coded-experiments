@@ -1,3 +1,4 @@
+mod card_view;
 // Browser-only for now; a desktop build will need its own way to start and to load files.
 #[cfg(target_arch = "wasm32")]
 pub mod app;
@@ -9,5 +10,7 @@ pub mod loader;
 pub mod map;
 mod map_view;
 mod minimap;
+mod panel_view;
 mod room_view;
 mod select;
+mod ui;

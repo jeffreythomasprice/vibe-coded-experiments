@@ -7,7 +7,8 @@ use data::GameData;
 use glam::{Vec2, vec2};
 
 use crate::gfx::{Color, DrawList, FontId, Sprite, SpriteId, SpriteTable, WHITE};
-use crate::map_view::{UI_LAYER, label, ui_scale, wrap};
+use crate::ui::widgets::{Button, Style};
+use crate::ui::{UI_LAYER, contains, label, ui_scale, wrap};
 
 const TITLE: &str = "Choose who will enter the house";
 const START: &str = "Start";
@@ -29,10 +30,6 @@ const SELECTED_EDGE: Color = [240, 190, 70, 255];
 const SELECTED_BACKING: Color = [240, 190, 70, 70];
 /// Over the portraits not picked.
 const UNSELECTED_TINT: Color = [150, 150, 150, 255];
-const BUTTON_FILL: Color = [70, 130, 70, 255];
-const BUTTON_HOVER: Color = [90, 160, 90, 255];
-const BUTTON_OFF: Color = [60, 60, 60, 255];
-const OFF_TEXT: Color = [140, 140, 140, 255];
 
 struct Entry {
     name: String,
@@ -54,10 +51,6 @@ pub(crate) struct CharacterSelect {
     selected: BTreeSet<usize>,
     /// In device pixels, when the pointer is over the page.
     cursor: Option<Vec2>,
-}
-
-fn contains(rect: Rect, at: Vec2) -> bool {
-    at.cmpge(rect.min).all() && at.cmplt(rect.max).all()
 }
 
 impl CharacterSelect {
@@ -142,8 +135,8 @@ impl CharacterSelect {
         let pointer = self.cursor.map(|cursor| cursor / ui_scale(viewport));
         let hovered = |rect| pointer.is_some_and(|at| contains(rect, at));
 
-        let title = wrap(ui, self.font, TITLE, 2.0, window.x - 16.0);
-        label(ui, self.font, &title, layout.title, 2.0);
+        let title = wrap(ui.table(), self.font, TITLE, 2.0, window.x - 16.0);
+        label(ui, self.font, &title, layout.title, 2.0, UI_LAYER);
 
         for (index, (entry, &cell)) in self.entries.iter().zip(&layout.cells).enumerate() {
             let selected = self.selected.contains(&index);
@@ -171,7 +164,7 @@ impl CharacterSelect {
             ui.sprite(portrait);
 
             let middle = cell.min.x + CELL.x / 2.0;
-            let name = wrap(ui, self.font, &entry.name, 1.0, CELL.x - 8.0);
+            let name = wrap(ui.table(), self.font, &entry.name, 1.0, CELL.x - 8.0);
             for (row, line) in name.iter().enumerate() {
                 let x = middle - ui.text_width(self.font, line, 1.0) / 2.0;
                 let y = corner.y + PORTRAIT + 8.0 + 10.0 * row as f32;
@@ -180,18 +173,12 @@ impl CharacterSelect {
         }
 
         let ready = !self.selected.is_empty();
-        let (fill, text) = match ready {
-            true if hovered(layout.start) => (BUTTON_HOVER, WHITE),
-            true => (BUTTON_FILL, WHITE),
-            false => (BUTTON_OFF, OFF_TEXT),
-        };
-        ui.rect(layout.start.min, BUTTON, fill, UI_LAYER);
-        let width = ui.text_width(self.font, START, 2.0);
-        let at = layout.start.min + (BUTTON - vec2(width, 16.0)) / 2.0;
-        ui.text(self.font, START, at.round(), 2.0, text, UI_LAYER);
+        let style = if ready { Style::Go } else { Style::Disabled };
+        let start = Button::new(layout.start, START, style);
+        start.draw(ui, self.font, pointer, 2.0, UI_LAYER);
         if !ready {
             let below = vec2(layout.title.x, layout.start.max.y + 8.0);
-            label(ui, self.font, &[NOBODY.to_owned()], below, 1.0);
+            label(ui, self.font, &[NOBODY.to_owned()], below, 1.0, UI_LAYER);
         }
     }
 }

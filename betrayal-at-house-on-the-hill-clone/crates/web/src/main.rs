@@ -3,7 +3,7 @@
 /// Our crates log everything; third-party crates (including `log` users) only warnings.
 /// Add new workspace crates here.
 #[cfg(target_arch = "wasm32")]
-const LOG_FILTER: &str = "warn,atlas=trace,camera=trace,data=trace,game=trace,house=trace,mobs=trace,rooms=trace,stats=trace,web=trace";
+const LOG_FILTER: &str = "warn,atlas=trace,camera=trace,cards=trace,data=trace,game=trace,house=trace,mobs=trace,rooms=trace,stats=trace,web=trace";
 
 #[cfg(target_arch = "wasm32")]
 fn main() {

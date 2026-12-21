@@ -1,0 +1,413 @@
+//! The card on screen: where its parts go, for drawing it and for clicking them.
+
+use camera::Rect;
+use cards::{
+    Answer, Banner, Resolution, Step, Target, condition_rules, describe_all, fixture_rules,
+    item_rules, outcome_range, outcome_text,
+};
+use data::{DamageKind, Outcome, Stat};
+use glam::{Vec2, vec2};
+
+use crate::gfx::{Color, DrawList, FontId, SpriteId, SpriteTable, WHITE};
+use crate::ui::dice;
+use crate::ui::layout::{self, Column};
+use crate::ui::widgets::{self, Button, Style};
+use crate::ui::{self, CARD_LAYER, theme, ui_scale, wrap};
+
+const WIDTH: f32 = 320.0;
+const PAD: f32 = 10.0;
+/// The column of a chart that holds the totals.
+const RANGE: f32 = 36.0;
+const PICTURE: f32 = 48.0;
+const BUTTON_HEIGHT: f32 = 22.0;
+
+/// What a button on a card does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Control {
+    Answer(Answer),
+    /// Gives the first of the two damaged stats this much of the damage.
+    Share(u32),
+    Continue,
+}
+
+/// One line of a card's chart, or of its rules.
+struct Row {
+    rect: Rect,
+    range: String,
+    lines: Vec<String>,
+    lit: bool,
+}
+
+pub(crate) struct CardLayout {
+    pub(crate) panel: Rect,
+    /// Where the dice start, under the buttons.
+    pub(crate) dice_top: f32,
+    banner: &'static str,
+    name: (Vec<String>, Vec2),
+    picture: Option<(SpriteId, Rect)>,
+    text: (Vec<String>, Vec2),
+    rows: Vec<Row>,
+    pub(crate) status: (Vec<String>, Vec2),
+    /// The damage split: a name and share for each of the two stats.
+    shares: Vec<(String, Vec2)>,
+    pub(crate) buttons: Vec<(Button, Control)>,
+}
+
+/// What a card is shown with beyond what its resolution knows.
+pub(crate) struct CardContext<'a> {
+    pub font: FontId,
+    /// The name and color of whoever the card is waiting on.
+    pub member: Option<(&'a str, Color)>,
+    /// The name of whoever last rolled.
+    pub roller: Option<&'a str>,
+    pub picture: Option<SpriteId>,
+    /// The first stat's share of damage being split.
+    pub split: u32,
+    /// Whether the dice have come to rest, so that what they came to can be shown.
+    pub settled: bool,
+    /// How many dice each stat the card may check would roll for whoever it waits on.
+    pub dice: Vec<(Stat, u32)>,
+}
+
+/// The chart of a face, with `lit` the row that was rolled.
+fn chart(outcomes: &[Outcome], lit: Option<usize>) -> Vec<(String, String, bool)> {
+    outcomes
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            (
+                outcome_range(outcomes, i),
+                outcome_text(row),
+                lit == Some(i),
+            )
+        })
+        .collect()
+}
+
+/// The rows of rules on the face: ranges, what they say, and whether they are lit.
+fn rules(resolution: &Resolution, settled: bool) -> Vec<(String, String, bool)> {
+    let face = resolution.face();
+    let rule = |text: String| (String::new(), text, false);
+    let lit = resolution
+        .rolled()
+        .filter(|_| settled)
+        .and_then(|rolled| rolled.outcome);
+
+    if let Some(fixture) = &face.fixture {
+        let mut rows = vec![rule(fixture_rules(fixture))];
+        rows.extend(chart(&fixture.outcomes, None));
+        return rows;
+    }
+    if let Some(condition) = &face.condition {
+        return vec![rule(condition_rules(condition))];
+    }
+    if let Some(item) = &face.item {
+        let mut rows = vec![rule(item_rules(item))];
+        rows.extend(chart(&item.outcomes, None));
+        return rows;
+    }
+    if face.banner == Banner::Condition
+        && let [shaken, lasting] = &face.outcomes[..]
+    {
+        // Its chart is only the check; what matters is which side of it came up.
+        return vec![
+            (
+                format!("{}+", shaken.at_least),
+                "You shake it off".to_owned(),
+                lit == Some(0),
+            ),
+            (
+                outcome_range(&face.outcomes, 1),
+                if lasting.effects.is_empty() {
+                    "It lasts".to_owned()
+                } else {
+                    describe_all(&lasting.effects)
+                },
+                lit == Some(1),
+            ),
+        ];
+    }
+    if face.outcomes.is_empty() {
+        vec![rule(describe_all(&face.effects))]
+    } else {
+        chart(&face.outcomes, lit)
+    }
+}
+
+/// What the card is waiting for, in words.
+fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
+    let mut status: Vec<String> = resolution.notes().to_vec();
+    if let Some(rolled) = resolution.rolled().filter(|_| context.settled) {
+        let total = cards::dice::total(&rolled.faces);
+        let who = context.roller.unwrap_or("Someone");
+        status.push(format!("{who} rolled {total}"));
+    }
+    let who = context.member.map_or("", |(name, _)| name);
+    match resolution.step() {
+        Step::Offer => {
+            status.extend(resolution.face().prompt.clone());
+            // Said before it is accepted, so that taking it up is an informed choice.
+            let face = resolution.face();
+            let names: Vec<&str> = context.dice.iter().map(|(stat, _)| stat.name()).collect();
+            let counts: Vec<String> = context.dice.iter().map(|(_, n)| n.to_string()).collect();
+            if !names.is_empty() {
+                let (names, counts) = (names.join(" or "), counts.join(" or "));
+                status.push(format!("{who}: {names} check, {counts} dice"));
+            } else if let Some(dice) = face.roll {
+                status.push(format!("{who}: roll {dice} dice"));
+            }
+        }
+        Step::ChooseStat(_) => status.push(format!("{who}: which will you check?")),
+        Step::Roll { stat, dice } => status.push(match stat {
+            Some(stat) => format!("{who}: {} check, {dice} dice", stat.name()),
+            None => format!("{who}: roll {dice} dice"),
+        }),
+        Step::Reroll { .. } => {}
+        Step::PickStat { amount, .. } => {
+            status.push(format!("{who}: choose a stat for {amount:+}"))
+        }
+        Step::Split { kind, amount, .. } => {
+            let kind = match kind {
+                DamageKind::Physical => "physical",
+                DamageKind::Mental => "mental",
+            };
+            status.push(format!("{who}: split {amount} {kind} damage"));
+        }
+        Step::Target(_) | Step::Done => {}
+    }
+    status
+}
+
+/// The buttons for what the card is waiting for.
+fn controls(resolution: &Resolution, split: u32) -> Vec<(String, Style, Control)> {
+    let go = |text: String, answer| (text, Style::Go, Control::Answer(answer));
+    let plain = |text: String, answer| (text, Style::Plain, Control::Answer(answer));
+    let stats = |options: &[Stat]| {
+        options
+            .iter()
+            .map(|&stat| plain(stat.name().to_owned(), Answer::Stat(stat)))
+            .collect()
+    };
+    match resolution.step() {
+        Step::Offer => vec![
+            go("Yes".to_owned(), Answer::Accept),
+            plain("Leave it".to_owned(), Answer::Decline),
+        ],
+        Step::ChooseStat(options) | Step::PickStat { options, .. } => stats(options),
+        Step::Roll { dice, .. } => vec![go(format!("Roll {dice} dice"), Answer::Roll)],
+        Step::Reroll { with } => vec![
+            go("Keep".to_owned(), Answer::Keep),
+            plain(format!("Reroll ({with})"), Answer::Reroll),
+        ],
+        Step::Split { .. } => vec![go("Confirm".to_owned(), Answer::Split(split))],
+        Step::Target(_) => Vec::new(),
+        Step::Done => vec![("Continue".to_owned(), Style::Go, Control::Continue)],
+    }
+}
+
+impl CardLayout {
+    pub fn new(
+        resolution: &Resolution,
+        context: &CardContext,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Self {
+        let font = context.font;
+        let window = viewport / ui_scale(viewport);
+        let face = resolution.face();
+        let inner = WIDTH - 2.0 * PAD;
+        let left = ((window.x - WIDTH) / 2.0).round();
+        // Laid out from zero, then moved to the middle once the height is known.
+        let mut column = Column::new(vec2(left + PAD, PAD), inner, 6.0);
+        let tall = |lines: &[String]| 10.0 * lines.len() as f32;
+        let wrapped = |text: &str, scale: f32, width: f32| wrap(table, font, text, scale, width);
+
+        column.next(8.0);
+        let name = wrapped(&face.name, 2.0, inner);
+        let name_at = column.next(2.0 * tall(&name)).min;
+        let picture = context.picture.map(|sprite| {
+            let row = column.next(PICTURE);
+            let at = vec2(row.min.x + (inner - PICTURE) / 2.0, row.min.y);
+            (sprite, layout::rect(at.round(), Vec2::splat(PICTURE)))
+        });
+        let text = wrapped(&face.text, 1.0, inner);
+        let text_at = column.next(tall(&text)).min;
+
+        let rows: Vec<Row> = rules(resolution, context.settled)
+            .into_iter()
+            .map(|(range, text, lit)| {
+                let indent = if range.is_empty() { 0.0 } else { RANGE };
+                let lines = wrapped(&text, 1.0, inner - indent - 8.0);
+                let rect = column.next(tall(&lines) + 6.0);
+                Row {
+                    rect,
+                    range,
+                    lines,
+                    lit,
+                }
+            })
+            .collect();
+
+        let status: Vec<String> = status(resolution, context)
+            .iter()
+            .flat_map(|line| wrapped(line, 1.0, inner))
+            .collect();
+        let status_at = column.next(tall(&status)).min;
+
+        let mut buttons = Vec::new();
+        let mut shares = Vec::new();
+        if let Step::Split { amount, stats, .. } = *resolution.step() {
+            let split = context.split.min(amount);
+            for (i, stat) in stats.into_iter().enumerate() {
+                let share = if i == 0 { split } else { amount - split };
+                let row = column.next(18.0);
+                shares.push((
+                    format!("{}: -{share}", stat.name()),
+                    row.min + vec2(40.0, 5.0),
+                ));
+                // Each stat's buttons move a point from or to the other.
+                let (less, more) = if i == 0 {
+                    (split.checked_sub(1), (split < amount).then(|| split + 1))
+                } else {
+                    ((split < amount).then(|| split + 1), split.checked_sub(1))
+                };
+                let steps = [("-", less, 190.0), ("+", more, 214.0)];
+                for (sign, to, x) in steps {
+                    let style = if to.is_some() {
+                        Style::Plain
+                    } else {
+                        Style::Disabled
+                    };
+                    let rect = layout::rect(row.min + vec2(x, 0.0), Vec2::splat(18.0));
+                    let control = Control::Share(to.unwrap_or(split));
+                    buttons.push((Button::new(rect, sign, style), control));
+                }
+            }
+        }
+        let height = (column.bottom() + PAD).round();
+
+        // The buttons go under the card.
+        let controls = controls(resolution, context.split);
+        let widths: Vec<f32> = controls
+            .iter()
+            .map(|(text, ..)| (table.text_width(font, text, 1.0) + 20.0).max(70.0))
+            .collect();
+        let total = widths.iter().map(|w| w + 6.0).sum::<f32>() - 6.0;
+        let mut x = (window.x / 2.0 - total / 2.0).round();
+        for ((text, style, control), width) in controls.into_iter().zip(widths) {
+            let rect = layout::rect(vec2(x, height + 8.0), vec2(width, BUTTON_HEIGHT));
+            buttons.push((Button::new(rect, text, style), control));
+            x += width + 6.0;
+        }
+
+        // Room is kept for the dice before they are thrown, so that nothing jumps.
+        let under = 8.0 + BUTTON_HEIGHT + 8.0 + dice::ROW_HEIGHT;
+        let top = ((window.y - height - under) / 2.0).max(4.0).round();
+        let down = vec2(0.0, top);
+        let moved = |rect: Rect| Rect {
+            min: rect.min + down,
+            max: rect.max + down,
+        };
+        Self {
+            panel: moved(layout::rect(vec2(left, 0.0), vec2(WIDTH, height))),
+            dice_top: top + height + under - dice::ROW_HEIGHT,
+            banner: face.banner.title(),
+            name: (name, name_at + down),
+            picture: picture.map(|(sprite, rect)| (sprite, moved(rect))),
+            text: (text, text_at + down),
+            rows: rows
+                .into_iter()
+                .map(|row| Row {
+                    rect: moved(row.rect),
+                    ..row
+                })
+                .collect(),
+            status: (status, status_at + down),
+            shares: shares
+                .into_iter()
+                .map(|(text, at)| (text, at + down))
+                .collect(),
+            buttons: buttons
+                .into_iter()
+                .map(|(button, control)| {
+                    let rect = moved(button.rect);
+                    (Button { rect, ..button }, control)
+                })
+                .collect(),
+        }
+    }
+
+    /// The button at `at`, in UI units.
+    pub fn control_at(&self, at: Vec2) -> Option<Control> {
+        let hit = self.buttons.iter().find(|(button, _)| button.hit(at));
+        hit.map(|&(_, control)| control)
+    }
+
+    /// Whether `at` is on the card or one of its buttons.
+    pub fn covers(&self, at: Vec2) -> bool {
+        ui::contains(self.panel, at)
+            || self
+                .buttons
+                .iter()
+                .any(|(button, _)| ui::contains(button.rect, at))
+    }
+
+    pub fn draw(&self, list: &mut DrawList, font: FontId, edge: Color, pointer: Option<Vec2>) {
+        widgets::panel(list, self.panel, edge, CARD_LAYER);
+        let middle = (self.panel.min.x + self.panel.max.x) / 2.0;
+        let centered = |list: &mut DrawList, text: &str, y: f32, scale: f32, color: Color| {
+            let width = list.text_width(font, text, scale);
+            let at = vec2(middle - width / 2.0, y).round();
+            list.text(font, text, at, scale, color, CARD_LAYER);
+        };
+        let top = self.panel.min.y + PAD;
+        centered(list, self.banner, top, 1.0, theme::DIMMED);
+        let (name, at) = &self.name;
+        for (row, line) in name.iter().enumerate() {
+            centered(list, line, at.y + 20.0 * row as f32, 2.0, theme::ACCENT);
+        }
+        if let Some((sprite, rect)) = self.picture {
+            widgets::image(list, sprite, rect.min, rect.max - rect.min, CARD_LAYER);
+        }
+        ui::lines(list, font, &self.text.0, self.text.1, WHITE, CARD_LAYER);
+        for row in &self.rows {
+            let size = row.rect.max - row.rect.min;
+            let fill = if row.lit {
+                theme::HIGHLIGHT
+            } else {
+                theme::BACKING
+            };
+            list.rect(row.rect.min, size, fill, CARD_LAYER);
+            if row.lit {
+                widgets::outline(list, row.rect, theme::ACCENT, CARD_LAYER);
+            }
+            let at = row.rect.min + vec2(4.0, 3.0);
+            let indent = if row.range.is_empty() { 0.0 } else { RANGE };
+            list.text(font, &row.range, at, 1.0, theme::ACCENT, CARD_LAYER);
+            let at = at + vec2(indent, 0.0);
+            ui::lines(list, font, &row.lines, at, WHITE, CARD_LAYER);
+        }
+        ui::lines(
+            list,
+            font,
+            &self.status.0,
+            self.status.1,
+            theme::EDGE,
+            CARD_LAYER,
+        );
+        for (text, at) in &self.shares {
+            list.text(font, text, at.round(), 1.0, WHITE, CARD_LAYER);
+        }
+        for (button, _) in &self.buttons {
+            button.draw(list, font, pointer, 1.0, CARD_LAYER);
+        }
+    }
+}
+
+/// What the player is asked to point at.
+pub(crate) fn target_prompt(target: Target) -> &'static str {
+    match target {
+        Target::Room => "Click a room on this floor to go there (Esc: cancel)",
+        Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)",
+    }
+}

@@ -54,6 +54,20 @@ pub struct SpriteTable {
 }
 
 impl SpriteTable {
+    /// How wide `text` is when drawn. Zero until the font is loaded.
+    pub fn text_width(&self, font: FontId, text: &str, scale: f32) -> f32 {
+        let Some(font) = self.font(font) else {
+            return 0.0;
+        };
+        let width = |line: &str| {
+            line.chars()
+                .filter_map(|c| font.glyphs.get(&c))
+                .map(|glyph| glyph.advance)
+                .sum::<f32>()
+        };
+        text.lines().map(width).fold(0.0, f32::max) * scale
+    }
+
     pub fn resolve(&mut self, name: &str) -> SpriteId {
         if let Some(&id) = self.sprite_ids.get(name) {
             return id;

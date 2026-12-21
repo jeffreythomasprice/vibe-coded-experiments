@@ -181,7 +181,8 @@ If a texture's shapes are good but a color is wrong, swap palette colors in
 
 ## Icons
 
-Interface symbols are `icons` in `data.toml`, one tile each, written to
+Interface symbols are `icons` in `data.toml`, and every card has one of its own, drawn
+from the card's `icon` text under the card's id. All are one tile each, written to
 `assets/sprites/icons/`. `run`, `plan` and `redo` handle them like things, but on sheets of
 their own, with their own prompt and no style reference. Their raw sheets are numbered with
 the things' in `assets/sprites/raw/`.

@@ -52,6 +52,8 @@ pub struct Board {
     rooms: BTreeMap<Pos, PlacedRoom>,
     /// The side of the room at the origin that the front door is on.
     exit: Option<Side>,
+    /// Empty positions that no room will ever fit, boarded up for good.
+    dead: BTreeSet<Pos>,
 }
 
 impl Board {
@@ -60,7 +62,39 @@ impl Board {
             area,
             rooms: BTreeMap::new(),
             exit: None,
+            dead: BTreeSet::new(),
         }
+    }
+
+    /// Boards up an empty position: nothing will be placed there, and doors facing it
+    /// are blocked.
+    pub(crate) fn kill(&mut self, pos: Pos) {
+        if !self.rooms.contains_key(&pos) {
+            self.dead.insert(pos);
+        }
+    }
+
+    /// Whether the position has been boarded up.
+    pub fn is_dead(&self, pos: Pos) -> bool {
+        self.dead.contains(&pos)
+    }
+
+    /// The placed rooms next to an empty position that have a door onto it, each with
+    /// the side of that room the door is on.
+    pub fn entrances(&self, pos: Pos) -> Vec<(Pos, Side)> {
+        if !self.is_empty_at(pos) {
+            return Vec::new();
+        }
+        Side::ALL
+            .into_iter()
+            .filter_map(|side| {
+                let from = pos.neighbor(side);
+                let facing = side.opposite();
+                let room = self.rooms.get(&from)?;
+                (room.tile.doors.contains(&facing) && self.link(from, facing) == Link::Open)
+                    .then_some((from, facing))
+            })
+            .collect()
     }
 
     pub fn area(&self) -> Area {
@@ -91,7 +125,7 @@ impl Board {
 
     /// Whether a room could be put here, doors aside.
     pub fn is_empty_at(&self, pos: Pos) -> bool {
-        !self.rooms.contains_key(&pos) && self.reserved() != Some(pos)
+        !self.rooms.contains_key(&pos) && self.reserved() != Some(pos) && !self.dead.contains(&pos)
     }
 
     /// The least and greatest positions in use.
@@ -116,7 +150,7 @@ impl Board {
         if pos == Pos::ORIGIN && self.exit == Some(side) {
             return Link::Exit;
         }
-        if self.reserved() == Some(pos.neighbor(side)) {
+        if self.reserved() == Some(pos.neighbor(side)) || self.dead.contains(&pos.neighbor(side)) {
             return Link::Blocked;
         }
         match self.rooms.get(&pos.neighbor(side)) {
@@ -153,6 +187,26 @@ impl Board {
             .flat_map(|(&pos, room)| room.tile.doors.iter().map(move |&s| pos.neighbor(s)))
             .filter(|&pos| self.is_empty_at(pos))
             .collect()
+    }
+
+    /// Puts a door on `side` of the room at `pos` and makes its inside again.
+    pub(crate) fn add_door(
+        &mut self,
+        data: &GameData,
+        pos: Pos,
+        side: Side,
+        stairs: &[&str],
+        rng: &mut fastrand::Rng,
+    ) -> Result<(), GenError> {
+        let Some(room) = self.rooms.get(&pos) else {
+            return Ok(());
+        };
+        let mut tile = room.tile.clone();
+        if !tile.doors.contains(&side) {
+            tile.doors.push(side);
+            tile.doors.sort_by_key(|&side| side as u8);
+        }
+        self.insert(data, pos, tile, stairs, rng)
     }
 
     /// Generates the inside of `tile` and puts it at `pos`.

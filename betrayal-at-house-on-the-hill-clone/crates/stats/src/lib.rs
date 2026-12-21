@@ -3,25 +3,15 @@
 
 use data::{Bounds, Quality, StatPreferences, StatRange, StatRules};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stat {
-    Might,
-    Speed,
-    Sanity,
-    Knowledge,
-}
+pub use data::Stat;
 
-impl Stat {
-    /// In the order they are shown.
-    pub const ALL: [Self; 4] = [Self::Might, Self::Speed, Self::Sanity, Self::Knowledge];
+use data::DamageKind;
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Might => "Might",
-            Self::Speed => "Speed",
-            Self::Sanity => "Sanity",
-            Self::Knowledge => "Knowledge",
-        }
+/// The two stats that damage of this kind is split between.
+pub fn damaged(kind: DamageKind) -> [Stat; 2] {
+    match kind {
+        DamageKind::Physical => [Stat::Might, Stat::Speed],
+        DamageKind::Mental => [Stat::Sanity, Stat::Knowledge],
     }
 }
 
@@ -32,6 +22,8 @@ pub struct Track {
     values: Vec<u32>,
     /// 0 is death; `n` is the `n`th of `values`.
     level: usize,
+    /// Where it was rolled, which healing goes back to.
+    start: usize,
 }
 
 fn draw(Bounds([min, max]): &Bounds, rng: &mut fastrand::Rng) -> u32 {
@@ -48,8 +40,10 @@ impl Track {
         let mut values = vec![low, high];
         values.extend((2..length).map(|_| rng.u32(low..=high)));
         values.sort_unstable();
+        let level = length / 2 + rng.usize(0..2);
         Self {
-            level: length / 2 + rng.usize(0..2),
+            level,
+            start: level,
             values,
         }
     }
@@ -76,6 +70,26 @@ impl Track {
     pub fn adjust(&mut self, delta: i32) {
         let level = self.level.saturating_add_signed(delta as isize);
         self.level = level.min(self.values.len());
+    }
+
+    /// How far below where it started this is.
+    pub fn hurt(&self) -> usize {
+        self.start.saturating_sub(self.level)
+    }
+
+    /// Goes back up to where it started, if it is below that.
+    pub fn heal(&mut self) {
+        self.level = self.level.max(self.start);
+    }
+
+    /// Like [`Self::adjust`], but never down to death. Returns the steps really moved.
+    pub fn adjust_alive(&mut self, delta: i32) -> i32 {
+        let before = self.level;
+        self.adjust(delta);
+        if delta < 0 {
+            self.level = self.level.max(before.min(1));
+        }
+        self.level as i32 - before as i32
     }
 }
 
@@ -112,6 +126,20 @@ impl Stats {
             Stat::Sanity => &self.sanity,
             Stat::Knowledge => &self.knowledge,
         }
+    }
+
+    pub fn get_mut(&mut self, stat: Stat) -> &mut Track {
+        match stat {
+            Stat::Might => &mut self.might,
+            Stat::Speed => &mut self.speed,
+            Stat::Sanity => &mut self.sanity,
+            Stat::Knowledge => &mut self.knowledge,
+        }
+    }
+
+    /// Whether any stat has run out.
+    pub fn is_dead(&self) -> bool {
+        Stat::ALL.into_iter().any(|stat| self.get(stat).is_dead())
     }
 }
 
@@ -182,6 +210,34 @@ mod tests {
         assert_eq!(track.value(), None);
         track.adjust(1);
         assert_eq!(track.value(), track.values().first().copied());
+        Ok(())
+    }
+
+    #[test]
+    fn healing_goes_back_to_the_start_and_no_further() -> TestResult {
+        let rules = rules()?;
+        let mut rng = fastrand::Rng::with_seed(9);
+        let mut track = Track::roll(&rules.average, rules.length, &mut rng);
+        let start = track.level();
+        track.adjust(-2);
+        assert_eq!(track.hurt(), 2);
+        track.heal();
+        assert_eq!((track.level(), track.hurt()), (start, 0));
+        track.adjust(1);
+        track.heal();
+        assert_eq!(track.level(), start + 1);
+        Ok(())
+    }
+
+    #[test]
+    fn losing_an_item_does_not_kill() -> TestResult {
+        let rules = rules()?;
+        let mut rng = fastrand::Rng::with_seed(9);
+        let mut track = Track::roll(&rules.average, rules.length, &mut rng);
+        let start = track.level() as i32;
+        assert_eq!(track.adjust_alive(-100), 1 - start);
+        assert_eq!(track.level(), 1);
+        assert_eq!(track.adjust_alive(100), track.values().len() as i32 - 1);
         Ok(())
     }
 }
