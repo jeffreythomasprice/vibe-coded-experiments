@@ -51,8 +51,8 @@ impl Demo {
     }
 
     pub fn update(&mut self, dt: f32, viewport: Vec2) {
-        if let Some(map) = self.map() {
-            map.update(dt, viewport);
+        if let Phase::Playing(map) = &mut self.phase {
+            map.update(dt, viewport, &mut self.rng);
         }
     }
 

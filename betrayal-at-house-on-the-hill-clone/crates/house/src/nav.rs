@@ -77,6 +77,21 @@ fn is_bottom_row(thing: &PlacedThing, row: u32) -> bool {
     row + 1 == thing.row + thing.footprint[1]
 }
 
+/// The steps a search took to get to `to`, if it did.
+fn steps_to(
+    reached: &HashMap<Location, Option<(Location, Step)>>,
+    to: Location,
+) -> Option<Vec<Step>> {
+    let mut steps = Vec::new();
+    let mut at = to;
+    while let Some((previous, step)) = *reached.get(&at)? {
+        steps.push(step);
+        at = previous;
+    }
+    steps.reverse();
+    Some(steps)
+}
+
 impl House {
     fn room_at(&self, at: Location) -> Option<(&Board, &PlacedRoom)> {
         let board = self.board(at.area)?;
@@ -213,11 +228,13 @@ impl House {
     }
 
     /// Every cell that can be got to from `from`, with the step that first reaches it and
-    /// the cell that step is from. Stops early at `goal`.
+    /// the cell that step is from. Stops early at `goal`, and never leaves the room
+    /// `within`, if one is given.
     pub(crate) fn search(
         &self,
         from: Location,
         goal: Option<Location>,
+        within: Option<(Area, Pos)>,
     ) -> HashMap<Location, Option<(Location, Step)>> {
         let portals = self.portal_map();
         let mut reached = HashMap::from([(from, None)]);
@@ -235,7 +252,11 @@ impl House {
                     .map(Step::Walk)
                     .collect(),
             };
-            for step in steps {
+            let inside = |step: &Step| {
+                let to = step.to();
+                within.is_none_or(|room| matches!(step, Step::Walk(_)) && (to.area, to.pos) == room)
+            };
+            for step in steps.into_iter().filter(inside) {
                 if let Entry::Vacant(entry) = reached.entry(step.to()) {
                     entry.insert(Some((here, step)));
                     queue.push_back(step.to());
@@ -247,15 +268,31 @@ impl House {
 
     /// The fewest steps from `from` to `to`, or `None` if there is no way.
     pub fn path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
-        let reached = self.search(from, Some(to));
-        let mut steps = Vec::new();
-        let mut at = to;
-        while let Some((previous, step)) = *reached.get(&at)? {
-            steps.push(step);
-            at = previous;
-        }
-        steps.reverse();
-        Some(steps)
+        steps_to(&self.search(from, Some(to), None), to)
+    }
+
+    /// Like [`Self::path`], by a way that stays in the room `from` is in.
+    pub fn room_path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
+        steps_to(
+            &self.search(from, Some(to), Some((from.area, from.pos))),
+            to,
+        )
+    }
+
+    /// The fewest steps to each cell of the room `from` is in that can be got to
+    /// without leaving it.
+    pub fn room_distances(&self, from: Location) -> HashMap<Location, u32> {
+        let reached = self.search(from, None, Some((from.area, from.pos)));
+        reached
+            .keys()
+            .filter_map(|&to| Some((to, steps_to(&reached, to)?.len() as u32)))
+            .collect()
+    }
+
+    /// Whether this cell is part of a doorway.
+    pub fn is_door(&self, at: Location) -> bool {
+        self.room_at(at)
+            .is_some_and(|(_, room)| room.plan.cells.get(at.col, at.row) == Cell::Door)
     }
 
     /// The cells of a room that can be stood on, row by row.

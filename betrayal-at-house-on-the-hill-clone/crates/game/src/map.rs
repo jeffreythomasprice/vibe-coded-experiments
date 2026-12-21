@@ -183,8 +183,8 @@ impl Map {
         self.camera.camera()
     }
 
-    /// Moves the camera; `dt` is the seconds since the last call.
-    pub fn update(&mut self, dt: f32, viewport: Vec2) {
+    /// Moves the camera and the party; `dt` is the seconds since the last call.
+    pub fn update(&mut self, dt: f32, viewport: Vec2, rng: &mut fastrand::Rng) {
         self.follow(&Layout::new(&self.house));
         if !self.fitted {
             self.camera.fit(viewport);
@@ -195,6 +195,27 @@ impl Map {
         for member in &mut self.party {
             member.mob.update(&self.house, dt);
         }
+        self.wander(dt, rng);
+    }
+
+    /// Lets those left standing drift about their rooms, keeping to cells of their own.
+    fn wander(&mut self, dt: f32, rng: &mut fastrand::Rng) {
+        for index in 0..self.party.len() {
+            let taken = self.taken(index);
+            if let Some(member) = self.party.get_mut(index) {
+                member.mob.wander(&self.house, dt, &taken, rng);
+            }
+        }
+    }
+
+    /// The cells that those other than the member at `index` are on or heading for.
+    fn taken(&self, index: usize) -> HashSet<Location> {
+        self.party
+            .iter()
+            .enumerate()
+            .filter(|&(other, _)| other != index)
+            .map(|(_, member)| member.mob.destination())
+            .collect()
     }
 
     /// Tells the camera where things are now.
@@ -273,13 +294,7 @@ impl Map {
     /// Sends whoever's turn it is to a random cell of a placed room, one that nobody
     /// else is on or heading for, if there is such a cell.
     fn send_active(&mut self, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
-        let taken: HashSet<Location> = self
-            .party
-            .iter()
-            .enumerate()
-            .filter(|&(index, _)| index != self.active)
-            .map(|(_, member)| member.mob.destination())
-            .collect();
+        let taken = self.taken(self.active);
         let cells: Vec<Location> = self.house.standable_cells(area, pos).collect();
         let free: Vec<Location> = cells
             .iter()
@@ -362,7 +377,6 @@ mod tests {
     use super::*;
     use crate::gfx::test_bundle;
     use crate::layout::ROOM;
-    use mobs::Motion;
 
     const VIEWPORT: Vec2 = vec2(1600.0, 900.0);
 
@@ -375,7 +389,7 @@ mod tests {
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
         let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
-        map.update(0.0, VIEWPORT);
+        map.update(0.0, VIEWPORT, &mut rng);
         map.wheel(10.0, VIEWPORT);
 
         let minimap = map.minimap(VIEWPORT);
@@ -391,18 +405,21 @@ mod tests {
         Ok(())
     }
 
-    /// The cell a member is standing on, once it has stopped.
-    fn standing(map: &Map, index: usize) -> Result<Location, &'static str> {
-        let mob = &map.party.get(index).ok_or("no such member")?.mob;
-        match mob.motion() {
-            Motion::At(at) if mob.is_idle() => Ok(at),
-            _ => Err("still moving"),
-        }
+    /// The room a member is in, or on the way to.
+    fn room_of(map: &Map, index: usize) -> Result<(Area, Pos), &'static str> {
+        let to = map
+            .party
+            .get(index)
+            .ok_or("no such member")?
+            .mob
+            .destination();
+        Ok((to.area, to.pos))
     }
 
-    fn settle(map: &mut Map) {
+    /// Lets long enough pass for any walk to finish.
+    fn settle(map: &mut Map, rng: &mut fastrand::Rng) {
         for _ in 0..3000 {
-            map.update(1.0 / 60.0, VIEWPORT);
+            map.update(1.0 / 60.0, VIEWPORT, rng);
         }
     }
 
@@ -431,6 +448,32 @@ mod tests {
     }
 
     #[test]
+    fn the_party_wanders_its_rooms_on_cells_of_their_own() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let data: GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        table.install(&test_bundle(&["white", "missing"]));
+        let font = table.resolve_font("gameboy");
+        let mut rng = fastrand::Rng::with_seed(5);
+        let everyone: Vec<usize> = (0..data.characters.len()).collect();
+        let mut map = Map::new(&data, &mut table, font, &everyone, &mut rng)?;
+        let start: Vec<Location> = map.party.iter().map(|m| m.mob.destination()).collect();
+
+        let mut moved = vec![false; start.len()];
+        for _ in 0..3600 {
+            map.update(1.0 / 60.0, VIEWPORT, &mut rng);
+            let now: Vec<Location> = map.party.iter().map(|m| m.mob.destination()).collect();
+            assert_eq!(now.iter().collect::<HashSet<_>>().len(), now.len());
+            for ((was, is), moved) in start.iter().zip(&now).zip(&mut moved) {
+                assert_eq!((is.area, is.pos), (was.area, was.pos));
+                *moved |= is != was;
+            }
+        }
+        assert!(moved.iter().all(|&moved| moved), "{moved:?}");
+        Ok(())
+    }
+
+    #[test]
     fn clicking_a_room_walks_the_active_character_there() -> Result<(), Box<dyn std::error::Error>>
     {
         let data: GameData = include_str!("../../../data.toml").parse()?;
@@ -439,7 +482,7 @@ mod tests {
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
         let mut map = Map::new(&data, &mut table, font, &[0, 1], &mut rng)?;
-        map.update(0.0, VIEWPORT);
+        map.update(0.0, VIEWPORT, &mut rng);
 
         for area in [Area::Basement, Area::Grounds, Area::SecondFloor] {
             let layout = Layout::new(&map.house);
@@ -450,9 +493,8 @@ mod tests {
             let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
             map.cursor_moved(Some(on_screen), VIEWPORT);
             map.click(&data, &mut table, &mut rng, VIEWPORT)?;
-            settle(&mut map);
-            let at = standing(&map, 0)?;
-            assert_eq!((at.area, at.pos), (area, Pos::ORIGIN));
+            settle(&mut map, &mut rng);
+            assert_eq!(room_of(&map, 0)?, (area, Pos::ORIGIN));
             assert_eq!(map.active, 0, "moving does not end the turn");
             assert_eq!(map.views.len(), 4, "nothing was placed");
         }
@@ -467,7 +509,7 @@ mod tests {
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
         let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
-        map.update(0.0, VIEWPORT);
+        map.update(0.0, VIEWPORT, &mut rng);
 
         while let Some(tile) = map.house.current().cloned() {
             let placement = map
@@ -492,12 +534,15 @@ mod tests {
             assert_eq!((to.area, to.pos), (placement.area, placement.pos));
             // Look at everything again, so the next position is on screen.
             map.fitted = false;
-            map.update(0.0, VIEWPORT);
+            map.update(0.0, VIEWPORT, &mut rng);
         }
         assert!(map.house.ended().is_some());
-        settle(&mut map);
-        for index in 0..3 {
-            standing(&map, index)?;
+        let rooms = (0..3)
+            .map(|index| room_of(&map, index))
+            .collect::<Result<Vec<_>, _>>()?;
+        settle(&mut map, &mut rng);
+        for (index, room) in rooms.into_iter().enumerate() {
+            assert_eq!(room_of(&map, index)?, room);
         }
         Ok(())
     }

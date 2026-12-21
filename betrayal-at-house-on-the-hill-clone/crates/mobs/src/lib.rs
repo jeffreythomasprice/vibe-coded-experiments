@@ -9,6 +9,10 @@ use std::collections::VecDeque;
 use data::{Action, Facing, Frame, Pose};
 use house::{House, Location, Pos, Step};
 
+mod wander;
+
+pub use wander::REST;
+
 /// Cells walked a second.
 pub const SPEED: f32 = 6.0;
 
@@ -155,6 +159,7 @@ impl Mob {
             return false;
         };
         self.queue = path.into();
+        self.idle_time = 0.0;
         true
     }
 
@@ -162,6 +167,7 @@ impl Mob {
     pub fn teleport(&mut self, at: Location) {
         self.queue.clear();
         self.motion = Motion::At(at);
+        self.idle_time = 0.0;
     }
 
     /// Walks on; `dt` is the seconds since the last call.

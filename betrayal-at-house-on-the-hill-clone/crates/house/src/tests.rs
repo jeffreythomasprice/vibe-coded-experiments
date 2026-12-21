@@ -301,7 +301,7 @@ fn every_standable_cell_can_be_reached() -> TestResult {
         // From one end, and back from the other.
         for start in [cells.first(), cells.last()] {
             let &start = start.ok_or("nowhere to stand")?;
-            let reached = house.search(start, None);
+            let reached = house.search(start, None, None);
             let lost: Vec<_> = cells.iter().filter(|c| !reached.contains_key(c)).collect();
             assert!(lost.is_empty(), "seed {seed}: from {start:?}: {lost:?}");
         }
@@ -333,5 +333,31 @@ fn a_path_goes_a_cell_at_a_time_and_through_portals() -> TestResult {
         assert!(path.iter().any(|s| matches!(s, Step::Teleport(_))));
     }
     assert_eq!(house.path(from, from), Some(Vec::new()));
+    Ok(())
+}
+
+#[test]
+fn paths_within_a_room_never_leave_it() -> TestResult {
+    let data = data()?;
+    let house = House::new(&data, &mut rng())?;
+    for board in house.boards() {
+        let mut cells = house.standable_cells(board.area(), Pos::ORIGIN);
+        let from = cells.next().ok_or("no cell")?;
+        let distances = house.room_distances(from);
+        assert_eq!(distances.get(&from), Some(&0));
+        assert!(distances.len() > 1);
+        for (&to, &distance) in &distances {
+            assert_eq!((to.area, to.pos), (from.area, from.pos));
+            let path = house.room_path(from, to).ok_or("no way")?;
+            assert_eq!(path.len() as u32, distance);
+            assert!(path.iter().all(|step| matches!(step, Step::Walk(at)
+                if (at.area, at.pos) == (from.area, from.pos))));
+        }
+        let elsewhere = Location {
+            pos: Pos { x: 40, y: 40 },
+            ..from
+        };
+        assert_eq!(house.room_path(from, elsewhere), None);
+    }
     Ok(())
 }
