@@ -14,6 +14,8 @@ const PREVIEW_LAYER: i32 = 50;
 const UI_LAYER: i32 = 100;
 
 const BACKING: Color = [0, 0, 0, 190];
+/// How far the minimap's backing reaches past it.
+const MINIMAP_PAD: f32 = 4.0;
 const LEGAL_OUTLINE: Color = [200, 220, 160, 110];
 const PREVIEW_FILL: Color = [110, 140, 220, 90];
 const ILLEGAL_FILL: Color = [220, 60, 60, 110];
@@ -253,7 +255,7 @@ impl Map {
 
     fn draw_minimap(&self, ui: &mut DrawList, screen: &Screen, layout: &Layout) {
         let minimap = self.minimap(screen.viewport);
-        let pad = Vec2::splat(4.0);
+        let pad = Vec2::splat(MINIMAP_PAD);
         let panel = minimap.rect.size() + 2.0 * pad;
         ui.rect(minimap.rect.min - pad, panel, BACKING, UI_LAYER);
         let fill = |ui: &mut DrawList, min: Vec2, max: Vec2, color| {
@@ -310,21 +312,32 @@ impl Map {
             self.house.deck_len(),
             self.house.discard_len()
         );
-        let lines = wrap(ui, self.font, &status, 2.0, size.x - 16.0);
-        let height = 20.0 * lines.len() as f32;
-        ui.rect(Vec2::ZERO, vec2(size.x, height + 26.0), BACKING, UI_LAYER);
+        // Everything up here stays to the left of the minimap and its panel.
+        let room = self.minimap(screen.viewport).rect.min.x - MINIMAP_PAD - 8.0;
+        let width = room - 16.0;
+        // The large font, unless that takes more than two lines or splits no further.
+        let large = wrap(ui, self.font, &status, 2.0, width);
+        let fits = large.len() <= 2
+            && large
+                .iter()
+                .all(|line| ui.text_width(self.font, line, 2.0) <= width);
+        let (scale, lines) = if fits {
+            (2.0, large)
+        } else {
+            (1.0, wrap(ui, self.font, &status, 1.0, width))
+        };
+        let height = 10.0 * scale * lines.len() as f32;
+        let counts = wrap(ui, self.font, &counts, 1.0, width);
+        let panel = vec2(room, height + 16.0 + 10.0 * counts.len() as f32);
+        ui.rect(Vec2::ZERO, panel, BACKING, UI_LAYER);
         for (row, line) in lines.iter().enumerate() {
-            let at = vec2(8.0, 8.0 + 20.0 * row as f32);
-            ui.text(self.font, line, at, 2.0, WHITE, UI_LAYER);
+            let at = vec2(8.0, 8.0 + 10.0 * scale * row as f32);
+            ui.text(self.font, line, at, scale, WHITE, UI_LAYER);
         }
-        ui.text(
-            self.font,
-            &counts,
-            vec2(8.0, height + 10.0),
-            1.0,
-            WHITE,
-            UI_LAYER,
-        );
+        for (row, line) in counts.iter().enumerate() {
+            let at = vec2(8.0, height + 10.0 + 10.0 * row as f32);
+            ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
+        }
 
         let help = wrap(ui, self.font, HELP, 1.0, size.x - 16.0);
         let top = size.y - 10.0 * help.len() as f32 - 6.0;

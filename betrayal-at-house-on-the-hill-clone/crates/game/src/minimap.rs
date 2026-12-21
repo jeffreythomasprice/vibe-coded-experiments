@@ -9,11 +9,11 @@ use crate::map_view::ui_scale;
 /// The most of the window it takes, along each axis.
 const SHARE: f32 = 0.3;
 const MAX_WIDTH: f32 = 320.0;
-/// Space to the right of it, and below it for the help text.
+/// Space to the right of it and above it.
 const RIGHT: f32 = 8.0;
-const BOTTOM: f32 = 48.0;
+const TOP: f32 = 8.0;
 
-/// A small picture of the whole content, in the bottom right corner.
+/// A small picture of the whole content, in the top right corner.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Minimap {
     /// In UI units.
@@ -31,11 +31,12 @@ impl Minimap {
         let window = viewport / ui;
         let room = vec2((window.x * SHARE).min(MAX_WIDTH), window.y * SHARE);
         let per_world = (room / content.size()).min_element();
-        let max = window - vec2(RIGHT, BOTTOM);
+        let size = content.size() * per_world;
+        let min = vec2(window.x - RIGHT - size.x, TOP);
         Self {
             rect: Rect {
-                min: max - content.size() * per_world,
-                max,
+                min,
+                max: min + size,
             },
             content,
             per_world,
@@ -89,7 +90,8 @@ mod tests {
     #[test]
     fn fits_in_the_corner() {
         let rect = minimap().rect;
-        assert_eq!(rect.max, vec2(792.0, 402.0));
+        assert!(rect.min.abs_diff_eq(vec2(552.0, 8.0), 1e-3));
+        assert!(rect.max.abs_diff_eq(vec2(792.0, 80.0), 1e-3));
         assert!(rect.size().abs_diff_eq(vec2(240.0, 72.0), 1e-3));
     }
 
