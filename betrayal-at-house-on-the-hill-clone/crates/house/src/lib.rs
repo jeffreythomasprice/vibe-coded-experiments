@@ -4,11 +4,13 @@
 //! with no door there is blocked; this follows from the map and is not stored.
 
 mod board;
+mod nav;
 
 use data::{Area, GameData};
-use rooms::{GenError, Side};
+use rooms::{GRAND_STAIRCASE, GenError, SPIRAL_STAIR, Side};
 
 pub use board::{Board, Link, PlacedRoom, Pos};
+pub use nav::{Location, Portal, Step};
 
 /// The boards, in the order they are shown.
 pub const AREAS: [Area; 4] = [
@@ -17,6 +19,18 @@ pub const AREAS: [Area; 4] = [
     Area::SecondFloor,
     Area::Grounds,
 ];
+
+/// The floors joined by each staircase, which is in both of their starting rooms.
+const STAIR_LINKS: [(Area, Area, &str); 2] = [
+    (Area::GroundFloor, Area::SecondFloor, GRAND_STAIRCASE),
+    (Area::GroundFloor, Area::Basement, SPIRAL_STAIR),
+];
+
+/// The boards joined by the front door: one door of each starting room.
+const FRONT_DOOR: [Area; 2] = [Area::GroundFloor, Area::Grounds];
+
+/// So that a starting room has somewhere to build from besides the front door.
+const START_DOORS: usize = 2;
 
 /// A room card: its doors are fixed, but it may be turned before it is placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,13 +123,7 @@ impl House {
 
         let mut boards = AREAS.map(Board::new);
         for board in &mut boards {
-            let area = board.area();
-            let index = deck
-                .iter()
-                .position(|tile| tile.areas.contains(&area))
-                .ok_or(HouseError::NoStart(area))?;
-            let tile = deck.remove(index).turned(rng.u8(0..4));
-            board.insert(data, Pos::ORIGIN, tile, rng)?;
+            start(board, &mut deck, data, rng)?;
         }
 
         let mut house = Self {
@@ -200,7 +208,7 @@ impl House {
             .iter_mut()
             .find(|board| board.area() == placement.area)
             .ok_or(HouseError::Illegal(placement))?;
-        board.insert(data, placement.pos, tile, rng)?;
+        board.insert(data, placement.pos, tile, &[], rng)?;
         self.current = None;
         self.draw(rng);
         Ok(())
@@ -233,6 +241,45 @@ impl House {
             }
         }
     }
+}
+
+/// Puts the first room of the deck that will do on `board`.
+fn start(
+    board: &mut Board,
+    deck: &mut Vec<Tile>,
+    data: &GameData,
+    rng: &mut fastrand::Rng,
+) -> Result<(), HouseError> {
+    let area = board.area();
+    let stairs: Vec<&str> = STAIR_LINKS
+        .iter()
+        .filter(|&&(a, b, _)| a == area || b == area)
+        .map(|&(_, _, id)| id)
+        .collect();
+    for index in 0..deck.len() {
+        let tile = &deck[index];
+        if !tile.areas.contains(&area) || tile.doors.len() < START_DOORS {
+            continue;
+        }
+        let tile = tile.turned(rng.u8(0..4));
+        let exit = if FRONT_DOOR.contains(&area) {
+            rng.choice(&tile.doors).copied()
+        } else {
+            None
+        };
+        match board.insert(data, Pos::ORIGIN, tile, &stairs, rng) {
+            Ok(()) => {
+                board.set_exit(exit);
+                deck.remove(index);
+                return Ok(());
+            }
+            Err(GenError::NoSpaceForStairs(room)) => {
+                tracing::debug!(%room, "no space for the stairs; drawing again");
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(HouseError::NoStart(area))
 }
 
 #[cfg(test)]

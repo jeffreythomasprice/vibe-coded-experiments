@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use rooms::ROOM_SIZE;
+
 use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -26,7 +28,7 @@ fn tile(room: &str, areas: &[Area], doors: &[Side]) -> Tile {
 fn house(data: &GameData, doors: &[Side]) -> Result<House, GenError> {
     let mut boards = AREAS.map(Board::new);
     let start = tile("foyer", &[Area::GroundFloor], doors);
-    boards[1].insert(data, Pos::ORIGIN, start, &mut rng())?;
+    boards[1].insert(data, Pos::ORIGIN, start, &[], &mut rng())?;
     Ok(House {
         boards,
         deck: Vec::new(),
@@ -108,6 +110,7 @@ fn doors_into_walls_are_blocked_from_either_side() -> TestResult {
         &data,
         below,
         tile("closet", &[Area::GroundFloor], &[Side::North, Side::East]),
+        &[],
         &mut rng(),
     )?;
     let corner = Pos { x: 1, y: 1 };
@@ -118,6 +121,7 @@ fn doors_into_walls_are_blocked_from_either_side() -> TestResult {
         &data,
         corner,
         tile("closet", &[Area::GroundFloor], &[Side::North]),
+        &[],
         &mut rng(),
     )?;
     walls.boards = boards;
@@ -218,5 +222,116 @@ fn whole_games_end_and_keep_the_rules() -> TestResult {
         let left = house.deck_len() + house.discard_len();
         assert_eq!(used.len() + left, data.rooms.len(), "seed {seed}");
     }
+    Ok(())
+}
+
+/// Places tiles at random until the game ends.
+fn play(data: &GameData, seed: u64) -> Result<House, Box<dyn std::error::Error>> {
+    let mut rng = fastrand::Rng::with_seed(seed);
+    let mut house = House::new(data, &mut rng)?;
+    while let Some(tile) = house.current().cloned() {
+        let choices: Vec<Placement> = house.placements(&tile).collect();
+        let &choice = choices
+            .get(rng.usize(..choices.len()))
+            .ok_or("a drawn tile must fit")?;
+        house.place(data, choice, &mut rng)?;
+    }
+    Ok(house)
+}
+
+fn standable(house: &House) -> Vec<Location> {
+    let mut cells = Vec::new();
+    for board in house.boards() {
+        let area = board.area();
+        for (pos, _) in board.rooms() {
+            for row in 0..ROOM_SIZE {
+                for col in 0..ROOM_SIZE {
+                    let at = Location {
+                        area,
+                        pos,
+                        col,
+                        row,
+                    };
+                    if house.is_standable(at) {
+                        cells.push(at);
+                    }
+                }
+            }
+        }
+    }
+    cells
+}
+
+#[test]
+fn starting_rooms_have_doors_stairs_and_a_front_door() -> TestResult {
+    let data = data()?;
+    for seed in 0..50 {
+        let house = House::new(&data, &mut fastrand::Rng::with_seed(seed))?;
+        for board in house.boards() {
+            let area = board.area();
+            let room = board.room(Pos::ORIGIN).ok_or("no start")?;
+            assert!(room.tile.doors.len() >= 2, "seed {seed} {area:?}");
+            let stairs = room.plan.things.iter().filter(|t| t.walkable).count();
+            let expected = match area {
+                Area::GroundFloor => 2,
+                Area::Grounds => 0,
+                _ => 1,
+            };
+            assert_eq!(stairs, expected, "seed {seed} {area:?}");
+            assert_eq!(board.exit().is_some(), FRONT_DOOR.contains(&area));
+            if let Some(side) = board.exit() {
+                let beyond = Pos::ORIGIN.neighbor(side);
+                assert_eq!(board.link(Pos::ORIGIN, side), Link::Exit);
+                assert!(!board.is_empty_at(beyond));
+                assert!(!board.openings().contains(&beyond));
+            }
+        }
+        // Two stairs, both ways, and the front door, both ways, two cells each.
+        assert_eq!(house.portals().len(), 12, "seed {seed}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_standable_cell_can_be_reached() -> TestResult {
+    let data = data()?;
+    for seed in 0..20 {
+        let house = play(&data, seed)?;
+        let cells = standable(&house);
+        // From one end, and back from the other.
+        for start in [cells.first(), cells.last()] {
+            let &start = start.ok_or("nowhere to stand")?;
+            let reached = house.search(start, None);
+            let lost: Vec<_> = cells.iter().filter(|c| !reached.contains_key(c)).collect();
+            assert!(lost.is_empty(), "seed {seed}: from {start:?}: {lost:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_path_goes_a_cell_at_a_time_and_through_portals() -> TestResult {
+    let data = data()?;
+    let house = play(&data, 1)?;
+    let cells = standable(&house);
+    let in_area = |area| cells.iter().copied().find(|c| c.area == area);
+    let from = in_area(Area::Basement).ok_or("no basement")?;
+    for area in [Area::SecondFloor, Area::Grounds] {
+        let to = in_area(area).ok_or("no cell")?;
+        let path = house.path(from, to).ok_or("no path")?;
+        let mut at = from;
+        for step in &path {
+            match *step {
+                Step::Walk(next) => assert!(house.can_walk(at, next), "{at:?} {next:?}"),
+                Step::Teleport(next) => {
+                    assert!(house.portals().contains(&Portal { from: at, to: next }));
+                }
+            }
+            at = step.to();
+        }
+        assert_eq!(at, to);
+        assert!(path.iter().any(|s| matches!(s, Step::Teleport(_))));
+    }
+    assert_eq!(house.path(from, from), Some(Vec::new()));
     Ok(())
 }

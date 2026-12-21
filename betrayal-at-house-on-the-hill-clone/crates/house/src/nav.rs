@@ -1,0 +1,291 @@
+//! Moving about the house a cell at a time.
+//!
+//! Cells are entered from their cardinal neighbours, across rooms through doors. A portal
+//! cell (the top of a staircase, or the front door) can be walked onto but not stood on:
+//! it sends whoever does straight on to its other end.
+
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
+
+use data::{Area, Placement};
+use rooms::{Cell, PlacedThing, ROOM_SIZE, Side};
+
+use crate::{Board, FRONT_DOOR, House, Link, PlacedRoom, Pos, STAIR_LINKS};
+
+/// A cell of a placed room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Location {
+    pub area: Area,
+    pub pos: Pos,
+    pub col: u32,
+    pub row: u32,
+}
+
+impl Location {
+    /// The cell one step to `side`, which may be in the next room over.
+    fn neighbor(self, side: Side) -> Self {
+        let size = ROOM_SIZE as i32;
+        let (dx, dy) = side.offset();
+        let x = self.pos.x * size + self.col as i32 + dx;
+        let y = self.pos.y * size + self.row as i32 + dy;
+        Self {
+            area: self.area,
+            pos: Pos {
+                x: x.div_euclid(size),
+                y: y.div_euclid(size),
+            },
+            col: x.rem_euclid(size) as u32,
+            row: y.rem_euclid(size) as u32,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Portal {
+    pub from: Location,
+    pub to: Location,
+}
+
+/// One part of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// To a neighbouring cell.
+    Walk(Location),
+    /// At once, from the portal just walked onto.
+    Teleport(Location),
+}
+
+impl Step {
+    pub fn to(self) -> Location {
+        match self {
+            Self::Walk(to) | Self::Teleport(to) => to,
+        }
+    }
+}
+
+fn covers(thing: &PlacedThing, col: u32, row: u32) -> bool {
+    let [width, height] = thing.footprint;
+    (thing.col..thing.col + width).contains(&col) && (thing.row..thing.row + height).contains(&row)
+}
+
+/// The staircase over a cell, if one is.
+fn stair_at(room: &PlacedRoom, at: Location) -> Option<&PlacedThing> {
+    let mut things = room.plan.things.iter();
+    things.find(|thing| thing.walkable && covers(thing, at.col, at.row))
+}
+
+fn is_bottom_row(thing: &PlacedThing, row: u32) -> bool {
+    row + 1 == thing.row + thing.footprint[1]
+}
+
+impl House {
+    fn room_at(&self, at: Location) -> Option<(&Board, &PlacedRoom)> {
+        let board = self.board(at.area)?;
+        Some((board, board.room(at.pos)?))
+    }
+
+    /// Every portal in the house.
+    pub fn portals(&self) -> Vec<Portal> {
+        let mut portals = Vec::new();
+        for (a, b, id) in STAIR_LINKS {
+            let stair = |area| {
+                let room = self.board(area)?.room(Pos::ORIGIN)?;
+                room.plan.things.iter().find(|t| t.walkable && t.id == id)
+            };
+            for (from, to) in [(a, b), (b, a)] {
+                let Some((near, far)) = stair(from).zip(stair(to)) else {
+                    continue;
+                };
+                let landing = far.row + far.footprint[1] - 1;
+                for dx in 0..near.footprint[0].min(far.footprint[0]) {
+                    portals.push(Portal {
+                        from: Location {
+                            area: from,
+                            pos: Pos::ORIGIN,
+                            col: near.col + dx,
+                            row: near.row,
+                        },
+                        to: Location {
+                            area: to,
+                            pos: Pos::ORIGIN,
+                            col: far.col + dx,
+                            row: landing,
+                        },
+                    });
+                }
+            }
+        }
+        let [a, b] = FRONT_DOOR;
+        let exit = |area| self.board(area)?.exit();
+        for (from, to) in [(a, b), (b, a)] {
+            let Some((near, far)) = exit(from).zip(exit(to)) else {
+                continue;
+            };
+            let cells = near.door_cells().into_iter().zip(far.threshold_cells());
+            portals.extend(cells.map(|((col, row), (to_col, to_row))| Portal {
+                from: Location {
+                    area: from,
+                    pos: Pos::ORIGIN,
+                    col,
+                    row,
+                },
+                to: Location {
+                    area: to,
+                    pos: Pos::ORIGIN,
+                    col: to_col,
+                    row: to_row,
+                },
+            }));
+        }
+        portals
+    }
+
+    fn portal_map(&self) -> HashMap<Location, Location> {
+        self.portals().iter().map(|p| (p.from, p.to)).collect()
+    }
+
+    /// Whether the room itself leaves this cell free to be on, portals aside.
+    fn is_open(&self, at: Location) -> bool {
+        let Some((board, room)) = self.room_at(at) else {
+            return false;
+        };
+        match room.plan.cells.get(at.col, at.row) {
+            Cell::Floor => !room.plan.things.iter().any(|thing| {
+                thing.placement == Placement::Floor
+                    && !thing.walkable
+                    && covers(thing, at.col, at.row)
+            }),
+            Cell::Door => Side::ALL
+                .into_iter()
+                .find(|side| side.door_cells().contains(&(at.col, at.row)))
+                .is_some_and(|side| {
+                    matches!(board.link(at.pos, side), Link::Connects | Link::Open)
+                }),
+            Cell::Wall | Cell::Fill => false,
+        }
+    }
+
+    /// Whether a mob can stop on this cell.
+    pub fn is_standable(&self, at: Location) -> bool {
+        self.stands(at, &self.portal_map())
+    }
+
+    fn stands(&self, at: Location, portals: &HashMap<Location, Location>) -> bool {
+        let on_stair_top = self
+            .room_at(at)
+            .and_then(|(_, room)| stair_at(room, at))
+            .is_some_and(|stair| !is_bottom_row(stair, at.row));
+        !on_stair_top && !portals.contains_key(&at) && self.is_open(at)
+    }
+
+    /// Stairs are got on and off only by the floor below their bottom row.
+    fn crosses_stair_edge_properly(&self, from: Location, side: Side) -> bool {
+        let to = from.neighbor(side);
+        let stair = |at| {
+            self.room_at(at)
+                .and_then(|(_, room)| stair_at(room, at))
+                .map(|stair| (at.pos, stair))
+        };
+        match (stair(from), stair(to)) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a == b,
+            (None, Some((_, on))) => side == Side::North && is_bottom_row(on, to.row),
+            (Some((_, on)), None) => side == Side::South && is_bottom_row(on, from.row),
+        }
+    }
+
+    fn walk(
+        &self,
+        from: Location,
+        side: Side,
+        portals: &HashMap<Location, Location>,
+    ) -> Option<Location> {
+        let to = from.neighbor(side);
+        let enterable = portals.contains_key(&to) || self.stands(to, portals);
+        (enterable && self.crosses_stair_edge_properly(from, side)).then_some(to)
+    }
+
+    /// Whether a mob on `from` can walk straight to `to`.
+    pub fn can_walk(&self, from: Location, to: Location) -> bool {
+        let portals = self.portal_map();
+        Side::ALL
+            .into_iter()
+            .any(|side| self.walk(from, side, &portals) == Some(to))
+    }
+
+    /// Every cell that can be got to from `from`, with the step that first reaches it and
+    /// the cell that step is from. Stops early at `goal`.
+    pub(crate) fn search(
+        &self,
+        from: Location,
+        goal: Option<Location>,
+    ) -> HashMap<Location, Option<(Location, Step)>> {
+        let portals = self.portal_map();
+        let mut reached = HashMap::from([(from, None)]);
+        let mut queue = VecDeque::from([from]);
+        while let Some(here) = queue.pop_front() {
+            if Some(here) == goal {
+                break;
+            }
+            let steps: Vec<Step> = match portals.get(&here) {
+                // There is no standing on a portal, so the only way is through.
+                Some(&to) => vec![Step::Teleport(to)],
+                None => Side::ALL
+                    .into_iter()
+                    .filter_map(|side| self.walk(here, side, &portals))
+                    .map(Step::Walk)
+                    .collect(),
+            };
+            for step in steps {
+                if let Entry::Vacant(entry) = reached.entry(step.to()) {
+                    entry.insert(Some((here, step)));
+                    queue.push_back(step.to());
+                }
+            }
+        }
+        reached
+    }
+
+    /// The fewest steps from `from` to `to`, or `None` if there is no way.
+    pub fn path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
+        let reached = self.search(from, Some(to));
+        let mut steps = Vec::new();
+        let mut at = to;
+        while let Some((previous, step)) = *reached.get(&at)? {
+            steps.push(step);
+            at = previous;
+        }
+        steps.reverse();
+        Some(steps)
+    }
+
+    /// The cells of a room that can be stood on, row by row.
+    pub fn standable_cells(&self, area: Area, pos: Pos) -> impl Iterator<Item = Location> + '_ {
+        let portals = self.portal_map();
+        (0..ROOM_SIZE)
+            .flat_map(move |row| {
+                (0..ROOM_SIZE).map(move |col| Location {
+                    area,
+                    pos,
+                    col,
+                    row,
+                })
+            })
+            .filter(move |&at| self.stands(at, &portals))
+    }
+
+    /// The standable cell of a room closest to the point `(col, row)`, in cells from its
+    /// top left.
+    pub fn nearest_standable(
+        &self,
+        area: Area,
+        pos: Pos,
+        (col, row): (f32, f32),
+    ) -> Option<Location> {
+        let distance = |at: &Location| {
+            let (dx, dy) = (at.col as f32 + 0.5 - col, at.row as f32 + 0.5 - row);
+            dx * dx + dy * dy
+        };
+        self.standable_cells(area, pos)
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    }
+}

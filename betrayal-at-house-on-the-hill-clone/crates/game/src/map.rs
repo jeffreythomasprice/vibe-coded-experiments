@@ -6,8 +6,9 @@ use camera::{Camera, CameraController};
 use data::{Area, GameData};
 use glam::{Vec2, vec2};
 use house::{House, HouseError, Placement, Pos};
+use mobs::{Mob, MobError, MobKind};
 
-use crate::gfx::{FontId, SpriteId, SpriteTable};
+use crate::gfx::{FontId, SpriteId, SpriteTable, TILE};
 use crate::layout::Layout;
 use crate::minimap::Minimap;
 use crate::room_view::RoomView;
@@ -42,12 +43,21 @@ impl Key {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum MapError {
+    #[error(transparent)]
+    House(#[from] HouseError),
+    #[error("cannot place the player: {0}")]
+    Player(#[from] MobError),
+}
+
 pub(crate) struct Map {
     pub(crate) font: FontId,
     /// The boards over a blocked door.
     pub(crate) boards: SpriteId,
     pub(crate) house: House,
     pub(crate) views: BTreeMap<(Area, Pos), RoomView>,
+    pub(crate) player: Mob,
     /// In device pixels, when the pointer is over the page.
     pub(crate) cursor: Option<Vec2>,
     /// How far the waiting room is turned, in clockwise quarter turns.
@@ -65,14 +75,16 @@ impl Map {
         table: &mut SpriteTable,
         font: FontId,
         rng: &mut fastrand::Rng,
-    ) -> Result<Self, HouseError> {
+    ) -> Result<Self, MapError> {
         let house = House::new(data, rng)?;
+        let player = Mob::place_random(MobKind::Player, &house, rng)?;
         let camera = CameraController::new(Layout::new(&house).content());
         let mut map = Self {
             font,
             boards: table.resolve("things/blocked_door"),
             house,
             views: BTreeMap::new(),
+            player,
             cursor: None,
             turns: 0,
             camera,
@@ -108,6 +120,7 @@ impl Map {
         }
         let direction: Vec2 = self.held.iter().map(|key| key.direction()).sum();
         self.camera.pan(direction, dt, viewport);
+        self.player.update(&self.house, dt);
     }
 
     /// Tells the camera where things are now.
@@ -183,8 +196,27 @@ impl Map {
         })
     }
 
-    /// Jumps to the place clicked on the minimap, or else places the waiting room under
-    /// the pointer, if it can go there.
+    /// Sends the player toward the point `under`, if it is in a placed room.
+    fn send_player(&mut self, layout: &Layout, under: Vec2) -> bool {
+        let Some((area, pos)) = layout.pick(under) else {
+            return false;
+        };
+        let placed = self
+            .house
+            .board(area)
+            .is_some_and(|board| board.room(pos).is_some());
+        let Some(column) = layout.column(area).filter(|_| placed) else {
+            return false;
+        };
+        let cell = (under - column.origin(pos)) / TILE;
+        if let Some(target) = self.house.nearest_standable(area, pos, cell.into()) {
+            self.player.go(&self.house, target);
+        }
+        true
+    }
+
+    /// Jumps to the place clicked on the minimap, or sends the player to the room clicked,
+    /// or else places the waiting room under the pointer, if it can go there.
     pub fn click(
         &mut self,
         data: &GameData,
@@ -202,6 +234,9 @@ impl Map {
         }
         let before = Layout::new(&self.house);
         let under = self.camera().screen_to_world(cursor, viewport);
+        if self.send_player(&before, under) {
+            return Ok(());
+        }
         let Some(placement) = self
             .hovered(&before, under)
             .filter(|&placement| self.house.is_legal(placement))
@@ -234,6 +269,7 @@ mod tests {
     use super::*;
     use crate::gfx::test_bundle;
     use crate::layout::ROOM;
+    use mobs::Motion;
 
     const VIEWPORT: Vec2 = vec2(1600.0, 900.0);
 
@@ -259,6 +295,38 @@ mod tests {
         // Pulled in from the corner that was clicked.
         assert!(after.cmpgt(minimap.world_at(corner)).all(), "{after}");
         assert_eq!(map.views.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn clicking_a_room_walks_the_player_there() -> Result<(), Box<dyn std::error::Error>> {
+        let data: GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        table.install(&test_bundle(&["white", "missing"]));
+        let font = table.resolve_font("gameboy");
+        let mut rng = fastrand::Rng::with_seed(5);
+        let mut map = Map::new(&data, &mut table, font, &mut rng)?;
+        map.update(0.0, VIEWPORT);
+
+        for area in [Area::Basement, Area::Grounds, Area::SecondFloor] {
+            let layout = Layout::new(&map.house);
+            let column = layout.column(area).ok_or("no column")?;
+            let middle = column.origin(Pos::ORIGIN) + Vec2::splat(ROOM / 2.0);
+            map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
+            map.camera.center_on(middle, VIEWPORT);
+            let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
+            map.cursor_moved(Some(on_screen), VIEWPORT);
+            map.click(&data, &mut table, &mut rng, VIEWPORT)?;
+            for _ in 0..600 {
+                map.update(1.0 / 60.0, VIEWPORT);
+            }
+            assert!(map.player.is_idle());
+            let Motion::At(at) = map.player.motion() else {
+                return Err("still moving".into());
+            };
+            assert_eq!((at.area, at.pos), (area, Pos::ORIGIN));
+            assert_eq!(map.views.len(), 4, "nothing was placed");
+        }
         Ok(())
     }
 

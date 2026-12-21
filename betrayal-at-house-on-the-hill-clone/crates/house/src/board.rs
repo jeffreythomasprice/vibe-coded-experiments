@@ -35,6 +35,8 @@ pub enum Link {
     Blocked,
     /// An empty position.
     Open,
+    /// The front door, which leads to another board.
+    Exit,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +50,8 @@ pub struct PlacedRoom {
 pub struct Board {
     area: Area,
     rooms: BTreeMap<Pos, PlacedRoom>,
+    /// The side of the room at the origin that the front door is on.
+    exit: Option<Side>,
 }
 
 impl Board {
@@ -55,6 +59,7 @@ impl Board {
         Self {
             area,
             rooms: BTreeMap::new(),
+            exit: None,
         }
     }
 
@@ -66,8 +71,27 @@ impl Board {
         self.rooms.iter().map(|(&pos, room)| (pos, room))
     }
 
+    pub fn room(&self, pos: Pos) -> Option<&PlacedRoom> {
+        self.rooms.get(&pos)
+    }
+
+    /// The side of the room at the origin that the front door is on.
+    pub fn exit(&self) -> Option<Side> {
+        self.exit
+    }
+
+    pub(crate) fn set_exit(&mut self, exit: Option<Side>) {
+        self.exit = exit;
+    }
+
+    /// Where the front door opens to, which is kept free.
+    fn reserved(&self) -> Option<Pos> {
+        self.exit.map(|side| Pos::ORIGIN.neighbor(side))
+    }
+
+    /// Whether a room could be put here, doors aside.
     pub fn is_empty_at(&self, pos: Pos) -> bool {
-        !self.rooms.contains_key(&pos)
+        !self.rooms.contains_key(&pos) && self.reserved() != Some(pos)
     }
 
     /// The least and greatest positions in use.
@@ -89,6 +113,12 @@ impl Board {
 
     /// What a door on this side of a room at `pos` would lead to.
     pub fn link(&self, pos: Pos, side: Side) -> Link {
+        if pos == Pos::ORIGIN && self.exit == Some(side) {
+            return Link::Exit;
+        }
+        if self.reserved() == Some(pos.neighbor(side)) {
+            return Link::Blocked;
+        }
         match self.rooms.get(&pos.neighbor(side)) {
             None => Link::Open,
             Some(room) if room.tile.doors.contains(&side.opposite()) => Link::Connects,
@@ -131,9 +161,10 @@ impl Board {
         data: &GameData,
         pos: Pos,
         tile: Tile,
+        stairs: &[&str],
         rng: &mut fastrand::Rng,
     ) -> Result<(), GenError> {
-        let plan = rooms::generate_with_doors(data, &tile.room, &tile.doors, rng)?;
+        let plan = rooms::generate_with_stairs(data, &tile.room, &tile.doors, stairs, rng)?;
         self.rooms.insert(pos, PlacedRoom { tile, plan });
         Ok(())
     }

@@ -2,7 +2,9 @@
 
 use data::{Fill, GameData, Placement, Room, Thing};
 
-use crate::{Cell, Grid, PlacedThing, ROOM_SIZE, Side, path, select};
+use crate::{
+    Cell, GRAND_STAIRCASE, Grid, PlacedThing, ROOM_SIZE, SPIRAL_STAIR, Side, path, select,
+};
 
 // How many of each kind of thing a room gets, as `[min, max]`.
 const FLOOR_DECALS: [u32; 2] = [0, 3];
@@ -70,7 +72,32 @@ impl Canvas {
             col,
             row,
             footprint,
+            walkable: false,
         });
+    }
+
+    /// Places a walkable staircase with clear floor below it to get on from.
+    pub(crate) fn place_stair(&mut self, stair: &Thing, rng: &mut fastrand::Rng) -> bool {
+        let [width, height] = stair.footprint;
+        for (col, row) in places(stair.footprint, rng) {
+            let approach: Vec<(u32, u32)> = rect(col, row + height, [width, 1]).collect();
+            let clear = approach.iter().all(|&(c, r)| {
+                c < ROOM_SIZE
+                    && r < ROOM_SIZE
+                    && self.cells.get(c, r) == Cell::Floor
+                    && !self.blocked.get(c, r)
+            });
+            if clear && self.place_floor(&[(stair, col, row)]) {
+                if let Some(placed) = self.things.last_mut() {
+                    placed.walkable = true;
+                }
+                for (c, r) in approach {
+                    self.thresholds.set(c, r, true);
+                }
+                return true;
+            }
+        }
+        false
     }
 
     /// Places several floor things at once, or none of them.
@@ -164,8 +191,15 @@ impl Canvas {
 
     /// Scatters between `range` floor things picked from `pool`, repeats allowed.
     pub(crate) fn loose(&mut self, pool: &[&Thing], range: [u32; 2], rng: &mut fastrand::Rng) {
+        // Beside real stairs, ones that lead nowhere would mislead.
+        let has_stairs = self.things.iter().any(|t| t.walkable);
+        let pool: Vec<&Thing> = pool
+            .iter()
+            .copied()
+            .filter(|t| !(has_stairs && [GRAND_STAIRCASE, SPIRAL_STAIR].contains(&t.id.as_str())))
+            .collect();
         for _ in 0..count(range, rng) {
-            let Some(&thing) = rng.choice(pool) else {
+            let Some(&thing) = rng.choice(&pool) else {
                 return;
             };
             if !self.scatter(thing, rng) {

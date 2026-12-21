@@ -56,7 +56,7 @@ impl Demo {
         if let Some(map) = &mut self.map
             && let Err(error) = map.click(&self.data, table, &mut self.rng, viewport)
         {
-            tracing::error!(%error, "cannot place the room");
+            tracing::error!(%error, "cannot handle the click");
         }
     }
 

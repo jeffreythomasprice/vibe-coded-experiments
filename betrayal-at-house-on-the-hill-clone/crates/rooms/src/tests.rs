@@ -130,3 +130,34 @@ fn sides_turn_clockwise() {
         assert_eq!(side.opposite().offset(), (-x, -y));
     }
 }
+
+#[test]
+fn stairs_are_walkable_with_clear_floor_below() -> Result<(), Box<dyn std::error::Error>> {
+    let data: GameData = include_str!("../../../data.toml").parse()?;
+    let stairs = [GRAND_STAIRCASE, SPIRAL_STAIR];
+    for seed in 0..SEEDS {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let doors = roll_doors(&data, "foyer", &mut rng)?;
+        let plan = generate_with_stairs(&data, "foyer", &doors, &stairs, &mut rng)?;
+        check(&data, &plan, &format!("stairs seed {seed}"));
+        for id in stairs {
+            let mut found = plan.things.iter().filter(|t| t.id == id);
+            let stair = found.next().ok_or("no stair")?;
+            assert!(
+                stair.walkable && found.next().is_none(),
+                "seed {seed}: {id}"
+            );
+            let below = stair.row + stair.footprint[1];
+            for col in stair.col..stair.col + stair.footprint[0] {
+                assert_eq!(plan.cells.get(col, below), Cell::Floor, "seed {seed}");
+                let covered = plan.things.iter().any(|t| {
+                    t.placement == Placement::Floor
+                        && (t.col..t.col + t.footprint[0]).contains(&col)
+                        && (t.row..t.row + t.footprint[1]).contains(&below)
+                });
+                assert!(!covered, "seed {seed}: {id} approach");
+            }
+        }
+    }
+    Ok(())
+}

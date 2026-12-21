@@ -13,7 +13,7 @@ const DECAL_LAYER: i32 = 1;
 const WALL_LAYER: i32 = 2;
 const HUNG_LAYER: i32 = 3;
 /// Floor things add their row to this, so nearer ones overlap farther ones.
-const THING_LAYER: i32 = 10;
+pub(crate) const THING_LAYER: i32 = 10;
 const CEILING_LAYER: i32 = THING_LAYER + ROOM_SIZE as i32;
 
 // Dimmed, so the things stand out.

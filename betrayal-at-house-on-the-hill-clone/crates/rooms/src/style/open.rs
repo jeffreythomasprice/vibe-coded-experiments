@@ -14,7 +14,9 @@ pub(super) fn furnish(
     things: [u32; 2],
     rng: &mut fastrand::Rng,
 ) -> bool {
-    if !canvas.scatter(signature, rng) {
+    // A staircase may already be in place as the signature.
+    let present = canvas.things.iter().any(|t| t.id == signature.id);
+    if !present && !canvas.scatter(signature, rng) {
         return false;
     }
     let pool = select::pool(data, room, Placement::Floor);

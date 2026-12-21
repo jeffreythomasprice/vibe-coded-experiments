@@ -3,13 +3,17 @@
 
 use camera::Camera;
 use glam::{Vec2, vec2};
-use house::{Link, Placement, Tile};
+use house::{Link, Location, Placement, Pos, Tile};
+use mobs::Motion;
 use rooms::Side;
 
 use crate::gfx::{Color, DrawList, FontId, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
 use crate::map::Map;
+use crate::room_view::THING_LAYER;
 
+/// Over what hangs on the walls, and under the floor things.
+const EXIT_LAYER: i32 = THING_LAYER - 1;
 const PREVIEW_LAYER: i32 = 50;
 const UI_LAYER: i32 = 100;
 
@@ -24,11 +28,15 @@ const BLOCKED: Color = [230, 70, 60, 255];
 const OPEN: Color = [230, 230, 230, 220];
 const MINI_BOARD: Color = [45, 45, 60, 255];
 const MINI_ROOM: Color = [170, 160, 140, 255];
+const EXIT: Color = [240, 190, 70, 130];
+const PLAYER: Color = [80, 220, 255, 255];
+const PLAYER_EDGE: Color = [10, 30, 50, 255];
 
 /// Rooms narrower than this on screen go without their names.
 const NAMED_FROM: f32 = 40.0;
 
-const HELP: &str = "Click: place  Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan";
+const HELP: &str =
+    "Click: place room or move  Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan";
 
 /// Screen space, in units of `scale` device pixels.
 pub(crate) struct Screen {
@@ -112,20 +120,26 @@ fn placeholder(list: &mut DrawList, origin: Vec2, fill: Color, doors: &[(Side, C
     list.rect(origin, Vec2::splat(ROOM), fill, PREVIEW_LAYER);
     outline(list, origin, ROOM, TILE / 4.0, OPEN, PREVIEW_LAYER);
     for &(side, color) in doors {
-        let [(col_a, row_a), (col_b, row_b)] = side.door_cells();
-        let min = vec2(col_a.min(col_b) as f32, row_a.min(row_b) as f32) * TILE;
-        let size = vec2(
-            col_a.abs_diff(col_b) as f32 + 1.0,
-            row_a.abs_diff(row_b) as f32 + 1.0,
-        ) * TILE;
-        list.rect(origin + min, size, color, PREVIEW_LAYER + 1);
+        door(list, origin, side, color, PREVIEW_LAYER + 1);
     }
+}
+
+/// Colors over a door of the room at `origin`.
+fn door(list: &mut DrawList, origin: Vec2, side: Side, color: Color, layer: i32) {
+    let [(col_a, row_a), (col_b, row_b)] = side.door_cells();
+    let min = vec2(col_a.min(col_b) as f32, row_a.min(row_b) as f32) * TILE;
+    let size = vec2(
+        col_a.abs_diff(col_b) as f32 + 1.0,
+        row_a.abs_diff(row_b) as f32 + 1.0,
+    ) * TILE;
+    list.rect(origin + min, size, color, layer);
 }
 
 impl Map {
     pub(crate) fn draw(&self, world: &mut DrawList, ui: &mut DrawList, screen: &Screen) {
         let layout = Layout::new(&self.house);
         self.draw_boards(world, ui, screen, &layout);
+        self.draw_player(world, &layout);
         self.draw_current(world, ui, screen, &layout);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
@@ -147,6 +161,9 @@ impl Map {
                 let origin = column.origin(pos);
                 if let Some(view) = self.views.get(&(area, pos)) {
                     view.draw(world, origin, &board.blocked_doors(pos), self.boards);
+                }
+                if let Some(side) = board.exit().filter(|_| pos == Pos::ORIGIN) {
+                    door(world, origin, side, EXIT, EXIT_LAYER);
                 }
                 if screen.length(ROOM) >= NAMED_FROM {
                     let width = screen.length(ROOM) - 4.0;
@@ -181,6 +198,28 @@ impl Map {
         }
     }
 
+    /// A placeholder: a bright square.
+    fn draw_player(&self, world: &mut DrawList, layout: &Layout) {
+        let (from, to, progress) = match self.player.motion() {
+            Motion::At(at) => (at, at, 0.0),
+            Motion::Moving { from, to, progress } => (from, to, progress),
+        };
+        let place = |at: Location| {
+            let column = layout.column(at.area)?;
+            Some(column.origin(at.pos) + vec2(at.col as f32, at.row as f32) * TILE)
+        };
+        let Some((start, end)) = place(from).zip(place(to)) else {
+            return;
+        };
+        let corner = start.lerp(end, progress) + Vec2::splat(TILE / 8.0);
+        let size = TILE * 0.75;
+        // In front of whatever is on the nearer of the two rows.
+        let near = if end.y > start.y { to } else { from };
+        let layer = THING_LAYER + near.row as i32;
+        world.rect(corner, Vec2::splat(size), PLAYER, layer);
+        outline(world, corner, size, TILE / 10.0, PLAYER_EDGE, layer);
+    }
+
     fn draw_current(
         &self,
         world: &mut DrawList,
@@ -212,6 +251,14 @@ impl Map {
         };
         let turned: Tile = tile.turned(self.turns);
         let under = screen.camera.screen_to_world(cursor, screen.viewport);
+        // Over a placed room a click moves the player, so leave the room in view.
+        let placed = layout.pick(under).is_some_and(|(area, pos)| {
+            let board = self.house.board(area);
+            board.is_some_and(|board| board.room(pos).is_some())
+        });
+        if placed {
+            return;
+        }
         let origin = match self.hovered(layout, under) {
             Some(placement) => {
                 let Some((column, board)) = layout
@@ -228,7 +275,8 @@ impl Map {
                         let color = match board.link(placement.pos, side) {
                             Link::Connects => CONNECTS,
                             Link::Blocked => BLOCKED,
-                            Link::Open => OPEN,
+                            // The front door is only on a room already placed.
+                            Link::Open | Link::Exit => OPEN,
                         };
                         (side, color)
                     })

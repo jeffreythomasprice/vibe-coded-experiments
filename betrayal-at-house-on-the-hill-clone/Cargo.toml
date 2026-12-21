@@ -13,6 +13,7 @@ camera = { path = "crates/camera" }
 data = { path = "crates/data" }
 game = { path = "crates/game" }
 house = { path = "crates/house" }
+mobs = { path = "crates/mobs" }
 rooms = { path = "crates/rooms" }
 schema-gen = { path = "crates/schema-gen" }
 

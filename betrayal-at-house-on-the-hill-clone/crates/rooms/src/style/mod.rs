@@ -23,6 +23,7 @@ pub(crate) fn build(
     data: &GameData,
     room: &Room,
     doors: &[Side],
+    stairs: &[&str],
     rng: &mut fastrand::Rng,
 ) -> Result<Option<RoomPlan>, GenError> {
     let floor = select::texture(data, room, Surface::Floor, rng)?;
@@ -41,6 +42,13 @@ pub(crate) fn build(
     }
 
     let mut canvas = Canvas::new(cells, doors, fill.as_ref());
+    // First, while there is the most space.
+    for id in stairs {
+        let stair = select::thing(data, room, id)?;
+        if !canvas.place_stair(stair, rng) {
+            return Ok(None);
+        }
+    }
     let placed = match &room.layout {
         Layout::Open { things } => open::furnish(
             &mut canvas,
