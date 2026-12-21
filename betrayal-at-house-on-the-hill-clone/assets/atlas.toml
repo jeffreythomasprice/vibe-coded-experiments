@@ -15,4 +15,6 @@ name = "main"
 sprites = [
     { dir = "assets/sprites/things", prefix = "things/" },
     { dir = "assets/sprites/textures", prefix = "textures/" },
+    { dir = "assets/sprites/mobs", prefix = "mobs/" },
+    { dir = "assets/sprites/portraits", prefix = "portraits/" },
 ]

@@ -10,7 +10,9 @@ use data::{GameData, Texture, Thing};
 use crate::palette::Style;
 use crate::plan::{Sheet, plan};
 use crate::sheet::{Manifest, Reference, Request};
-use crate::{Paths, SpriteError, create_dir, files, io_error, pngs, review, slice, texture};
+use crate::{
+    Paths, SpriteError, character, create_dir, files, io_error, pngs, review, slice, texture,
+};
 
 /// Every model call of a build is tried this often.
 const ATTEMPTS: u32 = 2;
@@ -50,18 +52,34 @@ pub fn plan_text(paths: &Paths) -> Result<String, SpriteError> {
         let _ = writeln!(text, "{w}x{h} cols={}: {}", sheet.cols, sheet.ids.join(" "));
     }
     let _ = writeln!(text, "textures: {}", missing_textures(paths, &data).len());
+    for work in character::missing(paths, &data.characters)? {
+        let images = match (work.portrait, work.sheet) {
+            (true, true) => "portrait and sheet",
+            (true, false) => "portrait",
+            _ => "sheet",
+        };
+        let _ = writeln!(text, "character {}: {images}", work.character.id);
+    }
     Ok(text)
 }
 
-/// One model call.
+/// The model calls for one item.
 enum Job<'a> {
-    Sheet { sheet: Sheet, out: PathBuf },
+    Character {
+        work: character::Work<'a>,
+        number: u32,
+    },
+    Sheet {
+        sheet: Sheet,
+        out: PathBuf,
+    },
     Texture(&'a Texture),
 }
 
 impl Job<'_> {
     fn label(&self) -> String {
         match self {
+            Self::Character { work, .. } => work.character.id.clone(),
             Self::Sheet { sheet, .. } => sheet.ids.join(" "),
             Self::Texture(t) => t.id.clone(),
         }
@@ -69,6 +87,7 @@ impl Job<'_> {
 
     fn run(&self, paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
         match self {
+            Self::Character { work, number } => work.generate(paths, *number, ATTEMPTS)?,
             Self::Sheet { sheet, out } => {
                 Request::new(
                     paths,
@@ -88,9 +107,9 @@ impl Job<'_> {
     }
 }
 
-/// The number after the highest one used by a sheet, so that newer sheets sort last.
-fn next_number(paths: &Paths) -> Result<u32, SpriteError> {
-    let used = files(&paths.raw, "json")?
+/// The number after the highest one used in `folder`, so that newer images sort last.
+fn next_number(folder: &Path) -> Result<u32, SpriteError> {
+    let used = files(folder, "png")?
         .iter()
         .filter_map(|f| f.file_stem()?.to_str()?.split('-').next()?.parse().ok())
         .max();
@@ -104,6 +123,7 @@ fn generate_all(
     data: &GameData,
     things: &[&Thing],
     textures: &[&Texture],
+    characters: Vec<character::Work>,
     jobs: usize,
     single: bool,
 ) -> Result<(), SpriteError> {
@@ -121,15 +141,22 @@ fn generate_all(
     };
     let work: Vec<Job> = sheets
         .into_iter()
-        .zip(next_number(paths)?..)
+        .zip(next_number(&paths.raw)?..)
         .map(|(sheet, n)| {
             let [w, h] = sheet.size;
             let out = paths.raw.join(format!("{n:04}-{w}x{h}"));
             Job::Sheet { sheet, out }
         })
         .chain(textures.iter().map(|&t| Job::Texture(t)))
+        .chain(
+            characters
+                .into_iter()
+                // A portrait and a sheet take a number each.
+                .zip((next_number(&paths.character_raw)?..).step_by(2))
+                .map(|(work, number)| Job::Character { work, number }),
+        )
         .collect();
-    tracing::info!(calls = work.len(), "calling the model");
+    tracing::info!(items = work.len(), "calling the model");
 
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
@@ -220,7 +247,7 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
         &paths.textures,
         data.textures.iter().map(|t| &t.id).collect(),
     );
-    Ok(())
+    character::process(paths, data)
 }
 
 /// Generates whatever is missing, then processes everything.
@@ -229,8 +256,31 @@ pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
     create_dir(&paths.texture_raw)?;
     let things = missing_things(paths, &data)?;
     let textures = missing_textures(paths, &data);
-    generate_all(paths, &data, &things, &textures, jobs, false)?;
+    let characters = character::missing(paths, &data.characters)?;
+    generate_all(paths, &data, &things, &textures, characters, jobs, false)?;
     process(paths, &data)
+}
+
+/// Generates what these characters are missing, then processes everything.
+pub fn characters(paths: &Paths, ids: &[String], jobs: usize) -> Result<(), SpriteError> {
+    let data = paths.data()?;
+    let characters = character::missing(paths, character::find(&data, ids)?)?;
+    generate_all(paths, &data, &[], &[], characters, jobs, false)?;
+    process(paths, &data)
+}
+
+/// The prompts `characters` would send.
+pub fn character_prompts(paths: &Paths, ids: &[String]) -> Result<String, SpriteError> {
+    let data = paths.data()?;
+    let characters = character::find(&data, ids)?;
+    Ok(characters.into_iter().map(character::prompts).collect())
+}
+
+/// Which of a character's images `redo` replaces.
+#[derive(Debug, Clone, Copy)]
+pub struct Images {
+    pub portrait: bool,
+    pub sheet: bool,
 }
 
 /// Moves a rejected texture image out of the way, keeping it.
@@ -253,7 +303,13 @@ fn reject(paths: &Paths, t: &Texture) -> Result<(), SpriteError> {
 }
 
 /// Generates fresh images for `ids`, then processes everything.
-pub fn redo(paths: &Paths, ids: &[String], single: bool, jobs: usize) -> Result<(), SpriteError> {
+pub fn redo(
+    paths: &Paths,
+    ids: &[String],
+    single: bool,
+    images: Images,
+    jobs: usize,
+) -> Result<(), SpriteError> {
     let data = paths.data()?;
     let things: Vec<_> = data.things.iter().filter(|t| ids.contains(&t.id)).collect();
     let textures: Vec<_> = data
@@ -261,9 +317,23 @@ pub fn redo(paths: &Paths, ids: &[String], single: bool, jobs: usize) -> Result<
         .iter()
         .filter(|t| ids.contains(&t.id))
         .collect();
+    let characters: Vec<_> = data
+        .characters
+        .iter()
+        .filter(|c| ids.contains(&c.id))
+        .map(|character| character::Work {
+            character,
+            portrait: images.portrait,
+            sheet: images.sheet,
+        })
+        .collect();
     let unknown: Vec<_> = ids
         .iter()
-        .filter(|id| !things.iter().any(|t| &&t.id == id) && !textures.iter().any(|t| &&t.id == id))
+        .filter(|id| {
+            !things.iter().any(|t| &&t.id == id)
+                && !textures.iter().any(|t| &&t.id == id)
+                && !characters.iter().any(|c| &&c.character.id == id)
+        })
         .cloned()
         .collect();
     if !unknown.is_empty() {
@@ -273,6 +343,6 @@ pub fn redo(paths: &Paths, ids: &[String], single: bool, jobs: usize) -> Result<
     for t in &textures {
         reject(paths, t)?;
     }
-    generate_all(paths, &data, &things, &textures, jobs, single)?;
+    generate_all(paths, &data, &things, &textures, characters, jobs, single)?;
     process(paths, &data)
 }

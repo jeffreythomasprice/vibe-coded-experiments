@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. A placeholder player walks to any room that is clicked, using stairs and the front door to change boards. Clicking an empty position places the next room, `Q`/`E` turn it, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. The player is a random character from the cast, with a portrait in the top panel and an animated sprite that walks to any room that is clicked, using stairs and the front door to change boards. Clicking an empty position places the next room, `Q`/`E` turn it, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
 
 **`TODO.md` is for humans only. Do not read it, and above all never write to it.** This includes indirect access, such as searches or diffs that would show its contents or bulk edits that would touch it.
 
@@ -37,7 +37,7 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 - `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `map.rs` the map screen's state and input, `map_view.rs` its drawing, `layout.rs` where the boards sit, `minimap.rs` the minimap's geometry, `room_view.rs` how a room is drawn, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
 - `crates/camera`: the zoom and pan camera, with limits. Pure logic.
 - `crates/house`: the boards, the deck and discard pile, and the placement rules (a room needs a door meeting a neighbor's; a door facing a wall is blocked). Starting rooms have the stairs and front door that link the boards, and `nav.rs` finds paths across them a cell at a time. Pure logic.
-- `crates/mobs`: players and monsters, their cells and their walking. Pure logic.
+- `crates/mobs`: players and monsters, their cells, walking, facing and animation pose. Pure logic.
 - `crates/atlas`: the atlas manifest format, shared by the packer and the game.
 - `crates/data`: types and loader for `data.toml`, used by the sprite tool and the game. The types are generated (see Schemas).
 - `crates/schema-gen`: turns a JSON Schema into Rust types, from a `build.rs`.
@@ -92,6 +92,7 @@ The flow is `data.toml` → `sheet.rs` (things, several per sheet, with a `.json
 
 The single source of content, read by the art pipeline and the game. Its shape is `schemas/data.schema.json`.
 
+- `characters`: who a player can be. `appearance` is what their portrait and sprites are drawn from (see `SPRITES.md`); the frame names are `data::Pose`.
 - `rooms`: `areas` lists which parts of the house a room may appear in (`grounds`, `ground_floor`, `second_floor`, `basement`); `signature` is the id of its defining thing. `doors` is a count or `[min, max]` (1–4). `layout` picks the style (`open`, `grid`, `hallway`, `maze`) and its parameters. Optional `floor`/`wall` lists override the tag match.
 - `things`: `size` is the sprite in tiles (64 px each) and `footprint` is the space it reserves on its `placement` surface. They differ because of the angled top-down view. Only `floor` things block movement. The comment above the first thing defines each `placement`.
 - `textures`: floor and wall styles, not placeable objects. A room can use a texture of the right surface that shares at least one tag with it. `fill` textures (chasm, water) are named by a layout.

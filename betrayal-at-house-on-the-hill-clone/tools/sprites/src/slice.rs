@@ -5,7 +5,7 @@ use std::path::Path;
 
 use image::{RgbImage, RgbaImage, imageops};
 
-use crate::palette::{Plane, quantize, shrink};
+use crate::palette::{Plane, Style, quantize, shrink};
 use crate::sheet::Manifest;
 use crate::{SpriteError, image_error, save_png};
 
@@ -194,10 +194,28 @@ pub fn slice_sheet(
     tile: u32,
     cut: &mut Cut,
 ) -> Result<(), SpriteError> {
-    let meta = Manifest::load(&sheet.with_extension("json"))?;
+    slice_sheet_in(sheet, None, tolerance, tile, cut)
+}
+
+/// Like `slice_sheet`, but locked to `style`'s palette, if given, rather than the one the
+/// sheet was generated for.
+pub(crate) fn slice_sheet_in(
+    sheet: &Path,
+    style: Option<Style>,
+    tolerance: f64,
+    tile: u32,
+    cut: &mut Cut,
+) -> Result<(), SpriteError> {
+    let mut meta = Manifest::load(&sheet.with_extension("json"))?;
+    meta.style = style.unwrap_or(meta.style);
     let _span = tracing::info_span!("sheet", path = %sheet.display()).entered();
     let img = image::open(sheet).map_err(image_error(sheet))?.to_rgb8();
-    let mut mask = foreground(&img, tolerance);
+    slice_image(&img, &meta, tolerance, tile, cut);
+    Ok(())
+}
+
+fn slice_image(img: &RgbImage, meta: &Manifest, tolerance: f64, tile: u32, cut: &mut Cut) {
+    let mut mask = foreground(img, tolerance);
     if erase_grid(&mut mask, meta.rows, meta.cols) {
         tracing::info!("erased grid lines");
     }
@@ -224,18 +242,32 @@ pub fn slice_sheet(
         cells.entry(cell).or_default().push(i);
     }
 
-    let index = quantize(&img, meta.style);
+    let index = quantize(img, meta.style);
     let [tw, th] = meta.size.map(|v| v * tile);
+    // The bounds of a cell's shapes, and the scale at which they fill the canvas.
+    let bounds = |own: &[usize]| {
+        let left = own.iter().map(|&b| blobs[b].left).min().unwrap_or(0);
+        let top = own.iter().map(|&b| blobs[b].top).min().unwrap_or(0);
+        let right = own.iter().map(|&b| blobs[b].right).max().unwrap_or(0);
+        let bottom = own.iter().map(|&b| blobs[b].bottom).max().unwrap_or(0);
+        let scale =
+            (f64::from(tw) / (right - left) as f64).min(f64::from(th) / (bottom - top) as f64);
+        (left, top, right, bottom, scale)
+    };
+    let shared = meta.uniform.then(|| {
+        cells
+            .iter()
+            .filter(|&(&cell, _)| cell < meta.ids.len())
+            .map(|(_, own)| bounds(own).4)
+            .fold(f64::INFINITY, f64::min)
+    });
     for (i, thing) in meta.ids.iter().enumerate() {
         let Some(own) = cells.get(&i) else {
             tracing::warn!(%thing, "missing");
             cut.incomplete = true;
             continue;
         };
-        let left = own.iter().map(|&b| blobs[b].left).min().unwrap_or(0);
-        let top = own.iter().map(|&b| blobs[b].top).min().unwrap_or(0);
-        let right = own.iter().map(|&b| blobs[b].right).max().unwrap_or(0);
-        let bottom = own.iter().map(|&b| blobs[b].bottom).max().unwrap_or(0);
+        let (left, top, right, bottom, own_scale) = bounds(own);
         let (cw, ch) = (right - left, bottom - top);
         let mut crop_index = Plane::filled(cw, ch, 0u8);
         let mut crop_mask = Plane::filled(cw, ch, false);
@@ -247,7 +279,7 @@ pub fn slice_sheet(
             }
         }
         // Fit inside the sprite canvas, keeping the aspect ratio.
-        let scale = (f64::from(tw) / cw as f64).min(f64::from(th) / ch as f64);
+        let scale = shared.unwrap_or(own_scale);
         let fit = |v: usize| (v as f64 * scale).round_ties_even().max(1.0) as u32;
         let (w, h) = (fit(cw), fit(ch));
         let small = shrink(&crop_index, &crop_mask, w, h, meta.style);
@@ -265,7 +297,6 @@ pub fn slice_sheet(
     if !extra.is_empty() {
         tracing::warn!(?extra, "something was drawn in unused cells");
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -297,6 +328,48 @@ mod tests {
     fn quantiles_interpolate() {
         assert_eq!(quantile(&[1.0, 2.0, 3.0, 4.0], 0.5), 2.5);
         assert_eq!(quantile(&[0.0, 10.0], 0.95), 9.5);
+    }
+
+    /// The height of each sprite cut from a tall and a short box side by side.
+    fn heights(uniform: bool) -> Vec<usize> {
+        let magenta = image::Rgb([255, 0, 255]);
+        let img = RgbImage::from_fn(200, 100, |x, y| {
+            let tall = (30..70).contains(&x) && (10..90).contains(&y);
+            let short = (130..170).contains(&x) && (50..90).contains(&y);
+            if tall || short {
+                image::Rgb([0, 0, 0])
+            } else {
+                magenta
+            }
+        });
+        let meta = Manifest {
+            style: Style::Nes,
+            cols: 2,
+            rows: 1,
+            size: [1, 1],
+            ids: vec!["tall".to_owned(), "short".to_owned()],
+            uniform,
+            reference: None,
+            prompt: String::new(),
+        };
+        let mut cut = Cut::default();
+        slice_image(&img, &meta, TOLERANCE, 64, &mut cut);
+        ["tall", "short"]
+            .iter()
+            .filter_map(|id| cut.sprites.get(*id))
+            .map(|sprite| {
+                sprite
+                    .rows()
+                    .filter(|r| r.clone().any(|p| p[3] > 0))
+                    .count()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_uniform_sheet_keeps_relative_sizes() {
+        assert_eq!(heights(false), [64, 64]);
+        assert_eq!(heights(true), [64, 32]);
     }
 
     #[test]

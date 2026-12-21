@@ -4,13 +4,30 @@
   "description": "The game content in `data.toml`, shared by the game and the tools.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["rooms", "things", "textures"],
+  "required": ["characters", "rooms", "things", "textures"],
   "properties": {
+    "characters": { "type": "array", "items": { "$ref": "#/definitions/Character" } },
     "rooms": { "type": "array", "items": { "$ref": "#/definitions/Room" } },
     "things": { "type": "array", "items": { "$ref": "#/definitions/Thing" } },
     "textures": { "type": "array", "items": { "$ref": "#/definitions/Texture" } }
   },
   "definitions": {
+    "Character": {
+      "description": "Someone a player can be.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "age", "description", "appearance"],
+      "properties": {
+        "id": { "description": "Lower case words joined by `_`, used in file names.", "type": "string" },
+        "name": { "type": "string" },
+        "age": { "type": "integer", "format": "uint32" },
+        "description": { "description": "Who they are, for players.", "type": "string" },
+        "appearance": {
+          "description": "What they look like, for the image prompts: build, face, hair, clothes, one held item and colors. No pink or purple, which the sprite cutter removes.",
+          "type": "string"
+        }
+      }
+    },
     "Area": {
       "description": "A part of the house a room may appear in.",
       "type": "string",

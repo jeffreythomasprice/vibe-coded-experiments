@@ -1,6 +1,7 @@
 //! The sprite pipeline: generate art for `data.toml` with `image-gen`, then cut it into
 //! sprites and tiles.
 
+mod character;
 mod config;
 mod imagegen;
 pub mod palette;
@@ -41,6 +42,8 @@ pub enum SpriteError {
     },
     #[error(transparent)]
     Data(#[from] DataError),
+    #[error("{0} has no portrait to draw its frames from")]
+    NoPortrait(String),
     #[error("unknown ids: {0:?}")]
     UnknownIds(Vec<String>),
     #[error("all items on a sheet must have the same size")]
@@ -67,6 +70,9 @@ pub struct Paths {
     pub texture_raw: PathBuf,
     pub things: PathBuf,
     pub textures: PathBuf,
+    pub character_raw: PathBuf,
+    pub portraits: PathBuf,
+    pub mobs: PathBuf,
     pub review: PathBuf,
     pub notes: PathBuf,
     pub recolor: PathBuf,
@@ -84,6 +90,9 @@ impl Paths {
             texture_raw: sprites.join("raw/textures"),
             things: sprites.join("things"),
             textures: sprites.join("textures"),
+            character_raw: sprites.join("raw/characters"),
+            portraits: sprites.join("portraits"),
+            mobs: sprites.join("mobs"),
             review: sprites.join("review"),
             notes: tool.join("art_notes.toml"),
             recolor: tool.join("recolor.toml"),

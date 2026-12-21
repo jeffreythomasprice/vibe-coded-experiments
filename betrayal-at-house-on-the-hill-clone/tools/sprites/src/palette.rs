@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub enum Style {
     Nes,
     Gb,
+    /// NES with the skin, hair and cloth tones that faces need, for the characters.
+    Cast,
 }
 
 /// Darkest to lightest. Generated greys map onto these by brightness.
@@ -30,6 +32,30 @@ const NES: [u32; 64] = [
     0x601820,
 ];
 
+/// Without these, skin snaps to grey and pale hair to bright yellow. The second half are
+/// dim tones, which candlelight needs.
+#[rustfmt::skip]
+const FLESH: [u32; 24] = [
+    0xe0b894, 0xc89878, 0xb08468, 0x946c50, 0x7c5438, 0x603c28, 0x442818,
+    0xd8c488, 0xb09c68, 0xe0d8c4, 0x283454, 0x586038, 0x802830, 0x6c2c20,
+    0x8c7c54, 0x706444, 0x544830, 0x382c20, 0x201810, 0x141c28, 0x202c40,
+    0x202418, 0x101010, 0x381418,
+];
+
+const CAST: [u32; NES.len() + FLESH.len()] = {
+    let mut colors = [0; NES.len() + FLESH.len()];
+    let mut i = 0;
+    while i < colors.len() {
+        colors[i] = if i < NES.len() {
+            NES[i]
+        } else {
+            FLESH[i - NES.len()]
+        };
+        i += 1;
+    }
+    colors
+};
+
 pub(crate) fn rgb(color: u32) -> [u8; 3] {
     let [_, r, g, b] = color.to_be_bytes();
     [r, g, b]
@@ -40,6 +66,7 @@ impl Style {
         match self {
             Self::Nes => &NES,
             Self::Gb => &GB,
+            Self::Cast => &CAST,
         }
     }
 }
@@ -107,8 +134,8 @@ pub(crate) fn quantize(img: &RgbImage, style: Style) -> Plane<u8> {
                 ((luma / 256.0 * 4.0) as i64).clamp(0, 3) as u8
             })
             .collect(),
-        Style::Nes => {
-            let palette: Vec<_> = NES.iter().map(|&c| oklab(rgb(c))).collect();
+        Style::Nes | Style::Cast => {
+            let palette: Vec<_> = style.colors().iter().map(|&c| oklab(rgb(c))).collect();
             let mut nearest = HashMap::new();
             img.pixels()
                 .map(|p| {
@@ -160,7 +187,7 @@ pub(crate) fn shrink(
         let columns = xs[x]..xs[x + 1].max(xs[x] + 1);
         let rows = ys[y]..ys[y + 1].max(ys[y] + 1);
         let area = columns.len() * rows.len();
-        let mut counts = [0usize; NES.len()];
+        let mut counts = [0usize; CAST.len()];
         let mut inside = 0;
         for row in rows {
             for column in columns.clone() {

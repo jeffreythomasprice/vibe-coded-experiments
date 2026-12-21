@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use data::{Placement, Surface, Texture, Thing};
+use data::{Character, Placement, Surface, Texture, Thing};
 
 use crate::palette::Style;
 
@@ -22,7 +22,7 @@ fn style_text(style: Style) -> &'static str {
             "Original Game Boy look: exactly four shades of grey (black, dark grey, \
              light grey, white), no other colors."
         }
-        Style::Nes => {
+        Style::Nes | Style::Cast => {
             "NES look: a few flat, saturated 8-bit colors per item. Never use pink, \
              magenta or purple in any item."
         }
@@ -111,6 +111,76 @@ Draw exactly {count} items, one per cell, never the same item twice.
 What to draw in each cell. These lines are instructions, not captions:
 the image must contain no writing of any kind and no lines between cells.
 {cells}"
+    )
+}
+
+/// A head and shoulders picture for the top of the screen.
+pub(crate) fn portrait_prompt(c: &Character) -> String {
+    format!(
+        "A character portrait for a retro haunted-house video game, drawn as flat digital pixel art.
+
+One person, head and shoulders, turned slightly to one side and looking at the viewer. The head
+is large and fills much of the square picture. Anything they hold is raised into view.
+Art: about 48 by 48 game pixels, drawn with large square chunky pixels, a bold dark outline,
+simple readable shapes, no anti-aliasing. NES look: a few flat 8-bit colors.
+Mood: eerie and somber. Dim candlelight from one side, deep shadows, mostly dark muted colors.
+Background: a plain, very dark painted backdrop, such as dim wallpaper or shadow, that the figure
+stands out from. No border, frame, vignette ring, text, name or numbers.
+Never use pink, magenta or purple anywhere.
+
+The person: {name}, age {age}. {appearance}",
+        name = c.name,
+        age = c.age,
+        appearance = c.appearance,
+    )
+}
+
+/// The frames of a character's walk, on the grid that `character::frame_ids` names.
+pub(crate) fn character_prompt(c: &Character) -> String {
+    let style = style_text(Style::Nes);
+    format!(
+        "A sprite sheet for a retro haunted-house video game, drawn as flat digital pixel art:
+12 animation frames of ONE character, the person in the reference image.
+
+The person: age {age}. {appearance}
+The reference image is a portrait of them, for their face, hair, clothes and colors only. Do not
+copy its framing or its dark background.
+
+Layout: 4 columns by 3 rows of equal cells, one full-body figure centered in each cell, head to
+feet, with a wide empty margin so that figures never touch each other or cross cells.
+Exactly four figures in every row, including the side views, and 12 in all: never squeeze in or
+repeat a figure.
+The whole background is one perfectly flat pure magenta (#FF00FF) digital fill:
+no gradient, texture, lighting, floor, cast shadow, grid lines, borders, text or numbers.
+
+Art: each figure is a sprite 32 by 32 game pixels, drawn with large square chunky pixels, a bold
+dark outline, a big head on a short body, simple readable shapes, very little detail, no
+anti-aliasing. All 12 figures are the same character at exactly the same size, with the same
+clothes and colors, and their feet on the same line within each row.
+View: the flat view of the NES Legend of Zelda, slightly from above. Never isometric or three
+quarters.
+{style}
+
+Rows:
+- row 1: walking toward the viewer. Front view, face visible.
+- row 2: walking away from the viewer. Back view, no face visible.
+- row 3: walking to the RIGHT. Pure side view, nose and toes pointing to the right edge.
+Columns, the same in every row:
+- column 1: standing at rest, not walking. Both feet flat on the ground, side by side and level.
+  In the side view the legs are straight and overlap, one foot hiding the other: no stride.
+- column 2: the same standing pose as column 1, breathing in. The legs and feet do not move.
+- column 3: walking. The body faces exactly the same way as in column 1 of its row.
+- column 4: walking, on the other leg from column 3.
+How the walking legs look, by row:
+- row 1, front view: the body stays square to the viewer, shoulders level, both eyes visible, never
+  turned sideways. Column 3 lifts the foot on the LEFT of the picture, so it ends higher than the
+  other. Column 4 lifts the foot on the RIGHT of the picture.
+- row 2, back view: the same as row 1 seen from behind, square to the viewer. Column 3 lifts the
+  LEFT foot of the picture, column 4 the RIGHT.
+- row 3, side view: legs spread in a wide stride. In column 3 the near leg is in front, in column 4
+  the near leg is behind.",
+        age = c.age,
+        appearance = c.appearance,
     )
 }
 

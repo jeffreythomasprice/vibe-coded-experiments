@@ -1,14 +1,21 @@
 //! The creatures in the house: where each one is, and how it walks there.
 //!
 //! A mob takes up one cell. It is either wholly on a cell, or between two neighbouring
-//! ones.
+//! ones. It faces the way it last walked, and its pose animates: breathing while it
+//! stands, and a foot forward on each step.
 
 use std::collections::VecDeque;
 
+use data::{Action, Facing, Frame, Pose};
 use house::{House, Location, Pos, Step};
 
 /// Cells walked a second.
 pub const SPEED: f32 = 6.0;
+
+/// Seconds each idle frame is held.
+const BREATH: f32 = 0.6;
+/// The part of a step, in its middle, that shows a foot off the ground.
+const STRIDE: std::ops::Range<f32> = 0.2..0.8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MobKind {
@@ -40,6 +47,27 @@ pub struct Mob {
     motion: Motion,
     /// The steps still to be taken after the present one.
     queue: VecDeque<Step>,
+    facing: Facing,
+    /// Steps begun, whose parity says which foot leads.
+    strides: u32,
+    /// Seconds spent standing with nowhere to go.
+    idle_time: f32,
+}
+
+/// Which way a step between neighbouring cells goes.
+fn facing(from: Location, to: Location) -> Facing {
+    // Comparing the room first makes this work through doors too.
+    let x = |at: Location| (at.pos.x, at.col);
+    let y = |at: Location| (at.pos.y, at.row);
+    if x(to) > x(from) {
+        Facing::Right
+    } else if x(to) < x(from) {
+        Facing::Left
+    } else if y(to) < y(from) {
+        Facing::Up
+    } else {
+        Facing::Down
+    }
 }
 
 impl Mob {
@@ -49,6 +77,9 @@ impl Mob {
             kind,
             motion: Motion::At(at),
             queue: VecDeque::new(),
+            facing: Facing::default(),
+            strides: 0,
+            idle_time: 0.0,
         }
     }
 
@@ -80,6 +111,30 @@ impl Mob {
         matches!(self.motion, Motion::At(_)) && self.queue.is_empty()
     }
 
+    /// How the mob looks just now.
+    pub fn pose(&self) -> Pose {
+        let pick = |count: u32| {
+            if count.is_multiple_of(2) {
+                Frame::A
+            } else {
+                Frame::B
+            }
+        };
+        let (action, frame) = match self.motion {
+            Motion::Moving { progress, .. } if STRIDE.contains(&progress) => {
+                (Action::Walk, pick(self.strides))
+            }
+            // Passing, with both feet down.
+            Motion::Moving { .. } => (Action::Idle, Frame::A),
+            Motion::At(_) => (Action::Idle, pick((self.idle_time / BREATH) as u32)),
+        };
+        Pose {
+            facing: self.facing,
+            action,
+            frame,
+        }
+    }
+
     /// The cell the mob is on, or else is stepping onto.
     fn heading(&self) -> Location {
         match self.motion {
@@ -99,6 +154,11 @@ impl Mob {
 
     /// Walks on; `dt` is the seconds since the last call.
     pub fn update(&mut self, house: &House, dt: f32) {
+        self.idle_time = if self.is_idle() {
+            self.idle_time + dt
+        } else {
+            0.0
+        };
         let mut distance = dt * SPEED;
         loop {
             match self.motion {
@@ -111,6 +171,8 @@ impl Mob {
                             self.queue.clear();
                             return;
                         }
+                        self.facing = facing(here, to);
+                        self.strides = self.strides.wrapping_add(1);
                         self.motion = Motion::Moving {
                             from: here,
                             to,
@@ -166,6 +228,54 @@ mod tests {
         }
         assert!(mob.is_idle());
         assert_eq!(mob.motion(), Motion::At(target));
+        Ok(())
+    }
+
+    #[test]
+    fn faces_the_way_it_steps_and_alternates_feet() -> TestResult {
+        let (house, _) = house()?;
+        let mut cells = house.standable_cells(Area::Grounds, Pos::ORIGIN);
+        let start = cells.next().ok_or("no cell")?;
+        let target = house
+            .standable_cells(Area::Basement, Pos::ORIGIN)
+            .next()
+            .ok_or("no cell")?;
+        let mut mob = Mob::new(MobKind::Player, start);
+        mob.go(&house, target);
+
+        let mut feet = Vec::new();
+        let mut last = None;
+        for _ in 0..10_000 {
+            // Half a step, then the other half.
+            mob.update(&house, 0.5 / SPEED);
+            if let Motion::Moving { from, to, progress } = mob.motion() {
+                let pose = mob.pose();
+                assert_eq!(pose.facing, facing(from, to));
+                if STRIDE.contains(&progress) && last != Some(from) {
+                    assert_eq!(pose.action, Action::Walk);
+                    feet.push(pose.frame);
+                    last = Some(from);
+                }
+            }
+        }
+        assert!(mob.is_idle());
+        assert!(feet.len() > 2);
+        assert!(feet.windows(2).all(|pair| pair[0] != pair[1]), "{feet:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn breathes_while_it_stands() -> TestResult {
+        let (house, mut rng) = house()?;
+        let mut mob = Mob::place_random(MobKind::Player, &house, &mut rng)?;
+        let mut frames = Vec::new();
+        for _ in 0..4 {
+            let pose = mob.pose();
+            assert_eq!((pose.facing, pose.action), (Facing::Down, Action::Idle));
+            frames.push(pose.frame);
+            mob.update(&house, BREATH * 1.01);
+        }
+        assert_eq!(frames, [Frame::A, Frame::B, Frame::A, Frame::B]);
         Ok(())
     }
 

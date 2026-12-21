@@ -33,7 +33,24 @@ enum Command {
         /// One image per item.
         #[arg(long)]
         single: bool,
+        /// Of a character, only the portrait.
+        #[arg(long, conflicts_with = "sheet")]
+        portrait: bool,
+        /// Of a character, only the sheet of frames.
+        #[arg(long)]
+        sheet: bool,
         /// Model calls at once.
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+    },
+    /// Generate the portrait and frames these characters are missing, then process.
+    Character {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Print the prompts only.
+        #[arg(long)]
+        dry_run: bool,
+        /// Characters at once.
         #[arg(long, default_value_t = 4)]
         jobs: usize,
     },
@@ -102,7 +119,27 @@ fn run(args: Args) -> Result<ExitCode, SpriteError> {
     match args.command {
         Command::Plan => print!("{}", pipeline::plan_text(&paths)?),
         Command::Run { jobs } => pipeline::run(&paths, jobs)?,
-        Command::Redo { ids, single, jobs } => pipeline::redo(&paths, &ids, single, jobs)?,
+        Command::Redo {
+            ids,
+            single,
+            portrait,
+            sheet,
+            jobs,
+        } => {
+            // Both, unless one is asked for.
+            let images = pipeline::Images {
+                portrait: !sheet,
+                sheet: !portrait,
+            };
+            pipeline::redo(&paths, &ids, single, images, jobs)?;
+        }
+        Command::Character { ids, dry_run, jobs } => {
+            if dry_run {
+                print!("{}", pipeline::character_prompts(&paths, &ids)?);
+            } else {
+                pipeline::characters(&paths, &ids, jobs)?;
+            }
+        }
         Command::Process => pipeline::process(&paths, &paths.data()?)?,
         Command::Generate {
             ids,

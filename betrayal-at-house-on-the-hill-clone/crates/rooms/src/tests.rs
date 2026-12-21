@@ -161,3 +161,23 @@ fn stairs_are_walkable_with_clear_floor_below() -> Result<(), Box<dyn std::error
     }
     Ok(())
 }
+
+#[test]
+fn stairs_are_never_random_things() -> Result<(), Box<dyn std::error::Error>> {
+    let data: GameData = include_str!("../../../data.toml").parse()?;
+    let stairs = [GRAND_STAIRCASE, SPIRAL_STAIR];
+    for id in stairs {
+        let thing = data.things.iter().find(|t| t.id == id).ok_or("no stair")?;
+        // A tag would let it be scattered about as furniture.
+        assert!(thing.tags.is_empty(), "{id}");
+        assert!(data.rooms.iter().all(|r| r.signature != id), "{id}");
+    }
+    for room in &data.rooms {
+        for seed in 0..50 {
+            let plan = generate(&data, &room.id, &mut fastrand::Rng::with_seed(seed))?;
+            let found = plan.things.iter().any(|t| stairs.contains(&t.id.as_str()));
+            assert!(!found, "{} seed {seed}", room.id);
+        }
+    }
+    Ok(())
+}

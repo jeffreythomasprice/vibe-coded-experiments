@@ -7,7 +7,7 @@ use house::{Link, Location, Placement, Pos, Tile};
 use mobs::Motion;
 use rooms::Side;
 
-use crate::gfx::{Color, DrawList, FontId, TILE, WHITE};
+use crate::gfx::{Color, DrawList, FontId, Sprite, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
 use crate::map::Map;
 use crate::room_view::THING_LAYER;
@@ -29,8 +29,9 @@ const OPEN: Color = [230, 230, 230, 220];
 const MINI_BOARD: Color = [45, 45, 60, 255];
 const MINI_ROOM: Color = [170, 160, 140, 255];
 const EXIT: Color = [240, 190, 70, 130];
-const PLAYER: Color = [80, 220, 255, 255];
-const PLAYER_EDGE: Color = [10, 30, 50, 255];
+/// The width and height of a portrait, in screen space.
+const PORTRAIT: f32 = 96.0;
+const PORTRAIT_EDGE: Color = [170, 160, 140, 255];
 
 /// Rooms narrower than this on screen go without their names.
 const NAMED_FROM: f32 = 40.0;
@@ -198,7 +199,6 @@ impl Map {
         }
     }
 
-    /// A placeholder: a bright square.
     fn draw_player(&self, world: &mut DrawList, layout: &Layout) {
         let (from, to, progress) = match self.player.motion() {
             Motion::At(at) => (at, at, 0.0),
@@ -211,13 +211,13 @@ impl Map {
         let Some((start, end)) = place(from).zip(place(to)) else {
             return;
         };
-        let corner = start.lerp(end, progress) + Vec2::splat(TILE / 8.0);
-        let size = TILE * 0.75;
         // In front of whatever is on the nearer of the two rows.
         let near = if end.y > start.y { to } else { from };
-        let layer = THING_LAYER + near.row as i32;
-        world.rect(corner, Vec2::splat(size), PLAYER, layer);
-        outline(world, corner, size, TILE / 10.0, PLAYER_EDGE, layer);
+        if let Some(id) = self.character.frame(self.player.pose()) {
+            let mut sprite = Sprite::new(id, start.lerp(end, progress));
+            sprite.layer = THING_LAYER + near.row as i32;
+            world.sprite(sprite);
+        }
     }
 
     fn draw_current(
@@ -360,9 +360,12 @@ impl Map {
             self.house.deck_len(),
             self.house.discard_len()
         );
-        // Everything up here stays to the left of the minimap and its panel.
+        // Everything up here stays to the left of the minimap and its panel. The portrait
+        // comes first, with the text beside it.
         let room = self.minimap(screen.viewport).rect.min.x - MINIMAP_PAD - 8.0;
-        let width = room - 16.0;
+        let left = PORTRAIT + 18.0;
+        let width = room - left - 8.0;
+        let name = wrap(ui, self.font, &self.character.name, 1.0, width);
         // The large font, unless that takes more than two lines or splits no further.
         let large = wrap(ui, self.font, &status, 2.0, width);
         let fits = large.len() <= 2
@@ -374,16 +377,35 @@ impl Map {
         } else {
             (1.0, wrap(ui, self.font, &status, 1.0, width))
         };
-        let height = 10.0 * scale * lines.len() as f32;
         let counts = wrap(ui, self.font, &counts, 1.0, width);
-        let panel = vec2(room, height + 16.0 + 10.0 * counts.len() as f32);
+        let above = 10.0 * name.len() as f32 + 4.0;
+        let height = above + 10.0 * scale * lines.len() as f32;
+        let text = height + 16.0 + 10.0 * counts.len() as f32;
+        let panel = vec2(room, text.max(PORTRAIT + 16.0));
         ui.rect(Vec2::ZERO, panel, BACKING, UI_LAYER);
+
+        let corner = Vec2::splat(8.0);
+        let edge = Vec2::ONE;
+        ui.rect(
+            corner - edge,
+            Vec2::splat(PORTRAIT) + 2.0 * edge,
+            PORTRAIT_EDGE,
+            UI_LAYER,
+        );
+        let mut portrait = Sprite::new(self.character.portrait, corner);
+        portrait.layer = UI_LAYER;
+        ui.sprite(portrait);
+
+        for (row, line) in name.iter().enumerate() {
+            let at = vec2(left, 8.0 + 10.0 * row as f32);
+            ui.text(self.font, line, at, 1.0, PORTRAIT_EDGE, UI_LAYER);
+        }
         for (row, line) in lines.iter().enumerate() {
-            let at = vec2(8.0, 8.0 + 10.0 * scale * row as f32);
+            let at = vec2(left, 8.0 + above + 10.0 * scale * row as f32);
             ui.text(self.font, line, at, scale, WHITE, UI_LAYER);
         }
         for (row, line) in counts.iter().enumerate() {
-            let at = vec2(8.0, height + 10.0 + 10.0 * row as f32);
+            let at = vec2(left, height + 10.0 + 10.0 * row as f32);
             ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
         }
 

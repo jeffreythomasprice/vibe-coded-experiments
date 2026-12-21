@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use camera::{Camera, CameraController};
-use data::{Area, GameData};
+use data::{Area, Facing, GameData, Pose};
 use glam::{Vec2, vec2};
 use house::{House, HouseError, Placement, Pos};
 use mobs::{Mob, MobError, MobKind};
@@ -49,6 +49,40 @@ pub enum MapError {
     House(#[from] HouseError),
     #[error("cannot place the player: {0}")]
     Player(#[from] MobError),
+    #[error("there is nobody to play: the data has no characters")]
+    NoCharacters,
+}
+
+/// The character being played.
+pub(crate) struct PlayerCharacter {
+    pub(crate) name: String,
+    pub(crate) portrait: SpriteId,
+    frames: Vec<(Pose, SpriteId)>,
+}
+
+impl PlayerCharacter {
+    fn new(character: &data::Character, table: &mut SpriteTable) -> Self {
+        let id = &character.id;
+        let frames = Facing::ALL
+            .into_iter()
+            .flat_map(Pose::facing)
+            .map(|pose| {
+                let name = format!("mobs/{}", pose.sprite_name(id));
+                (pose, table.resolve(&name))
+            })
+            .collect();
+        Self {
+            name: character.name.clone(),
+            portrait: table.resolve(&format!("portraits/{id}")),
+            frames,
+        }
+    }
+
+    /// The sprite of this pose.
+    pub(crate) fn frame(&self, pose: Pose) -> Option<SpriteId> {
+        let found = self.frames.iter().find(|(p, _)| *p == pose);
+        found.map(|&(_, sprite)| sprite)
+    }
 }
 
 pub(crate) struct Map {
@@ -58,6 +92,7 @@ pub(crate) struct Map {
     pub(crate) house: House,
     pub(crate) views: BTreeMap<(Area, Pos), RoomView>,
     pub(crate) player: Mob,
+    pub(crate) character: PlayerCharacter,
     /// In device pixels, when the pointer is over the page.
     pub(crate) cursor: Option<Vec2>,
     /// How far the waiting room is turned, in clockwise quarter turns.
@@ -78,6 +113,7 @@ impl Map {
     ) -> Result<Self, MapError> {
         let house = House::new(data, rng)?;
         let player = Mob::place_random(MobKind::Player, &house, rng)?;
+        let character = rng.choice(&data.characters).ok_or(MapError::NoCharacters)?;
         let camera = CameraController::new(Layout::new(&house).content());
         let mut map = Self {
             font,
@@ -85,6 +121,7 @@ impl Map {
             house,
             views: BTreeMap::new(),
             player,
+            character: PlayerCharacter::new(character, table),
             cursor: None,
             turns: 0,
             camera,

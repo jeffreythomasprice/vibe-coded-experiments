@@ -2,9 +2,7 @@
 
 use data::{Fill, GameData, Placement, Room, Thing};
 
-use crate::{
-    Cell, GRAND_STAIRCASE, Grid, PlacedThing, ROOM_SIZE, SPIRAL_STAIR, Side, path, select,
-};
+use crate::{Cell, Grid, PlacedThing, ROOM_SIZE, Side, path, select};
 
 // How many of each kind of thing a room gets, as `[min, max]`.
 const FLOOR_DECALS: [u32; 2] = [0, 3];
@@ -191,15 +189,8 @@ impl Canvas {
 
     /// Scatters between `range` floor things picked from `pool`, repeats allowed.
     pub(crate) fn loose(&mut self, pool: &[&Thing], range: [u32; 2], rng: &mut fastrand::Rng) {
-        // Beside real stairs, ones that lead nowhere would mislead.
-        let has_stairs = self.things.iter().any(|t| t.walkable);
-        let pool: Vec<&Thing> = pool
-            .iter()
-            .copied()
-            .filter(|t| !(has_stairs && [GRAND_STAIRCASE, SPIRAL_STAIR].contains(&t.id.as_str())))
-            .collect();
         for _ in 0..count(range, rng) {
-            let Some(&thing) = rng.choice(&pool) else {
+            let Some(&thing) = rng.choice(pool) else {
                 return;
             };
             if !self.scatter(thing, rng) {

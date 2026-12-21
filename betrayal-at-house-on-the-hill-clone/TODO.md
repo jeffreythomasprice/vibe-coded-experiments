@@ -3,13 +3,12 @@ in flight:
 
 todo:
 
-
-characters, both in-game and portrait art
-replace the placeholder player mob with actual sprite graphics
+idle movement, wander around the room they're in
 
 
-idle animations while standing, and idle movement wandering around the room they're in
+character picker at startup
+multiple characters can player, turn system so they move in turns
 
 
-since staircases are now teleporters, we should prevent staircases from being generated as normal random "things"
-whether this is by removing all their tags, or some other mechaism
+mark characters positions on the minimap
+click on a character's portrait to go directly to them

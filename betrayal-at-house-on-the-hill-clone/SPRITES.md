@@ -101,6 +101,33 @@ Run `generate` with just the failed ids, then pass the new sheet last to
 `tools/sprites/art_notes.toml`. A note replaces the game description in the
 prompt, so `data.toml` stays unchanged.
 
+## Characters
+
+The cast is `characters` in `data.toml`. Each gets a 96 pixel portrait
+(`assets/sprites/portraits/`) and 16 board frames (`assets/sprites/mobs/`,
+`<id>_<facing>_<idle|walk>_<a|b>.png`), from two model calls.
+
+```bash
+cargo run --release -p sprites -- character ID [ID…] --dry-run   # print the prompts
+cargo run --release -p sprites -- character ID [ID…]             # generate what is missing
+cargo run --release -p sprites -- redo ID                        # new portrait and frames
+cargo run --release -p sprites -- redo ID --sheet                # new frames only
+```
+
+- The portrait is generated first and sent as the reference for the sheet, so redo the
+  sheet after redoing a portrait.
+- A sheet is 4 columns (idle A, idle B, walk A, walk B) by 3 rows (down, up, right). Left
+  is right mirrored.
+- Some frames are made from the first idle frame, not taken from the model, which cannot
+  keep them steady. The second idle frame lowers everything above the legs by 2 pixels. The
+  walk frames facing down and up raise one foot, then the other: in front of the clothes
+  facing down, behind the hem facing up. Only the side walk is drawn.
+- All frames of a sheet are shrunk by one scale, so they do not jitter in size. Only the
+  newest sheet of a character is cut.
+- Characters are locked to the NES palette plus skin, hair and dim tones (`Style::Cast`).
+- A pale frame drawn around a portrait is trimmed off.
+- Check `assets/sprites/review/characters-<id>.png`, and the raw sheet for extra figures.
+
 ## Textures
 
 ```bash
@@ -135,6 +162,8 @@ If a texture's shapes are good but a color is wrong, swap palette colors in
 | Copied the reference sheet's items for a single redo | Leave out `--ref` for single items |
 | Rejected the image size | Tool snaps to Gemini's supported ratios |
 | Background not exactly magenta | Cutter reads it from the sheet's border |
+| Drew 6 narrow figures in a row of 4 | Character sheets are square, so cells are tall |
+| Drew a white border on a portrait | Processing trims it |
 
 ## Known limits
 

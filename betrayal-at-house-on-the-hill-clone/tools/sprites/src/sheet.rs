@@ -18,6 +18,10 @@ pub(crate) struct Manifest {
     pub size: [u32; 2],
     /// In reading order.
     pub ids: Vec<String>,
+    /// Scale every item alike, as the frames of one animation need, instead of each to
+    /// fill its canvas.
+    #[serde(default)]
+    pub uniform: bool,
     #[serde(rename = "ref")]
     pub reference: Option<String>,
     pub prompt: String,
@@ -32,7 +36,7 @@ impl Manifest {
         })
     }
 
-    fn save(&self, path: &Path) -> Result<(), SpriteError> {
+    pub fn save(&self, path: &Path) -> Result<(), SpriteError> {
         let text = serde_json::to_string_pretty(self).map_err(|source| SpriteError::Json {
             path: path.to_owned(),
             source,
@@ -131,6 +135,7 @@ impl Request {
             rows: self.rows,
             size: self.size,
             ids: self.ids.clone(),
+            uniform: false,
             reference: self.reference.as_ref().map(|p| p.display().to_string()),
             prompt: self.prompt.clone(),
         }

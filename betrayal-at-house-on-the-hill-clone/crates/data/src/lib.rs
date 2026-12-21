@@ -12,6 +12,9 @@ mod generated {
 }
 pub use generated::*;
 
+mod pose;
+pub use pose::{Action, Facing, Frame, Pose};
+
 /// The most doors a room can have: one per side.
 pub const MAX_DOORS: u32 = 4;
 
@@ -174,6 +177,28 @@ mod tests {
     }
 
     #[test]
+    fn characters_can_be_drawn() -> Result<(), ParseError> {
+        let data = real()?;
+        for (i, character) in data.characters.iter().enumerate() {
+            let id = &character.id;
+            // Ids go into file names, where `-` separates the parts.
+            assert!(
+                !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{id}: bad id"
+            );
+            assert!(
+                data.characters[..i].iter().all(|other| &other.id != id),
+                "{id} is used twice"
+            );
+            let appearance = character.appearance.to_lowercase();
+            for color in ["pink", "purple", "magenta", "violet"] {
+                assert!(!appearance.contains(color), "{id}: {color} is cut out");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rooms_only_name_what_exists() -> Result<(), ParseError> {
         let data = real()?;
         let texture = |id: &str, surfaces: &[Surface]| {
@@ -238,7 +263,7 @@ mod tests {
     fn door_counts() -> Result<(), ParseError> {
         let parse = |doors: &str| {
             format!(
-                "things = []\ntextures = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
+                "characters = []\nthings = []\ntextures = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
                  areas = []\ndescription = \"\"\ntags = []\nsignature = \"\"\n\
                  doors = {doors}\nlayout = {{ style = \"open\" }}\n"
             )
