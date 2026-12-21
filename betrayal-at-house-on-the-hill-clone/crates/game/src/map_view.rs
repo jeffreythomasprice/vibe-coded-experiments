@@ -25,6 +25,8 @@ const EXIT_LAYER: i32 = THING_LAYER - 1;
 const PREVIEW_LAYER: i32 = 50;
 
 const LEGAL_OUTLINE: Color = [200, 220, 160, 110];
+/// Around a placed room that the active character can get to with the speed they have.
+const REACH_OUTLINE: Color = [140, 190, 240, 170];
 const PREVIEW_FILL: Color = [110, 140, 220, 90];
 /// Over a placed room that the active character can get to.
 const REACH_FILL: Color = [200, 220, 160, 60];
@@ -165,7 +167,15 @@ impl Map {
         self.draw_boards(world, ui, screen, &layout);
         for (index, member) in self.party.iter().enumerate() {
             if !member.dead {
-                self.draw_member(world, screen, &layout, member, index == self.active);
+                let hovered = self.hovered_portrait(screen.viewport) == Some(index);
+                self.draw_member(
+                    world,
+                    screen,
+                    &layout,
+                    member,
+                    index == self.active,
+                    hovered,
+                );
             }
         }
         let mut hover = if self.card.is_none() {
@@ -328,6 +338,7 @@ impl Map {
         layout: &Layout,
         member: &Member,
         active: bool,
+        hovered: bool,
     ) {
         let Some(spot) = Spot::of(layout, &member.mob) else {
             return;
@@ -354,7 +365,7 @@ impl Map {
                 view.covers(world, column.origin(at.pos), min, max, sprite.layer)
             })
         });
-        if !hidden {
+        if !hidden && !hovered {
             return;
         }
         let mut shade = sprite;
@@ -439,6 +450,19 @@ impl Map {
 
         // At least two device pixels wide.
         let width = (2.0 / screen.camera.zoom).max(TILE / 8.0);
+        for (area, pos) in self.reachable_rooms() {
+            if let Some(column) = layout.column(area) {
+                let inset = Vec2::splat(width / 2.0);
+                outline(
+                    world,
+                    column.origin(pos) + inset,
+                    ROOM - width,
+                    width,
+                    REACH_OUTLINE,
+                    PREVIEW_LAYER,
+                );
+            }
+        }
         for Opening { area, pos, .. } in self.openings() {
             if let Some(column) = layout.column(area) {
                 let inset = Vec2::splat(width / 2.0);
@@ -635,6 +659,13 @@ impl Map {
                 fill(ui, origin + inset, far, MINI_ROOM);
             }
         }
+        for (area, pos) in self.reachable_rooms() {
+            if let Some(column) = layout.column(area) {
+                let min = minimap.to_map(column.origin(pos) + inset);
+                let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
+                outline(ui, min, side, 1.0, REACH_OUTLINE, UI_LAYER);
+            }
+        }
         for Opening { area, pos, .. } in self.openings() {
             if let Some(column) = layout.column(area) {
                 let min = minimap.to_map(column.origin(pos) + inset);
@@ -774,12 +805,15 @@ impl Map {
             portrait.scale = Vec2::splat(size / PORTRAIT);
             portrait.layer = UI_LAYER;
             ui.sprite(portrait);
-            if member.dead {
-                let corner = vec2(size, 0.0);
-                let far = min + Vec2::splat(size);
-                let width = (size / 12.0).max(3.0);
-                ui.line(min, far, width, theme::DANGER, UI_LAYER);
-                ui.line(min + corner, far - corner, width, theme::DANGER, UI_LAYER);
+            if member.dead
+                && let Some(natural) = ui.sprite_size(self.skull)
+            {
+                let shown = size * 0.6;
+                let mut skull = Sprite::new(self.skull, min + Vec2::splat(size / 2.0));
+                skull.origin = vec2(0.5, 0.5);
+                skull.scale = Vec2::splat(shown) / natural;
+                skull.layer = UI_LAYER;
+                ui.sprite(skull);
             }
         }
         let under_active = vec2(8.0 + PORTRAIT / 2.0, 8.0 + PORTRAIT + 5.0);

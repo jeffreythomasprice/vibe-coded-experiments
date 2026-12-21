@@ -93,6 +93,20 @@ impl Map {
         (best.cost <= self.moves_left).then_some(best)
     }
 
+    /// The placed rooms the active character could move to now, other than the one they
+    /// are in.
+    pub(crate) fn reachable_rooms(&self) -> Vec<(Area, Pos)> {
+        if self.reveal.is_some() {
+            return Vec::new();
+        }
+        let here = self.room_of(self.active);
+        self.reach
+            .keys()
+            .copied()
+            .filter(|&(area, pos)| Some((area, pos)) != here && self.move_cost(area, pos).is_some())
+            .collect()
+    }
+
     /// Every empty position the active character could open onto now.
     pub(crate) fn openings(&self) -> Vec<Opening> {
         self.house
@@ -126,12 +140,41 @@ impl Map {
     pub(super) fn begin_reveal(&mut self, opening: Opening, rng: &mut fastrand::Rng) {
         self.moves_left -= opening.cost - 1;
         let beside = (opening.area, opening.from);
-        if self.room_of(self.active) != Some(beside) {
-            self.send_active(opening.area, opening.from, rng);
+        let changes_room = self.room_of(self.active) != Some(beside);
+        match self.door_cell(opening, rng) {
+            Some(cell) => self.send(self.active, cell),
+            None if changes_room => self.send_active(opening.area, opening.from, rng),
+            None => {}
+        }
+        if changes_room {
             self.arrive(self.active, opening.area, opening.from);
         }
         self.reveal = Some(Reveal::Approach(opening));
         self.advance(rng);
+    }
+
+    /// A cell of the door the new room will be entered through, on the room beside it,
+    /// preferring one that nobody else is on or heading for.
+    fn door_cell(&self, opening: Opening, rng: &mut fastrand::Rng) -> Option<Location> {
+        let cells: Vec<Location> = opening
+            .side
+            .door_cells()
+            .into_iter()
+            .map(|(col, row)| Location {
+                area: opening.area,
+                pos: opening.from,
+                col,
+                row,
+            })
+            .filter(|&at| self.house.is_standable(at))
+            .collect();
+        let taken = self.taken(self.active);
+        let free: Vec<Location> = cells
+            .iter()
+            .copied()
+            .filter(|cell| !taken.contains(cell))
+            .collect();
+        rng.choice(free).or_else(|| rng.choice(cells))
     }
 
     /// Turns the room being turned, by quarter turns, to the next way that fits.
@@ -161,7 +204,18 @@ impl Map {
         if layout.pick(under) != Some((opening.area, opening.pos)) {
             return;
         }
-        let Some(doorway) = self.house.doorway(opening.area, opening.from, opening.side) else {
+        // Already standing in the doorway, from walking to it, they stay put.
+        let here = self
+            .party
+            .get(self.active)
+            .map(|member| member.mob.destination());
+        let in_doorway = here.filter(|at| {
+            (at.area, at.pos) == (opening.area, opening.from)
+                && opening.side.door_cells().contains(&(at.col, at.row))
+        });
+        let doorway =
+            in_doorway.or_else(|| self.house.doorway(opening.area, opening.from, opening.side));
+        let Some(doorway) = doorway else {
             tracing::warn!(?opening, "nowhere to stand in the doorway");
             return;
         };
@@ -318,12 +372,39 @@ impl Map {
             return false;
         }
         self.add_views(table);
-        self.send_active(area, pos, rng);
+        self.step_into_doorway(opening, rng);
         // The last of the speed goes on stepping in, and that ends the moving.
         self.moves_left = 0;
         self.lingering = true;
         self.reveal = Some(Reveal::Inside { area, pos });
         true
+    }
+
+    /// Sends the active character onto the cell of the new room's door nearest to where
+    /// they stand, to stay in the doorway.
+    fn step_into_doorway(&mut self, opening: Opening, rng: &mut fastrand::Rng) {
+        let Opening { area, pos, .. } = opening;
+        let here = self.party.get(self.active).map(|m| m.mob.destination());
+        let nearest = opening
+            .entry()
+            .door_cells()
+            .into_iter()
+            .map(|(col, row)| Location {
+                area,
+                pos,
+                col,
+                row,
+            })
+            .filter(|&at| self.house.is_standable(at))
+            .min_by_key(|at| {
+                here.map_or(0, |here| {
+                    here.col.abs_diff(at.col) + here.row.abs_diff(at.row)
+                })
+            });
+        match nearest {
+            Some(target) => self.send(self.active, target),
+            None => self.send_active(area, pos, rng),
+        }
     }
 
     /// Shows what the room has once the character is in it.

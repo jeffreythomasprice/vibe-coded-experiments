@@ -181,6 +181,7 @@ impl Map {
             .find(|&index| self.party.get(index).is_some_and(|member| !member.dead));
         if let Some(next) = next {
             self.active = next;
+            self.pan_to_active = true;
         }
         self.turn_over = false;
         self.lingering = false;

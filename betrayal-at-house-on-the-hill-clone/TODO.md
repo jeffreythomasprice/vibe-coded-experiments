@@ -1,16 +1,7 @@
 in flight:
 
-when walking to a room because you're trying to place an adjacent room, we should walk the mob to one of the door tiles on that border instead of to a random tile in the room
-
-we should outline existing rooms that are reachable by the current character with their remaining speed
-i.e. I want to be able to easily see what places I could reach this turn
-
-
-when a player is dead we currently draw a red X through their portraith
-instead, let's put the skull icon overlaid on top of their portrait
-
-
 todo:
+
 
 combat
 

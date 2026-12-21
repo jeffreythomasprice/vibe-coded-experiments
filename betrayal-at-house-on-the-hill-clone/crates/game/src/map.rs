@@ -215,6 +215,8 @@ pub(crate) struct Map {
     next_id: u32,
     /// The turn ends once nothing is left to deal with.
     turn_over: bool,
+    /// The view should move to the active character, who just became so.
+    pan_to_active: bool,
     /// Whether the active character has nothing left to move with. The turn then ends
     /// unless there is something in their room only they may use first.
     lingering: bool,
@@ -313,6 +315,7 @@ impl Map {
             used_fixtures: HashSet::new(),
             next_id: 0,
             turn_over: false,
+            pan_to_active: false,
             lingering: false,
             grant_due: false,
             pinned: None,
@@ -363,6 +366,9 @@ impl Map {
         if !self.fitted {
             self.camera.fit(viewport);
             self.fitted = true;
+        }
+        if std::mem::take(&mut self.pan_to_active) {
+            self.look_at(self.active, viewport);
         }
         let direction: Vec2 = self.held.iter().map(|key| key.direction()).sum();
         self.camera.pan(direction, dt, viewport);
@@ -463,7 +469,6 @@ impl Map {
     }
 
     /// Whose portrait the pointer is over, as a place in `party`.
-    #[cfg(test)]
     pub(crate) fn hovered_portrait(&self, viewport: Vec2) -> Option<usize> {
         self.portrait_at(self.cursor?, viewport)
     }
@@ -1228,6 +1233,18 @@ mod tests {
             map.key(key, true, false, VIEWPORT, rng);
             assert!(fitting.contains(&map.turns), "{} of {fitting:?}", map.turns);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn they_walk_to_a_door_of_the_border_before_a_room_is_drawn() -> TestResult {
+        let mut game = three_players()?;
+        let all = openings(&mut game);
+        let opening = all.first().copied().ok_or("nothing to discover")?;
+        open_onto(&mut game, opening)?;
+        let at = game.3.party[game.3.active].mob.destination();
+        assert_eq!((at.area, at.pos), (opening.area, opening.from));
+        assert!(opening.side.door_cells().contains(&(at.col, at.row)));
         Ok(())
     }
 
