@@ -1,11 +1,7 @@
 in flight:
 
 
-
 todo:
-
-WASD should also pan camera
-
 
 stairs or doorways between floors
 multiple possible stairways

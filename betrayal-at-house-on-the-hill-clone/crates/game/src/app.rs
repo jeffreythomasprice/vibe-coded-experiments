@@ -94,10 +94,10 @@ fn now() -> f32 {
 
 fn key(code: KeyCode) -> Option<Key> {
     Some(match code {
-        KeyCode::ArrowLeft => Key::Left,
-        KeyCode::ArrowRight => Key::Right,
-        KeyCode::ArrowUp => Key::Up,
-        KeyCode::ArrowDown => Key::Down,
+        KeyCode::ArrowLeft | KeyCode::KeyA => Key::Left,
+        KeyCode::ArrowRight | KeyCode::KeyD => Key::Right,
+        KeyCode::ArrowUp | KeyCode::KeyW => Key::Up,
+        KeyCode::ArrowDown | KeyCode::KeyS => Key::Down,
         KeyCode::Equal | KeyCode::NumpadAdd => Key::ZoomIn,
         KeyCode::Minus | KeyCode::NumpadSubtract => Key::ZoomOut,
         KeyCode::KeyQ => Key::TurnLeft,

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. Click places the next room, `Q`/`E` turn it, the wheel or `-`/`=` zoom, right-drag or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. Click places the next room, `Q`/`E` turn it, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
 
 **`TODO.md` is for humans only. Do not read it, and above all never write to it.** This includes indirect access, such as searches or diffs that would show its contents or bulk edits that would touch it.
 
