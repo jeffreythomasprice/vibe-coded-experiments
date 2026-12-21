@@ -7,9 +7,12 @@ publish.workspace = true
 [dependencies]
 atlas.workspace = true
 bytemuck.workspace = true
+data.workspace = true
 fastrand.workspace = true
 glam.workspace = true
+rooms.workspace = true
 thiserror.workspace = true
+toml.workspace = true
 tracing.workspace = true
 wgpu.workspace = true
 winit.workspace = true

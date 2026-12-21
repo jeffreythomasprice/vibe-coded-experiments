@@ -1,0 +1,11 @@
+[package]
+name = "rooms"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+data.workspace = true
+fastrand.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

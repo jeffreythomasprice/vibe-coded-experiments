@@ -1,0 +1,104 @@
+//! Generates every room in `data.toml` many times and checks the rules all rooms keep.
+
+use std::collections::HashSet;
+
+use data::{GameData, Placement};
+
+use super::*;
+
+const SEEDS: u64 = 500;
+
+fn check(data: &GameData, plan: &RoomPlan, context: &str) {
+    let room = data.rooms.iter().find(|r| r.id == plan.room);
+    let Some(room) = room else {
+        panic!("{context}: unknown room");
+    };
+    let doors = plan.doors.len() as u32;
+    assert!(
+        (room.doors.min..=room.doors.max).contains(&doors),
+        "{context}: {doors} doors"
+    );
+    if plan.style == "hallway" && doors == 2 {
+        assert!(
+            plan.doors == [Side::North, Side::South] || plan.doors == [Side::East, Side::West],
+            "{context}: {:?}",
+            plan.doors
+        );
+    }
+
+    let door_cells: HashSet<_> = plan.doors.iter().flat_map(|s| s.door_cells()).collect();
+    for (col, row, cell) in plan.cells.iter() {
+        let outer = col == 0 || row == 0 || col == ROOM_SIZE - 1 || row == ROOM_SIZE - 1;
+        assert_eq!(
+            cell == Cell::Door,
+            door_cells.contains(&(col, row)),
+            "{context}: {col},{row}"
+        );
+        assert_eq!(
+            outer,
+            matches!(cell, Cell::Wall | Cell::Door),
+            "{context}: {col},{row}"
+        );
+    }
+
+    let thresholds: HashSet<_> = plan
+        .doors
+        .iter()
+        .flat_map(|s| s.threshold_cells())
+        .collect();
+    let mut blocked = Grid::filled(false);
+    let mut hung = HashSet::new();
+    for thing in &plan.things {
+        let [width, height] = thing.footprint;
+        for row in thing.row..thing.row + height {
+            for col in thing.col..thing.col + width {
+                let cell = plan.cells.get(col, row);
+                match thing.placement {
+                    Placement::Floor => {
+                        assert_eq!(cell, Cell::Floor, "{context}: {}", thing.id);
+                        assert!(!thresholds.contains(&(col, row)), "{context}: {}", thing.id);
+                        assert!(!blocked.get(col, row), "{context}: {} overlaps", thing.id);
+                        blocked.set(col, row, true);
+                    }
+                    Placement::FloorDecal | Placement::Ceiling => {
+                        assert_eq!(cell, Cell::Floor, "{context}: {}", thing.id);
+                    }
+                    Placement::Wall | Placement::WallDecal => {
+                        assert!(
+                            matches!(cell, Cell::Wall | Cell::Fill),
+                            "{context}: {} on {cell:?}",
+                            thing.id
+                        );
+                        assert!(hung.insert((col, row)), "{context}: {} overlaps", thing.id);
+                    }
+                }
+            }
+        }
+    }
+    assert!(is_connected(&plan.cells, &blocked), "{context}: cut off");
+    assert!(
+        plan.things.iter().any(|t| t.id == room.signature),
+        "{context}: no signature"
+    );
+}
+
+#[test]
+fn every_room_keeps_the_rules() -> Result<(), Box<dyn std::error::Error>> {
+    let data: GameData = include_str!("../../../data.toml").parse()?;
+    for room in &data.rooms {
+        for seed in 0..SEEDS {
+            let context = format!("{} seed {seed}", room.id);
+            let plan = generate(&data, &room.id, &mut fastrand::Rng::with_seed(seed))?;
+            check(&data, &plan, &context);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unknown_room_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
+    let data: GameData = include_str!("../../../data.toml").parse()?;
+    let result = generate(&data, "attic", &mut fastrand::Rng::with_seed(1));
+    assert!(matches!(result, Err(GenError::UnknownRoom(_))));
+    Ok(())
+}

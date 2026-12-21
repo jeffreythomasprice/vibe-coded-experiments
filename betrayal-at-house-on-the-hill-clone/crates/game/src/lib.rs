@@ -5,3 +5,4 @@ pub mod demo;
 pub mod gfx;
 #[cfg(target_arch = "wasm32")]
 pub mod loader;
+mod room_view;

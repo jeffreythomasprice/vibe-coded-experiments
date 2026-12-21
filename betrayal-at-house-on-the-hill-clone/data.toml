@@ -5,6 +5,8 @@ areas = ["grounds"]
 description = "A long gravel drive winds from a rusted gate up to the house, lined with leafless oaks."
 tags = ["outdoor", "entry", "grounds"]
 signature = "iron_gate"
+doors = [2, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "garden"
@@ -13,6 +15,8 @@ areas = ["grounds"]
 description = "Formal flower beds gone wild, choked with thorns around a fountain that no longer runs."
 tags = ["outdoor", "garden", "grounds"]
 signature = "dry_fountain"
+doors = [2, 4]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "birdbath", "sundial"] }], things = [1, 3] }
 
 [[rooms]]
 id = "hedge_maze"
@@ -21,6 +25,8 @@ areas = ["grounds"]
 description = "Towering, untrimmed hedges form narrow paths that never seem to lead the same way twice."
 tags = ["outdoor", "garden", "maze"]
 signature = "maze_statue"
+doors = [2, 4]
+layout = { style = "maze", fill = "hedge_wall", loops = 2 }
 
 [[rooms]]
 id = "graveyard"
@@ -29,6 +35,8 @@ areas = ["grounds"]
 description = "Generations of the family lie beneath tilted stones inside a sagging iron fence."
 tags = ["outdoor", "graveyard", "death"]
 signature = "headstone"
+doors = [1, 2]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["headstone", "headstone", "weeping_angel"] }], things = [1, 3] }
 
 [[rooms]]
 id = "greenhouse"
@@ -37,6 +45,8 @@ areas = ["grounds"]
 description = "A humid glass house where something has kept growing long after the gardener stopped coming."
 tags = ["greenhouse", "garden", "grounds"]
 signature = "carnivorous_plant"
+doors = [1, 2]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "carnivorous_plant"] }], things = [1, 3] }
 
 [[rooms]]
 id = "carriage_house"
@@ -45,6 +55,8 @@ areas = ["grounds"]
 description = "Empty stalls and a dim coach bay that still smells of hay and old leather."
 tags = ["stable", "grounds", "workshop"]
 signature = "hearse"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "foyer"
@@ -53,6 +65,8 @@ areas = ["ground_floor"]
 description = "A two-story entrance hall where the front door has a habit of slamming shut."
 tags = ["indoor", "living", "decay", "entry", "formal"]
 signature = "grand_staircase"
+doors = [3, 4]
+layout = { style = "open" }
 
 [[rooms]]
 id = "parlor"
@@ -61,6 +75,8 @@ areas = ["ground_floor", "second_floor"]
 description = "A once-cozy sitting room where the family received guests, both living and otherwise."
 tags = ["indoor", "living", "decay", "social", "occult"]
 signature = "seance_table"
+doors = [2, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "dining_room"
@@ -69,6 +85,8 @@ areas = ["ground_floor"]
 description = "A feast was laid here and abandoned mid-course."
 tags = ["indoor", "living", "decay", "dining", "formal"]
 signature = "banquet_table"
+doors = [2, 3]
+layout = { style = "grid", pitch = [6, 4], motif = [{ at = [0, 0], things = ["chair"] }, { at = [1, 0], things = ["chair"] }, { at = [2, 0], things = ["chair"] }, { at = [3, 0], things = ["chair"] }, { at = [4, 0], things = ["chair"] }, { at = [5, 0], things = ["chair"] }, { at = [0, 1], things = ["banquet_table"] }, { at = [3, 1], things = ["banquet_table"] }, { at = [0, 2], things = ["chair"] }, { at = [1, 2], things = ["chair"] }, { at = [2, 2], things = ["chair"] }, { at = [3, 2], things = ["chair"] }, { at = [4, 2], things = ["chair"] }, { at = [5, 2], things = ["chair"] }], things = [1, 2] }
 
 [[rooms]]
 id = "kitchen"
@@ -77,6 +95,8 @@ areas = ["ground_floor", "basement"]
 description = "A soot-blackened workroom of iron and copper, with a fire that never quite goes out."
 tags = ["indoor", "decay", "cooking"]
 signature = "iron_stove"
+doors = [1, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "pantry"
@@ -85,6 +105,8 @@ areas = ["ground_floor", "basement"]
 description = "Cramped shelving stocked with provisions of doubtful age and origin."
 tags = ["indoor", "decay", "storage", "cooking"]
 signature = "unlabeled_jars"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "library"
@@ -93,6 +115,8 @@ areas = ["ground_floor", "second_floor"]
 description = "Floor-to-ceiling books, many of them on subjects no respectable family should study."
 tags = ["indoor", "living", "decay", "study", "books"]
 signature = "bookshelves"
+doors = [1, 3]
+layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["bookshelves", "bookshelves", "hidden_bookcase"] }], things = [1, 3] }
 
 [[rooms]]
 id = "ballroom"
@@ -101,6 +125,8 @@ areas = ["ground_floor"]
 description = "A vast polished floor where faint waltz music can be heard after midnight."
 tags = ["indoor", "living", "decay", "formal", "social", "music"]
 signature = "player_piano"
+doors = [2, 4]
+layout = { style = "open", things = [2, 3] }
 
 [[rooms]]
 id = "trophy_room"
@@ -109,6 +135,8 @@ areas = ["ground_floor", "second_floor"]
 description = "Glass eyes follow visitors from every wall of this hunter's den."
 tags = ["indoor", "living", "decay", "trophy", "social"]
 signature = "beast_head"
+doors = [2, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "music_room"
@@ -117,6 +145,8 @@ areas = ["ground_floor", "second_floor"]
 description = "A bright-windowed salon full of instruments that are not quite silent."
 tags = ["indoor", "living", "decay", "music"]
 signature = "harp"
+doors = [1, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "master_bedroom"
@@ -125,6 +155,8 @@ areas = ["second_floor"]
 description = "The lord and lady's chamber, preserved exactly as it was on their last night."
 tags = ["indoor", "living", "decay", "sleeping", "dressing", "master"]
 signature = "four_poster_bed"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "bedroom"
@@ -133,6 +165,8 @@ areas = ["ground_floor", "second_floor"]
 description = "A modest room for a guest or a lesser relative, with the bed still unmade."
 tags = ["indoor", "living", "decay", "sleeping", "dressing"]
 signature = "narrow_bed"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "closet"
@@ -141,6 +175,8 @@ areas = ["ground_floor", "second_floor", "basement"]
 description = "A tight, dark space just big enough to hide in, if you are the only one hiding."
 tags = ["indoor", "decay", "storage", "closet"]
 signature = "clothes_rail"
+doors = 1
+layout = { style = "open" }
 
 [[rooms]]
 id = "nursery"
@@ -149,6 +185,8 @@ areas = ["second_floor"]
 description = "A pale little room where a lullaby starts up on its own."
 tags = ["indoor", "living", "decay", "childhood", "sleeping"]
 signature = "cradle"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "playroom"
@@ -157,6 +195,8 @@ areas = ["ground_floor", "second_floor"]
 description = "Toys are scattered as if their owners only just ran off to hide."
 tags = ["indoor", "living", "decay", "childhood", "play"]
 signature = "dollhouse"
+doors = [1, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "bathroom"
@@ -165,6 +205,8 @@ areas = ["ground_floor", "second_floor"]
 description = "Cold tile, rusted fixtures, and a tub that fills when nobody is looking."
 tags = ["indoor", "decay", "bathing", "plumbing"]
 signature = "clawfoot_tub"
+doors = 1
+layout = { style = "open" }
 
 [[rooms]]
 id = "study"
@@ -173,6 +215,8 @@ areas = ["ground_floor", "second_floor"]
 description = "The master's private office, full of correspondence and secrets."
 tags = ["indoor", "living", "decay", "study"]
 signature = "writing_desk"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "portrait_gallery"
@@ -181,6 +225,8 @@ areas = ["ground_floor", "second_floor"]
 description = "A long hall where every ancestor has an opinion about intruders."
 tags = ["indoor", "living", "decay", "gallery", "formal"]
 signature = "ancestor_portrait"
+doors = [2, 4]
+layout = { style = "hallway", widths = [4, 6], fill = "wall" }
 
 [[rooms]]
 id = "sewing_room"
@@ -189,6 +235,8 @@ areas = ["ground_floor", "second_floor"]
 description = "Headless dress forms stand in a huddle among half-finished garments."
 tags = ["indoor", "living", "decay", "crafting", "dressing"]
 signature = "dress_form"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "observatory"
@@ -197,6 +245,8 @@ areas = ["second_floor"]
 description = "A domed tower room open to the night sky, reached by a tight spiral stair."
 tags = ["indoor", "decay", "astronomy", "study"]
 signature = "telescope"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "wine_cellar"
@@ -205,6 +255,8 @@ areas = ["basement"]
 description = "Cool brick vaults of racked bottles, with one wall that sounds hollow."
 tags = ["indoor", "decay", "underground", "cellar", "storage"]
 signature = "barrel_rack"
+doors = [1, 2]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["barrel_rack"] }], things = [1, 3] }
 
 [[rooms]]
 id = "boiler_room"
@@ -213,6 +265,8 @@ areas = ["basement"]
 description = "A clanking, hissing tangle of pipes around a furnace with a mouth like a beast."
 tags = ["indoor", "decay", "underground", "machinery", "plumbing"]
 signature = "furnace"
+doors = [1, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "laboratory"
@@ -221,6 +275,8 @@ areas = ["basement"]
 description = "Someone in the family pursued science well past the point of decency."
 tags = ["indoor", "decay", "underground", "science", "machinery"]
 signature = "operating_slab"
+doors = [1, 2]
+layout = { style = "open" }
 
 [[rooms]]
 id = "crypt"
@@ -229,6 +285,8 @@ areas = ["basement"]
 description = "A vaulted burial chamber for those the family would not put in the graveyard."
 tags = ["indoor", "decay", "underground", "death", "tomb"]
 signature = "sarcophagus"
+doors = [1, 3]
+layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["sarcophagus", "coffin"] }], things = [1, 3] }
 
 [[rooms]]
 id = "dungeon"
@@ -237,6 +295,8 @@ areas = ["basement"]
 description = "Damp stone cells that the house plans do not mention."
 tags = ["indoor", "decay", "underground", "prison"]
 signature = "iron_cage"
+doors = [1, 3]
+layout = { style = "open" }
 
 [[rooms]]
 id = "ritual_chamber"
@@ -245,6 +305,39 @@ areas = ["basement"]
 description = "A round room where the source of the haunting may have been invited in."
 tags = ["indoor", "decay", "underground", "occult", "ritual"]
 signature = "summoning_circle"
+doors = [1, 2]
+layout = { style = "open" }
+
+[[rooms]]
+id = "corridor"
+name = "Candlelit Corridor"
+areas = ["ground_floor", "second_floor"]
+description = "A narrow passage where the candles gutter as if someone just walked past."
+tags = ["indoor", "living", "decay", "hall"]
+signature = "wall_sconce"
+doors = [2, 4]
+layout = { style = "hallway", widths = [2], fill = "wall", things = [0, 1] }
+
+[[rooms]]
+id = "plank_bridge"
+name = "Plank Bridge"
+areas = ["basement"]
+description = "Creaking boards strung across a drop with no bottom that anyone has found."
+tags = ["decay", "underground", "bridge"]
+signature = "bridge_post"
+doors = 2
+floor = ["bridge_planks"]
+layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
+
+[[rooms]]
+id = "flooded_cistern"
+name = "Flooded Cistern"
+areas = ["basement"]
+description = "Stone walkways cross black water that now and then ripples from underneath."
+tags = ["decay", "underground", "cistern"]
+signature = "rusted_pump"
+doors = [2, 4]
+layout = { style = "hallway", widths = [2, 4], fill = "dark_water", things = [0, 2] }
 
 # placement says where a thing goes and how it is drawn:
 #   floor        stands in the room and takes up space
@@ -2075,6 +2168,42 @@ placement = "floor"
 size = [1, 1]
 footprint = [1, 1]
 
+[[things]]
+id = "wall_sconce"
+name = "Candle Sconce"
+description = "An iron wall bracket holding a lit, dripping candle."
+tags = ["hall", "gallery", "formal"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "flower_pot"
+name = "Flower Pot"
+description = "A cracked terracotta pot holding a withered plant."
+tags = ["garden", "greenhouse"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "bridge_post"
+name = "Bridge Post"
+description = "A weathered wooden post wrapped in fraying rope."
+tags = ["bridge"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rusted_pump"
+name = "Rusted Pump"
+description = "A squat iron hand pump, streaked with rust and still dripping."
+tags = ["cistern"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
 # Textures are the default floor and wall styles for rooms. They are not placeable things.
 # A room can use any texture of the right surface that shares at least one tag with it.
 
@@ -2378,3 +2507,25 @@ name = "Bare Treeline"
 surface = "wall"
 description = "A crowding wall of leafless trunks that looks closer each time."
 tags = ["outdoor"]
+
+[[textures]]
+id = "bridge_planks"
+name = "Bridge Planks"
+surface = "floor"
+description = "Rough, gapped wooden boards lashed with old rope."
+tags = ["bridge"]
+
+# Fill textures cover areas nobody can walk on. Room layouts name them by id.
+[[textures]]
+id = "chasm"
+name = "Bottomless Chasm"
+surface = "fill"
+description = "Near-black emptiness with a few faint ledges of rock far below."
+tags = []
+
+[[textures]]
+id = "dark_water"
+name = "Dark Water"
+surface = "fill"
+description = "Still, black-green water with a few dull ripples."
+tags = []

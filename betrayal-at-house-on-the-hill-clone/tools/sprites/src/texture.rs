@@ -141,8 +141,8 @@ fn color(path: &Path, value: &str) -> Result<[u8; 3], SpriteError> {
 pub fn tile(paths: &Paths, t: &Texture, out: &Path, size: u32) -> Result<(), SpriteError> {
     let raw = raw_path(paths, t);
     let mut img = wrap_columns(&image::open(&raw).map_err(image_error(&raw))?.to_rgb8());
-    if t.surface == Surface::Floor {
-        // Walls only repeat sideways.
+    if t.surface != Surface::Wall {
+        // Walls only repeat sideways; floors and fills repeat both ways.
         img = transpose(&wrap_columns(&transpose(&img)));
     }
     let index = quantize(&img, Style::Nes);
@@ -167,8 +167,8 @@ pub fn tile(paths: &Paths, t: &Texture, out: &Path, size: u32) -> Result<(), Spr
     let path = out.join(&file);
     save_png(small.clone(), &path)?;
 
-    // Preview the repeats: 3x3 for floors, a single row of 3 for walls.
-    let rows = if t.surface == Surface::Floor { 3 } else { 1 };
+    // Preview the repeats: a single row of 3 for walls, else 3x3.
+    let rows = if t.surface != Surface::Wall { 3 } else { 1 };
     let repeats = RgbImage::from_fn(size * 3, size * rows, |x, y| {
         *small.get_pixel(x % size, y % size)
     });

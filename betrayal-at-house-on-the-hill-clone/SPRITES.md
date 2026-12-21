@@ -111,7 +111,7 @@ cargo run --release -p sprites -- texture marble_checker sooty_brick --out asset
 ```
 
 Each texture is one image and one tile. The tool crops to the best repeating
-stretch and blends the seam: both directions for floors, sideways only for walls.
+stretch and blends the seam: both directions for floors and fills, sideways only for walls.
 Check `assets/sprites/textures/previews/`. Cropping can squash a pattern slightly.
 
 If a texture's shapes are good but a color is wrong, swap palette colors in

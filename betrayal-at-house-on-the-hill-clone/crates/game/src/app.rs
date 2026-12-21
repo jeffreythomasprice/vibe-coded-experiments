@@ -128,7 +128,11 @@ impl App {
         if canvas.focus().is_err() {
             tracing::debug!("could not focus the canvas");
         }
-        let attributes = Window::default_attributes().with_canvas(Some(canvas));
+        // winit otherwise cancels every event on the canvas, which covers the page, so F12,
+        // the context menu and browser shortcuts stop working. There is nothing to scroll.
+        let attributes = Window::default_attributes()
+            .with_canvas(Some(canvas))
+            .with_prevent_default(false);
         Ok(event_loop.create_window(attributes)?)
     }
 
@@ -217,7 +221,14 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                 }
                 let seed = (js_sys::Math::random() * u64::MAX as f64) as u64;
-                let demo = Demo::new(renderer.sprites_mut(), seed);
+                let demo = match Demo::new(renderer.sprites_mut(), seed) {
+                    Ok(demo) => demo,
+                    Err(error) => {
+                        tracing::error!(%error, "bad game data");
+                        event_loop.exit();
+                        return;
+                    }
+                };
                 self.graphics = Some(Graphics { renderer, demo });
                 self.load(BOOT_BUNDLE, 0);
             }
@@ -240,7 +251,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
-                        physical_key: PhysicalKey::Code(KeyCode::KeyR),
+                        physical_key: PhysicalKey::Code(key),
                         state: ElementState::Pressed,
                         repeat: false,
                         ..
@@ -248,7 +259,14 @@ impl ApplicationHandler<UserEvent> for App {
                 ..
             } => {
                 if let Some(graphics) = &mut self.graphics {
-                    graphics.demo.shuffle(graphics.renderer.sprites_mut());
+                    let table = graphics.renderer.sprites_mut();
+                    match key {
+                        KeyCode::KeyR => graphics.demo.shuffle(table),
+                        KeyCode::ArrowLeft => graphics.demo.step(table, -1),
+                        KeyCode::ArrowRight => graphics.demo.step(table, 1),
+                        KeyCode::Space => graphics.demo.regenerate(table),
+                        _ => {}
+                    }
                 }
             }
             WindowEvent::RedrawRequested => {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/atlas-pack", "tools/sprites"]
+members = ["crates/*", "tools/atlas-pack", "tools/room-preview", "tools/sprites"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ publish = false
 atlas = { path = "crates/atlas" }
 data = { path = "crates/data" }
 game = { path = "crates/game" }
+rooms = { path = "crates/rooms" }
 
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }

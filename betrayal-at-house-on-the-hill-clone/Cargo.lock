@@ -674,11 +674,14 @@ version = "0.1.0"
 dependencies = [
  "atlas",
  "bytemuck",
+ "data",
  "fastrand",
  "glam",
  "js-sys",
+ "rooms",
  "serde_json",
  "thiserror 2.0.21",
+ "toml",
  "tracing",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -1751,6 +1754,29 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "room-preview"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "data",
+ "fastrand",
+ "rooms",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "rooms"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "fastrand",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "rustc-hash"

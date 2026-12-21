@@ -118,6 +118,7 @@ pub(crate) fn texture_prompt(t: &Texture, notes: &Notes) -> String {
     let surface = match t.surface {
         Surface::Floor => "a floor seen from directly above",
         Surface::Wall => "a wall seen straight on, flat, with no floor, ceiling or corners",
+        Surface::Fill => "a surface or drop seen from directly above",
     };
     let name = t.name.to_lowercase();
     let description = notes.get(&t.id).unwrap_or(&t.description);

@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only shows a graphics demo (a loading screen, then a room of random sprites; `R` reshuffles). There is also game content (`data.toml`) and a Rust tool (`tools/sprites`) that generates its art. `TODO.md` holds the current goals.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app is a room viewer: it generates an instance of a room type from `data.toml` and draws it (`R` random room, arrows previous/next type, `Space` same type again). A Rust tool (`tools/sprites`) generates the art.
+
+**`TODO.md` is for humans only. Do not read it, and above all never write to it.** This includes indirect access, such as searches or diffs that would show its contents or bulk edits that would touch it.
 
 This directory is one project inside a larger git repository (`vibe-coded-experiments`), so scope git commands and searches to it.
 
@@ -24,18 +26,20 @@ All tooling is written in Rust, including new and one-off project helpers. Do no
 
 ## Workspace
 
-- `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
+- `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `room_view.rs` how a room is drawn, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
 - `crates/atlas`: the atlas manifest format, shared by the packer and the game.
-- `crates/data`: types and loader for `data.toml`, used by the sprite tool and meant for the game.
+- `crates/data`: types and loader for `data.toml`, used by the sprite tool and the game.
+- `crates/rooms`: generates a room (a `ROOM_SIZE` square grid, doors, things) from the game data. Pure logic; every walkable cell must stay reachable. A layout style is a `data::Layout` variant plus a module in `src/style/`.
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
 - `tools/atlas-pack`: the offline texture packer.
+- `tools/room-preview`: prints generated rooms as text (`cargo run -p room-preview -- [ROOM_ID…] --count 3`).
 - `tools/sprites`: the art pipeline (see below).
 
 ```bash
 trunk serve --open        # run at http://localhost:8000
 trunk build --release     # output in dist/
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
-cargo clippy -p sprites -p atlas-pack -p data --all-targets -- -D warnings   # tools, on the host
+cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
 cargo test --workspace
 ```
@@ -76,8 +80,8 @@ The flow is `data.toml` → `sheet.rs` (things, several per sheet, with a `.json
 
 The single source of content, read by the art pipeline and intended for the game.
 
-- `rooms`: `areas` lists which parts of the house a room may appear in (`grounds`, `ground_floor`, `second_floor`, `basement`); `signature` is the id of its defining thing.
+- `rooms`: `areas` lists which parts of the house a room may appear in (`grounds`, `ground_floor`, `second_floor`, `basement`); `signature` is the id of its defining thing. `doors` is a count or `[min, max]` (1–4). `layout` picks the style (`open`, `grid`, `hallway`, `maze`) and its parameters. Optional `floor`/`wall` lists override the tag match.
 - `things`: `size` is the sprite in tiles (64 px each) and `footprint` is the space it reserves on its `placement` surface. They differ because of the angled top-down view. Only `floor` things block movement. The comment above the first thing defines each `placement`.
-- `textures`: default floor and wall styles, not placeable objects. A room can use a texture of the right surface that shares at least one tag with it.
+- `textures`: floor and wall styles, not placeable objects. A room can use a texture of the right surface that shares at least one tag with it. `fill` textures (chasm, water) are named by a layout.
 
 `tags` are how rooms are matched with things and textures.
