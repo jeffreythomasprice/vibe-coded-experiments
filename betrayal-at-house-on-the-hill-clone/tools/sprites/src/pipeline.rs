@@ -1,0 +1,278 @@
+//! The whole build: plan, generate what is missing, process and review.
+
+use std::collections::HashSet;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use data::{GameData, Texture, Thing};
+
+use crate::palette::Style;
+use crate::plan::{Sheet, plan};
+use crate::sheet::{Manifest, Reference, Request};
+use crate::{Paths, SpriteError, create_dir, files, io_error, pngs, review, slice, texture};
+
+/// Every model call of a build is tried this often.
+const ATTEMPTS: u32 = 2;
+
+/// Ids that already have a generated sheet.
+fn covered(paths: &Paths) -> Result<HashSet<String>, SpriteError> {
+    let mut ids = HashSet::new();
+    for manifest in files(&paths.raw, "json")? {
+        ids.extend(Manifest::load(&manifest)?.ids);
+    }
+    Ok(ids)
+}
+
+fn missing_things<'a>(paths: &Paths, data: &'a GameData) -> Result<Vec<&'a Thing>, SpriteError> {
+    let covered = covered(paths)?;
+    Ok(data
+        .things
+        .iter()
+        .filter(|t| !covered.contains(&t.id))
+        .collect())
+}
+
+fn missing_textures<'a>(paths: &Paths, data: &'a GameData) -> Vec<&'a Texture> {
+    data.textures
+        .iter()
+        .filter(|t| !texture::raw_path(paths, t).exists())
+        .collect()
+}
+
+/// A description of the calls a run would make.
+pub fn plan_text(paths: &Paths) -> Result<String, SpriteError> {
+    let data = paths.data()?;
+    let mut text = String::new();
+    for sheet in plan(&missing_things(paths, &data)?)? {
+        let [w, h] = sheet.size;
+        // Writing to a String cannot fail.
+        let _ = writeln!(text, "{w}x{h} cols={}: {}", sheet.cols, sheet.ids.join(" "));
+    }
+    let _ = writeln!(text, "textures: {}", missing_textures(paths, &data).len());
+    Ok(text)
+}
+
+/// One model call.
+enum Job<'a> {
+    Sheet { sheet: Sheet, out: PathBuf },
+    Texture(&'a Texture),
+}
+
+impl Job<'_> {
+    fn label(&self) -> String {
+        match self {
+            Self::Sheet { sheet, .. } => sheet.ids.join(" "),
+            Self::Texture(t) => t.id.clone(),
+        }
+    }
+
+    fn run(&self, paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
+        match self {
+            Self::Sheet { sheet, out } => {
+                Request::new(
+                    paths,
+                    data,
+                    &sheet.ids,
+                    Style::Nes,
+                    sheet.cols,
+                    Reference::Default,
+                )?
+                .generate(out, ATTEMPTS)?;
+            }
+            Self::Texture(t) => {
+                texture::generate(paths, t, ATTEMPTS)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The number after the highest one used by a sheet, so that newer sheets sort last.
+fn next_number(paths: &Paths) -> Result<u32, SpriteError> {
+    let used = files(&paths.raw, "json")?
+        .iter()
+        .filter_map(|f| f.file_stem()?.to_str()?.split('-').next()?.parse().ok())
+        .max();
+    Ok(used.map_or(1, |n: u32| n + 1))
+}
+
+/// Runs the model calls, `jobs` at a time. A failed call is logged, not fatal, so that
+/// the rest of the paid-for work still gets processed.
+fn generate_all(
+    paths: &Paths,
+    data: &GameData,
+    things: &[&Thing],
+    textures: &[&Texture],
+    jobs: usize,
+    single: bool,
+) -> Result<(), SpriteError> {
+    let sheets = if single {
+        things
+            .iter()
+            .map(|t| Sheet {
+                size: t.size,
+                cols: 1,
+                ids: vec![t.id.clone()],
+            })
+            .collect()
+    } else {
+        plan(things)?
+    };
+    let work: Vec<Job> = sheets
+        .into_iter()
+        .zip(next_number(paths)?..)
+        .map(|(sheet, n)| {
+            let [w, h] = sheet.size;
+            let out = paths.raw.join(format!("{n:04}-{w}x{h}"));
+            Job::Sheet { sheet, out }
+        })
+        .chain(textures.iter().map(|&t| Job::Texture(t)))
+        .collect();
+    tracing::info!(calls = work.len(), "calling the model");
+
+    let next = AtomicUsize::new(0);
+    let done = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.max(1) {
+            scope.spawn(|| {
+                while let Some(job) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let result = job.run(paths, data);
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    let progress = format!("{n}/{}", work.len());
+                    match result {
+                        Ok(()) => tracing::info!(%progress, items = %job.label(), "ok"),
+                        Err(error) => {
+                            tracing::error!(%progress, items = %job.label(), %error, "failed");
+                        }
+                    }
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
+/// Writes contact sheets of at most `per_page` sprites, in alphabetical order.
+fn review_folder(
+    paths: &Paths,
+    folder: &Path,
+    name: &str,
+    per_page: usize,
+) -> Result<(), SpriteError> {
+    let prefix = format!("{name}-");
+    for old in pngs(&paths.review)? {
+        let stale = old
+            .file_name()
+            .is_some_and(|f| f.to_string_lossy().starts_with(&prefix));
+        if stale {
+            std::fs::remove_file(&old).map_err(io_error(&old))?;
+        }
+    }
+    for (page, files) in (1..).zip(pngs(folder)?.chunks(per_page)) {
+        let out = paths.review.join(format!("{name}-{page:02}.png"));
+        review::contact_sheet(files, &out, 2, 6)?;
+    }
+    Ok(())
+}
+
+/// Cuts every raw image again and remakes the contact sheets. No model calls.
+pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
+    // Numbered, so newer redos win. Written once at the end, so that a redone sprite
+    // is not rewritten on every run.
+    let mut cut = slice::Cut::default();
+    for sheet in pngs(&paths.raw)? {
+        if sheet.with_extension("json").exists() {
+            // What could not be cut is logged and shows up in the summary below.
+            slice::slice_sheet(&sheet, slice::TOLERANCE, slice::TILE, &mut cut)?;
+        } else {
+            tracing::warn!(path = %sheet.display(), "skipping a sheet with no manifest");
+        }
+    }
+    cut.save(&paths.things)?;
+    for t in &data.textures {
+        if texture::raw_path(paths, t).exists() {
+            texture::tile(paths, t, &paths.textures, slice::TILE)?;
+        }
+    }
+    review_folder(paths, &paths.things, "things", 36)?;
+    review_folder(paths, &paths.textures.join("previews"), "textures", 12)?;
+
+    let summary = |kind: &str, folder: &Path, ids: Vec<&String>| {
+        let missing: Vec<_> = ids
+            .iter()
+            .filter(|id| !folder.join(format!("{id}.png")).exists())
+            .collect();
+        let built = format!("{}/{}", ids.len() - missing.len(), ids.len());
+        if missing.is_empty() {
+            tracing::info!(kind, %built, "built");
+        } else {
+            tracing::warn!(kind, %built, ?missing, "built");
+        }
+    };
+    summary(
+        "things",
+        &paths.things,
+        data.things.iter().map(|t| &t.id).collect(),
+    );
+    summary(
+        "textures",
+        &paths.textures,
+        data.textures.iter().map(|t| &t.id).collect(),
+    );
+    Ok(())
+}
+
+/// Generates whatever is missing, then processes everything.
+pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
+    let data = paths.data()?;
+    create_dir(&paths.texture_raw)?;
+    let things = missing_things(paths, &data)?;
+    let textures = missing_textures(paths, &data);
+    generate_all(paths, &data, &things, &textures, jobs, false)?;
+    process(paths, &data)
+}
+
+/// Moves a rejected texture image out of the way, keeping it.
+fn reject(paths: &Paths, t: &Texture) -> Result<(), SpriteError> {
+    let old = texture::raw_path(paths, t);
+    if !old.exists() {
+        return Ok(());
+    }
+    let rejected = paths.texture_raw.join("rejected");
+    create_dir(&rejected)?;
+    let mut n = 0;
+    let new = loop {
+        let candidate = rejected.join(format!("{}-{n}.png", t.id));
+        if !candidate.exists() {
+            break candidate;
+        }
+        n += 1;
+    };
+    std::fs::rename(&old, &new).map_err(io_error(&old))
+}
+
+/// Generates fresh images for `ids`, then processes everything.
+pub fn redo(paths: &Paths, ids: &[String], single: bool, jobs: usize) -> Result<(), SpriteError> {
+    let data = paths.data()?;
+    let things: Vec<_> = data.things.iter().filter(|t| ids.contains(&t.id)).collect();
+    let textures: Vec<_> = data
+        .textures
+        .iter()
+        .filter(|t| ids.contains(&t.id))
+        .collect();
+    let unknown: Vec<_> = ids
+        .iter()
+        .filter(|id| !things.iter().any(|t| &&t.id == id) && !textures.iter().any(|t| &&t.id == id))
+        .cloned()
+        .collect();
+    if !unknown.is_empty() {
+        return Err(SpriteError::UnknownIds(unknown));
+    }
+    create_dir(&paths.texture_raw)?;
+    for t in &textures {
+        reject(paths, t)?;
+    }
+    generate_all(paths, &data, &things, &textures, jobs, single)?;
+    process(paths, &data)
+}

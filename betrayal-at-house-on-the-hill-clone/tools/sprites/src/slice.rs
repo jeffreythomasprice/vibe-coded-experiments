@@ -1,0 +1,319 @@
+//! Cutting a generated sheet into one transparent, palette-locked PNG per thing.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use image::{RgbImage, RgbaImage, imageops};
+
+use crate::palette::{Plane, quantize, shrink};
+use crate::sheet::Manifest;
+use crate::{SpriteError, image_error, save_png};
+
+/// The color distance from the background that is still treated as background.
+pub const TOLERANCE: f64 = 80.0;
+/// Pixels per tile.
+pub const TILE: u32 = 64;
+
+/// The `q`th quantile of sorted values, interpolating between neighbours.
+fn quantile(sorted: &[f64], q: f64) -> f64 {
+    let position = q * sorted.len().saturating_sub(1) as f64;
+    let low = position.floor() as usize;
+    let high = position.ceil() as usize;
+    let [a, b] = [low, high].map(|i| sorted.get(i).copied().unwrap_or_default());
+    a + (b - a) * (position - low as f64)
+}
+
+fn distance(color: [u8; 3], other: [f64; 3]) -> f64 {
+    (0..3)
+        .map(|i| (f64::from(color[i]) - other[i]).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// Masks out the background, whose color is read from the sheet's border.
+fn foreground(img: &RgbImage, tolerance: f64) -> Plane<bool> {
+    let (width, height) = img.dimensions();
+    let edge = |length: u32| (0..length.min(4)).chain(length.saturating_sub(4)..length);
+    let border: Vec<[u8; 3]> = edge(height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .chain((0..height).flat_map(|y| edge(width).map(move |x| (x, y))))
+        .map(|(x, y)| img.get_pixel(x, y).0)
+        .collect();
+    let background: [f64; 3] = std::array::from_fn(|i| {
+        let mut channel: Vec<_> = border.iter().map(|p| f64::from(p[i])).collect();
+        channel.sort_by(f64::total_cmp);
+        quantile(&channel, 0.5)
+    });
+    let mut distances: Vec<_> = border.iter().map(|&p| distance(p, background)).collect();
+    distances.sort_by(f64::total_cmp);
+    let spread = quantile(&distances, 0.95);
+    if spread > tolerance {
+        tracing::warn!(
+            spread = spread.round(),
+            "background is uneven; inspect the output"
+        );
+    }
+    let data = img
+        .pixels()
+        .map(|p| {
+            // Edge pixels blended with the background keep a magenta tint; drop those
+            // too. This also means sprites cannot contain magenta or purple.
+            let [r, g, b] = p.0.map(i32::from);
+            let tinted = r - g > 50 && b - g > 50;
+            distance(p.0, background) > tolerance && !tinted
+        })
+        .collect();
+    Plane {
+        width: width as usize,
+        height: height as usize,
+        data,
+    }
+}
+
+/// Removes divider lines the model drew between cells despite being told not to.
+fn erase_grid(mask: &mut Plane<bool>, rows: u32, cols: u32) -> bool {
+    let mut erased = false;
+    // First the horizontal lines, then the vertical ones.
+    for (horizontal, cells) in [(true, rows), (false, cols)] {
+        let (length, across) = if horizontal {
+            (mask.height, mask.width)
+        } else {
+            (mask.width, mask.height)
+        };
+        let at = |i: usize, j: usize| if horizontal { (j, i) } else { (i, j) };
+        let full: Vec<bool> = (0..length)
+            .map(|i| {
+                let set = (0..across)
+                    .filter(|&j| {
+                        let (x, y) = at(i, j);
+                        mask.get(x, y)
+                    })
+                    .count();
+                set as f64 / across as f64 > 0.7
+            })
+            .collect();
+        let cell = length as f64 / f64::from(cells);
+        let reach = (0.06 * cell).round_ties_even() as usize;
+        for k in 0..=cells {
+            let centre =
+                (f64::from(k) * length as f64 / f64::from(cells)).round_ties_even() as usize;
+            let near = centre.saturating_sub(reach)..length.min(centre + reach + 1);
+            for i in near {
+                if full.get(i) != Some(&true) {
+                    continue;
+                }
+                for line in i.saturating_sub(2)..length.min(i + 3) {
+                    for j in 0..across {
+                        let (x, y) = at(line, j);
+                        mask.set(x, y, false);
+                    }
+                }
+                erased = true;
+            }
+        }
+    }
+    erased
+}
+
+/// A connected shape of the mask.
+#[derive(Debug)]
+struct Blob {
+    /// Bounding box, excluding `right` and `bottom`.
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+    pixels: usize,
+}
+
+/// Finds the 8-connected shapes, numbered from 1 in the order a row by row scan meets
+/// them. 0 in the returned plane is background.
+fn label(mask: &Plane<bool>) -> (Plane<u32>, Vec<Blob>) {
+    let mut labels = Plane::filled(mask.width, mask.height, 0u32);
+    let mut blobs = Vec::new();
+    let mut stack = Vec::new();
+    for y in 0..mask.height {
+        for x in 0..mask.width {
+            if !mask.get(x, y) || labels.get(x, y) != 0 {
+                continue;
+            }
+            let n = blobs.len() as u32 + 1;
+            let mut blob = Blob {
+                left: x,
+                top: y,
+                right: x + 1,
+                bottom: y + 1,
+                pixels: 0,
+            };
+            labels.set(x, y, n);
+            stack.push((x, y));
+            while let Some((x, y)) = stack.pop() {
+                blob.left = blob.left.min(x);
+                blob.right = blob.right.max(x + 1);
+                blob.bottom = blob.bottom.max(y + 1);
+                blob.pixels += 1;
+                for ny in y.saturating_sub(1)..mask.height.min(y + 2) {
+                    for nx in x.saturating_sub(1)..mask.width.min(x + 2) {
+                        if mask.get(nx, ny) && labels.get(nx, ny) == 0 {
+                            labels.set(nx, ny, n);
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+            }
+            blobs.push(blob);
+        }
+    }
+    (labels, blobs)
+}
+
+/// The sprites cut from any number of sheets.
+#[derive(Debug, Default)]
+pub struct Cut {
+    /// By thing id.
+    pub sprites: BTreeMap<String, RgbaImage>,
+    /// Set if an item was missing or items could not be told apart.
+    pub incomplete: bool,
+}
+
+impl Cut {
+    /// Writes each sprite to `<out>/<id>.png`.
+    pub fn save(self, out: &Path) -> Result<(), SpriteError> {
+        for (thing, sprite) in self.sprites {
+            save_png(sprite, &out.join(format!("{thing}.png")))?;
+        }
+        Ok(())
+    }
+}
+
+/// Cuts `sheet`, described by the `.json` beside it, into `cut`, replacing any sprite
+/// that an earlier sheet gave for the same thing.
+pub fn slice_sheet(
+    sheet: &Path,
+    tolerance: f64,
+    tile: u32,
+    cut: &mut Cut,
+) -> Result<(), SpriteError> {
+    let meta = Manifest::load(&sheet.with_extension("json"))?;
+    let _span = tracing::info_span!("sheet", path = %sheet.display()).entered();
+    let img = image::open(sheet).map_err(image_error(sheet))?.to_rgb8();
+    let mut mask = foreground(&img, tolerance);
+    if erase_grid(&mut mask, meta.rows, meta.cols) {
+        tracing::info!("erased grid lines");
+    }
+    let (labels, blobs) = label(&mask);
+    let cell_w = mask.width as f64 / f64::from(meta.cols);
+    let cell_h = mask.height as f64 / f64::from(meta.rows);
+
+    // Give each blob to the cell holding its center, so multi-part items (a flock of
+    // crows) stay together and small drift does not matter.
+    let mut cells: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, blob) in blobs.iter().enumerate() {
+        if blob.pixels < 20 {
+            continue; // speckle
+        }
+        if (blob.bottom - blob.top) as f64 > cell_h * 1.15
+            || (blob.right - blob.left) as f64 > cell_w * 1.15
+        {
+            tracing::warn!("a blob spans several cells (items touching or grid lines drawn)");
+            cut.incomplete = true;
+        }
+        let cx = (blob.left + blob.right) as f64 / 2.0;
+        let cy = (blob.top + blob.bottom) as f64 / 2.0;
+        let cell = (cy / cell_h) as usize * meta.cols as usize + (cx / cell_w) as usize;
+        cells.entry(cell).or_default().push(i);
+    }
+
+    let index = quantize(&img, meta.style);
+    let [tw, th] = meta.size.map(|v| v * tile);
+    for (i, thing) in meta.ids.iter().enumerate() {
+        let Some(own) = cells.get(&i) else {
+            tracing::warn!(%thing, "missing");
+            cut.incomplete = true;
+            continue;
+        };
+        let left = own.iter().map(|&b| blobs[b].left).min().unwrap_or(0);
+        let top = own.iter().map(|&b| blobs[b].top).min().unwrap_or(0);
+        let right = own.iter().map(|&b| blobs[b].right).max().unwrap_or(0);
+        let bottom = own.iter().map(|&b| blobs[b].bottom).max().unwrap_or(0);
+        let (cw, ch) = (right - left, bottom - top);
+        let mut crop_index = Plane::filled(cw, ch, 0u8);
+        let mut crop_mask = Plane::filled(cw, ch, false);
+        for y in 0..ch {
+            for x in 0..cw {
+                let label = labels.get(left + x, top + y) as usize;
+                crop_index.set(x, y, index.get(left + x, top + y));
+                crop_mask.set(x, y, label != 0 && own.contains(&(label - 1)));
+            }
+        }
+        // Fit inside the sprite canvas, keeping the aspect ratio.
+        let scale = (f64::from(tw) / cw as f64).min(f64::from(th) / ch as f64);
+        let fit = |v: usize| (v as f64 * scale).round_ties_even().max(1.0) as u32;
+        let (w, h) = (fit(cw), fit(ch));
+        let small = shrink(&crop_index, &crop_mask, w, h, meta.style);
+        let mut canvas = RgbaImage::new(tw, th);
+        // Centered left to right and resting on the bottom edge.
+        imageops::replace(
+            &mut canvas,
+            &small,
+            (i64::from(tw) - i64::from(w)) / 2,
+            i64::from(th) - i64::from(h),
+        );
+        cut.sprites.insert(thing.clone(), canvas);
+    }
+    let extra: Vec<_> = cells.keys().filter(|&&c| c >= meta.ids.len()).collect();
+    if !extra.is_empty() {
+        tracing::warn!(?extra, "something was drawn in unused cells");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mask(rows: &[&str]) -> Plane<bool> {
+        Plane {
+            width: rows.first().map_or(0, |r| r.len()),
+            height: rows.len(),
+            data: rows
+                .iter()
+                .flat_map(|r| r.bytes().map(|b| b == b'#'))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn labels_join_diagonals_and_follow_scan_order() {
+        let (labels, blobs) = label(&mask(&["...#", "#...", ".#..", "...."]));
+        assert_eq!(blobs.len(), 2);
+        assert_eq!(labels.get(3, 0), 1);
+        assert_eq!(labels.get(0, 1), 2);
+        assert_eq!(labels.get(1, 2), 2);
+        assert_eq!((blobs[1].left, blobs[1].right, blobs[1].pixels), (0, 2, 2));
+    }
+
+    #[test]
+    fn quantiles_interpolate() {
+        assert_eq!(quantile(&[1.0, 2.0, 3.0, 4.0], 0.5), 2.5);
+        assert_eq!(quantile(&[0.0, 10.0], 0.95), 9.5);
+    }
+
+    #[test]
+    fn grid_lines_are_erased() {
+        let mut grid = mask(&[
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "##########",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+        ]);
+        assert!(erase_grid(&mut grid, 2, 1));
+        assert!(grid.data.iter().all(|&set| !set));
+    }
+}

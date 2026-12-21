@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only shows a graphics demo (a loading screen, then a room of random sprites; `R` reshuffles). There is also game content (`data.toml`) and a Python pipeline that generates its art. `TODO.md` holds the current goals.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only shows a graphics demo (a loading screen, then a room of random sprites; `R` reshuffles). There is also game content (`data.toml`) and a Rust tool (`tools/sprites`) that generates its art. `TODO.md` holds the current goals.
 
 This directory is one project inside a larger git repository (`vibe-coded-experiments`), so scope git commands and searches to it.
 
@@ -14,19 +14,28 @@ This directory is one project inside a larger git repository (`vibe-coded-experi
 - Use explicit error types where possible (`thiserror` or similar).
 - Prefer structured logging with the `log` or `tracing` crates.
 
-Python remains acceptable for quick helper scripts.
+## Tooling
+
+All tooling is written in Rust, including new and one-off project helpers. Do not add Python or shell scripts.
+
+- A tool is a workspace crate under `tools/<name>` (add it to `members` in the root `Cargo.toml`), with its dependencies declared in `[workspace.dependencies]`.
+- Share code through lib crates under `crates/` rather than copying it. `atlas` is the manifest format and `data` is the typed `data.toml`. Logic that the game and a tool, or two tools, both need goes in such a crate.
+- The Rust conventions above apply to tools too: `thiserror` error types, errors returned or wrapped rather than unwrapped, and `tracing` for logging, set up with a `tracing-subscriber` `EnvFilter` writing to stderr (see `tools/atlas-pack/src/main.rs`).
 
 ## Workspace
 
 - `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
 - `crates/atlas`: the atlas manifest format, shared by the packer and the game.
+- `crates/data`: types and loader for `data.toml`, used by the sprite tool and meant for the game.
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
 - `tools/atlas-pack`: the offline texture packer.
+- `tools/sprites`: the art pipeline (see below).
 
 ```bash
 trunk serve --open        # run at http://localhost:8000
 trunk build --release     # output in dist/
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p sprites -p atlas-pack -p data --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
 cargo test --workspace
 ```
@@ -50,20 +59,18 @@ Trunk watches only the directories listed in `Trunk.toml`. Add new source direct
 `SPRITES.md` is the full reference (house style, generation flags, grid layouts, known model failures). Read it before changing anything in `tools/sprites/`.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r tools/sprites/requirements.txt   # setup
-
-.venv/bin/python tools/sprites/build.py plan            # show what would be generated
-.venv/bin/python tools/sprites/build.py process         # recut from raw images; free
-.venv/bin/python tools/sprites/build.py run             # generate missing art, then process
-.venv/bin/python tools/sprites/build.py redo ID [ID…]   # new images for bad ones (--single is most reliable)
+cargo run --release -p sprites -- plan            # show what would be generated
+cargo run --release -p sprites -- process         # recut from raw images; free
+cargo run --release -p sprites -- run             # generate missing art, then process
+cargo run --release -p sprites -- redo ID [ID…]   # new images for bad ones (--single is most reliable)
 ```
 
 - `run` and `redo` call Gemini through `image-gen` (must be on `PATH`) and cost money. `process` and `plan` do not.
 - Files in `assets/sprites/raw/` cannot be regenerated. Never delete or overwrite them.
-- Everything in `things/`, `textures/` and `review/` is derived from `raw/`, so fix it through the scripts, `art_notes.toml` (prompt overrides) or `recolor.toml` (texture palette swaps), not by editing PNGs.
-- There are no automated tests. The cutter cannot tell whether a picture is right, so look at the contact sheets in `assets/sprites/review/`.
+- Everything in `things/`, `textures/` and `review/` is derived from `raw/`, so fix it through the tool, `art_notes.toml` (prompt overrides) or `recolor.toml` (texture palette swaps), not by editing PNGs.
+- Unit tests cover the code, not the art. The cutter cannot tell whether a picture is right, so look at the contact sheets in `assets/sprites/review/`.
 
-The flow is `data.toml` → `generate.py` (things, several per sheet, with a `.json` manifest) or `texture.py` (one image per texture) → `assets/sprites/raw/` → `slice.py` / `texture.py --out` → final PNGs. `build.py` drives all of it. It decides that a thing is already generated if its id appears in any raw manifest, and sheets are numbered so later redos override earlier ones.
+The flow is `data.toml` → `sheet.rs` (things, several per sheet, with a `.json` manifest) or `texture.rs` (one image per texture) → `assets/sprites/raw/` → `slice.rs` / `texture.rs` → final PNGs, all in `tools/sprites/src/`. `pipeline.rs` drives it. Images are only written when their pixels change. It decides that a thing is already generated if its id appears in any raw manifest, and sheets are numbered so later redos override earlier ones.
 
 ## Game data (`data.toml`)
 

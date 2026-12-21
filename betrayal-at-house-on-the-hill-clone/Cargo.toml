@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/atlas-pack"]
+members = ["crates/*", "tools/atlas-pack", "tools/sprites"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 atlas = { path = "crates/atlas" }
+data = { path = "crates/data" }
 game = { path = "crates/game" }
 
 bytemuck = { version = "1", features = ["derive"] }
@@ -36,3 +37,7 @@ winit = "0.30"
 [profile.release]
 opt-level = "s"
 lto = true
+
+# The sprite tool works through many pixels, so it wants speed rather than size.
+[profile.release.package.sprites]
+opt-level = 3
