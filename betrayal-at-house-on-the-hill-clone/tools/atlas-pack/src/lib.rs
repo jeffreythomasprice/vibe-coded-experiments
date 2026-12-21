@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use atlas::BundleManifest;
 use image::{Rgba, RgbaImage};
 
-use config::{Builtin, Bundle, Config};
+use config::{AtlasConfig, Builtin, Bundle};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
@@ -58,7 +58,7 @@ fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> PackError {
 /// all the inputs.
 pub fn run(config_path: &Path, out: &Path, force: bool) -> Result<(), PackError> {
     let text = std::fs::read_to_string(config_path).map_err(io_error(config_path))?;
-    let config: Config = toml::from_str(&text).map_err(|source| PackError::Config {
+    let config: AtlasConfig = toml::from_str(&text).map_err(|source| PackError::Config {
         path: config_path.to_owned(),
         source: Box::new(source),
     })?;
@@ -68,7 +68,7 @@ pub fn run(config_path: &Path, out: &Path, force: bool) -> Result<(), PackError>
         tracing::debug!("atlases are up to date");
         return Ok(());
     }
-    for bundle in &config.bundles {
+    for bundle in &config.bundle {
         write_bundle(&config, bundle, out)?;
     }
     Ok(())
@@ -93,25 +93,25 @@ fn pngs(dir: &Path) -> Result<Vec<PathBuf>, PackError> {
     Ok(paths)
 }
 
-fn up_to_date(config: &Config, config_path: &Path, out: &Path) -> Result<bool, PackError> {
+fn up_to_date(config: &AtlasConfig, config_path: &Path, out: &Path) -> Result<bool, PackError> {
     let mut inputs = vec![config_path.to_owned()];
     // A rebuilt packer may pack differently.
     if let Ok(packer) = std::env::current_exe() {
         inputs.push(packer);
     }
-    for bundle in &config.bundles {
+    for bundle in &config.bundle {
         for source in &bundle.sprites {
             // The directory's own time changes when a file is removed.
-            inputs.push(source.dir.clone());
-            inputs.extend(pngs(&source.dir)?);
+            inputs.push(PathBuf::from(&source.dir));
+            inputs.extend(pngs(Path::new(&source.dir))?);
         }
-        inputs.extend(bundle.fonts.iter().map(|font| font.file.clone()));
+        inputs.extend(bundle.fonts.iter().map(|font| PathBuf::from(&font.file)));
     }
     let mut newest = SystemTime::UNIX_EPOCH;
     for input in &inputs {
         newest = newest.max(modified(input)?);
     }
-    Ok(config.bundles.iter().all(|bundle| {
+    Ok(config.bundle.iter().all(|bundle| {
         let manifest = out.join(format!("{}.json", bundle.name));
         modified(&manifest).is_ok_and(|time| time > newest)
     }))
@@ -130,7 +130,7 @@ fn builtin_image(builtin: Builtin) -> RgbaImage {
     }
 }
 
-fn write_bundle(config: &Config, bundle: &Bundle, out: &Path) -> Result<(), PackError> {
+fn write_bundle(config: &AtlasConfig, bundle: &Bundle, out: &Path) -> Result<(), PackError> {
     let mut items = Vec::new();
     for &builtin in &bundle.builtin {
         items.push(pack::Item {
@@ -139,7 +139,7 @@ fn write_bundle(config: &Config, bundle: &Bundle, out: &Path) -> Result<(), Pack
         });
     }
     for source in &bundle.sprites {
-        for path in pngs(&source.dir)? {
+        for path in pngs(Path::new(&source.dir))? {
             let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
                 tracing::warn!(path = %path.display(), "skipping a file with a non UTF-8 name");
                 continue;

@@ -50,7 +50,7 @@ impl Canvas {
         Self {
             cells,
             things: Vec::new(),
-            inner_walls: fill == Some(&Fill::Wall),
+            inner_walls: fill.is_some_and(|fill| fill.texture().is_none()),
             blocked: Grid::filled(false),
             decals: Grid::filled(false),
             hung: Grid::filled(false),

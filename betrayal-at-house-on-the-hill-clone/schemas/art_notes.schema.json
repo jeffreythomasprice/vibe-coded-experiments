@@ -1,0 +1,7 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ArtNotes",
+  "description": "`tools/sprites/art_notes.toml`: drawing instructions by thing or texture id. A note replaces the `data.toml` description in the image prompt.",
+  "type": "object",
+  "additionalProperties": { "type": "string" }
+}

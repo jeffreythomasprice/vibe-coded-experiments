@@ -43,8 +43,8 @@ pub(crate) fn fill(data: &GameData, room: &Room) -> Result<Option<Fill>, GenErro
         Layout::Hallway { fill, .. } | Layout::Maze { fill, .. } => fill,
         Layout::Open { .. } | Layout::Grid { .. } => return Ok(None),
     };
-    match fill {
-        Fill::Texture(id) if !data.textures.iter().any(|t| &t.id == id) => Err(unknown(room, id)),
+    match fill.texture() {
+        Some(id) if !data.textures.iter().any(|t| t.id == id) => Err(unknown(room, id)),
         _ => Ok(Some(fill.clone())),
     }
 }

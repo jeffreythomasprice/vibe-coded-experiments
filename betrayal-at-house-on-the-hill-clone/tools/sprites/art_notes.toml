@@ -1,3 +1,4 @@
+#:schema ../../schemas/art_notes.schema.json
 # Optional drawing instructions, by thing id. A note replaces the data.toml
 # description in the image prompt, for when the game text misleads the model.
 cobwebs = "One triangular web spun into a corner, made of a few very thick strands. No doorway, door or wall."

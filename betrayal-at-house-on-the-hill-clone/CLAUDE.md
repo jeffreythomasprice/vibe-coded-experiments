@@ -24,11 +24,20 @@ All tooling is written in Rust, including new and one-off project helpers. Do no
 - Share code through lib crates under `crates/` rather than copying it. `atlas` is the manifest format and `data` is the typed `data.toml`. Logic that the game and a tool, or two tools, both need goes in such a crate.
 - The Rust conventions above apply to tools too: `thiserror` error types, errors returned or wrapped rather than unwrapped, and `tracing` for logging, set up with a `tracing-subscriber` `EnvFilter` writing to stderr (see `tools/atlas-pack/src/main.rs`).
 
+## Schemas
+
+Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which is the one source of truth for its shape. `data.toml`, `assets/atlas.toml` and the sprite tool's `art_notes.toml` and `recolor.toml` get their Rust types generated from it by `build.rs` (`schema_gen::generate`, using typify). Change the schema, not the Rust; `description`s become doc comments. Helpers and checks a schema cannot express go in hand-written `impl`s beside the `include!`.
+
+- Numeric `minimum`/`maximum` are stripped before code generation, and typify does not check array lengths of a `Vec`. `crates/data/tests/schemas.rs` validates every data file against its schema; add new files to its list.
+- The `#:schema` line at the top of each TOML file gives editors (Taplo, Even Better TOML) validation and completion.
+- Machine-written files (sheet and bundle manifests) keep hand-written serde types.
+
 ## Workspace
 
 - `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `room_view.rs` how a room is drawn, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
 - `crates/atlas`: the atlas manifest format, shared by the packer and the game.
-- `crates/data`: types and loader for `data.toml`, used by the sprite tool and the game.
+- `crates/data`: types and loader for `data.toml`, used by the sprite tool and the game. The types are generated (see Schemas).
+- `crates/schema-gen`: turns a JSON Schema into Rust types, from a `build.rs`.
 - `crates/rooms`: generates a room (a `ROOM_SIZE` square grid, doors, things) from the game data. Pure logic; every walkable cell must stay reachable. A layout style is a `data::Layout` variant plus a module in `src/style/`.
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
 - `tools/atlas-pack`: the offline texture packer.
@@ -39,7 +48,7 @@ All tooling is written in Rust, including new and one-off project helpers. Do no
 trunk serve --open        # run at http://localhost:8000
 trunk build --release     # output in dist/
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
-cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview --all-targets -- -D warnings   # tools, on the host
+cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview -p schema-gen --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
 cargo test --workspace
 ```
@@ -78,7 +87,7 @@ The flow is `data.toml` → `sheet.rs` (things, several per sheet, with a `.json
 
 ## Game data (`data.toml`)
 
-The single source of content, read by the art pipeline and intended for the game.
+The single source of content, read by the art pipeline and the game. Its shape is `schemas/data.schema.json`.
 
 - `rooms`: `areas` lists which parts of the house a room may appear in (`grounds`, `ground_floor`, `second_floor`, `basement`); `signature` is the id of its defining thing. `doors` is a count or `[min, max]` (1–4). `layout` picks the style (`open`, `grid`, `hallway`, `maze`) and its parameters. Optional `floor`/`wall` lists override the tag match.
 - `things`: `size` is the sprite in tiles (64 px each) and `footprint` is the space it reserves on its `placement` surface. They differ because of the angled top-down view. Only `floor` things block movement. The comment above the first thing defines each `placement`.

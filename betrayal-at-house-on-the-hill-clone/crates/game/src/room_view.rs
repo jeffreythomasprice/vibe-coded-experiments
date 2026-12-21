@@ -46,10 +46,7 @@ impl RoomView {
         let mut texture = |id: &str| table.resolve(&format!("textures/{id}"));
         let floor = texture(&plan.floor);
         let wall = texture(&plan.wall);
-        let fill = match &plan.fill {
-            Some(Fill::Texture(id)) => Some(texture(id)),
-            Some(Fill::Wall) | None => None,
-        };
+        let fill = plan.fill.as_ref().and_then(Fill::texture).map(&mut texture);
         let things = plan
             .things
             .iter()

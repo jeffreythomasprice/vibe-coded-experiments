@@ -1,3 +1,4 @@
+#:schema ../schemas/atlas.schema.json
 # Texture atlases, packed by tools/atlas-pack into build/atlas/. Paths are relative to the
 # project root. Sprite names are `<prefix><file stem>`, e.g. `things/altar`.
 page_size = 2048   # WebGL2 guarantees no more than this

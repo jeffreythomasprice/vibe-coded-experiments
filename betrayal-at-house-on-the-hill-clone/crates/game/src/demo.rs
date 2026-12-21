@@ -26,7 +26,7 @@ pub struct Demo {
 }
 
 impl Demo {
-    pub fn new(table: &mut SpriteTable, seed: u64) -> Result<Self, toml::de::Error> {
+    pub fn new(table: &mut SpriteTable, seed: u64) -> Result<Self, data::ParseError> {
         Ok(Self {
             font: table.resolve_font("gameboy"),
             rng: fastrand::Rng::with_seed(seed),

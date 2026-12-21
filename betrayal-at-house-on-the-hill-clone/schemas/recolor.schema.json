@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Recolor",
+  "description": "`tools/sprites/recolor.toml`: palette swaps applied to a finished texture tile, by texture id.",
+  "type": "object",
+  "additionalProperties": { "$ref": "#/definitions/Swaps" },
+  "definitions": {
+    "Swaps": {
+      "description": "`from = \"to\"`, each a six digit hex color.",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

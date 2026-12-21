@@ -1,5 +1,7 @@
 //! Rasterizes a font's glyphs into images to be packed.
 
+use std::path::Path;
+
 use atlas::{Font, Glyph};
 use image::{Rgba, RgbaImage};
 
@@ -39,9 +41,10 @@ fn expand(chars: &str) -> Result<Vec<char>, PackError> {
 }
 
 pub fn bake(source: &FontSource) -> Result<Baked, PackError> {
-    let bytes = std::fs::read(&source.file).map_err(io_error(&source.file))?;
+    let path = Path::new(&source.file);
+    let bytes = std::fs::read(path).map_err(io_error(path))?;
     let font_error = |message| PackError::Font {
-        path: source.file.clone(),
+        path: path.to_owned(),
         message,
     };
     let px = source.px as f32;
@@ -114,8 +117,6 @@ pub fn bake(source: &FontSource) -> Result<Baked, PackError> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
     #[test]
@@ -127,8 +128,11 @@ mod tests {
 
     #[test]
     fn bakes_every_visible_character() -> Result<(), PackError> {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/fonts/Early GameBoy/Early GameBoy.ttf");
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/fonts/Early GameBoy/Early GameBoy.ttf"
+        )
+        .to_owned();
         let baked = bake(&FontSource {
             name: "gameboy".into(),
             file,

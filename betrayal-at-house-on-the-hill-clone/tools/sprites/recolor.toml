@@ -1,3 +1,4 @@
+#:schema ../../schemas/recolor.schema.json
 # Palette swaps applied to a finished texture tile, by texture id: "from" = "to".
 [dead_lawn]
 685048 = "483830"  # ground

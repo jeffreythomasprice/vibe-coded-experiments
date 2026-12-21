@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use data::{GameData, Surface, Texture};
 use image::{DynamicImage, RgbImage, imageops};
 
+use crate::config::{ArtNotes, Recolor};
 use crate::palette::{Plane, Style, quantize, rgb, shrink};
 use crate::{Paths, SpriteError, image_error, imagegen, prompt, read_toml, save_png};
 
@@ -27,7 +28,7 @@ pub(crate) fn raw_path(paths: &Paths, t: &Texture) -> PathBuf {
 /// Calls the model for one texture.
 pub fn generate(paths: &Paths, t: &Texture, attempts: u32) -> Result<PathBuf, SpriteError> {
     let png = raw_path(paths, t);
-    let notes = read_toml(&paths.notes)?;
+    let notes: ArtNotes = read_toml(&paths.notes)?;
     imagegen::generate(
         &prompt::texture_prompt(t, &notes),
         (1024, 1024),
@@ -149,7 +150,7 @@ pub fn tile(paths: &Paths, t: &Texture, out: &Path, size: u32) -> Result<(), Spr
     let mask = Plane::filled(index.width, index.height, true);
     let mut small = DynamicImage::from(shrink(&index, &mask, size, size, Style::Nes)).to_rgb8();
 
-    let recolor: HashMap<String, HashMap<String, String>> = read_toml(&paths.recolor)?;
+    let recolor: Recolor = read_toml(&paths.recolor)?;
     if let Some(swaps) = recolor.get(&t.id) {
         let swaps = swaps
             .iter()

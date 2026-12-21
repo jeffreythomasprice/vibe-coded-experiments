@@ -1,3 +1,5 @@
+#:schema ./schemas/data.schema.json
+
 [[rooms]]
 id = "front_gate"
 name = "Front Gate & Drive"
@@ -339,16 +341,8 @@ signature = "rusted_pump"
 doors = [2, 4]
 layout = { style = "hallway", widths = [2, 4], fill = "dark_water", things = [0, 2] }
 
-# placement says where a thing goes and how it is drawn:
-#   floor        stands in the room and takes up space
-#   floor_decal  flat on the floor, drawn under everything else
-#   wall         mounted on or built into a wall
-#   wall_decal   flat mark or growth on a wall
-#   ceiling      hangs overhead
-#
-# size is the sprite [width, height] in tiles. footprint is the [width, height] in tiles
-# it reserves on the surface named by placement. In the angled top-down view a sprite can
-# be taller than its footprint. Only "floor" things block movement.
+# What each field means, `placement`, `size` and `footprint` included, is described in
+# schemas/data.schema.json.
 
 [[things]]
 id = "chair"

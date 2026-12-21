@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use data::{GameData, Thing};
 use serde::{Deserialize, Serialize};
 
+use crate::config::ArtNotes;
 use crate::palette::Style;
 use crate::{Paths, SpriteError, imagegen, io_error, prompt, read_toml};
 
@@ -100,7 +101,7 @@ impl Request {
             Reference::Image(path) => Some(path),
             Reference::None => None,
         };
-        let notes = read_toml(&paths.notes)?;
+        let notes: ArtNotes = read_toml(&paths.notes)?;
         Ok(Self {
             prompt: prompt::thing_prompt(&things, cols, rows, style, reference.is_some(), &notes),
             style,

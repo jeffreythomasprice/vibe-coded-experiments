@@ -1,0 +1,211 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GameData",
+  "description": "The game content in `data.toml`, shared by the game and the tools.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rooms", "things", "textures"],
+  "properties": {
+    "rooms": { "type": "array", "items": { "$ref": "#/definitions/Room" } },
+    "things": { "type": "array", "items": { "$ref": "#/definitions/Thing" } },
+    "textures": { "type": "array", "items": { "$ref": "#/definitions/Texture" } }
+  },
+  "definitions": {
+    "Area": {
+      "description": "A part of the house a room may appear in.",
+      "type": "string",
+      "enum": ["grounds", "ground_floor", "second_floor", "basement"]
+    },
+    "DoorCount": {
+      "description": "How many doors a room may have. Written as `2` or `[min, max]`.",
+      "oneOf": [
+        { "title": "Exactly", "type": "integer", "format": "uint32", "minimum": 1, "maximum": 4 },
+        {
+          "title": "Between",
+          "type": "array",
+          "items": { "type": "integer", "format": "uint32", "minimum": 1, "maximum": 4 },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      ]
+    },
+    "Fill": {
+      "description": "What covers the parts of a room that are neither floor nor outer wall: `\"wall\"` for inner walls in the room's own wall texture, or else the id of a `fill` or `wall` texture.",
+      "type": "string"
+    },
+    "ThingRange": {
+      "description": "The `[min, max]` number of loose floor things, with a default per style.",
+      "type": "array",
+      "items": { "type": "integer", "format": "uint32" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "MotifEntry": {
+      "description": "One entry of a grid motif.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "things"],
+      "properties": {
+        "at": {
+          "description": "Offset in tiles from the motif's top left.",
+          "type": "array",
+          "items": { "type": "integer", "format": "uint32" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "things": {
+          "description": "Ids of things, one of which is picked.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        }
+      }
+    },
+    "Layout": {
+      "description": "How a room's interior is laid out.",
+      "oneOf": [
+        {
+          "description": "All floor, with things scattered about.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style"],
+          "properties": {
+            "style": { "type": "string", "const": "open" },
+            "things": { "$ref": "#/definitions/ThingRange" }
+          }
+        },
+        {
+          "description": "All floor, with a motif repeated on a lattice.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "pitch", "motif"],
+          "properties": {
+            "style": { "type": "string", "const": "grid" },
+            "pitch": {
+              "description": "Distance between the motifs' origins, in tiles.",
+              "type": "array",
+              "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "motif": { "type": "array", "items": { "$ref": "#/definitions/MotifEntry" }, "minItems": 1 },
+            "things": { "$ref": "#/definitions/ThingRange" }
+          }
+        },
+        {
+          "description": "Straight paths between the doors.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "widths", "fill"],
+          "properties": {
+            "style": { "type": "string", "const": "hallway" },
+            "widths": {
+              "description": "Widths to pick from, in tiles.",
+              "type": "array",
+              "items": { "type": "integer", "format": "uint32", "enum": [2, 4, 6] },
+              "minItems": 1
+            },
+            "fill": { "$ref": "#/definitions/Fill" },
+            "things": { "$ref": "#/definitions/ThingRange" }
+          }
+        },
+        {
+          "description": "Narrow winding paths.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "fill", "loops"],
+          "properties": {
+            "style": { "type": "string", "const": "maze" },
+            "fill": { "$ref": "#/definitions/Fill" },
+            "loops": {
+              "description": "Walls knocked out after the maze is carved, to make loops.",
+              "type": "integer",
+              "format": "uint32"
+            },
+            "things": { "$ref": "#/definitions/ThingRange" }
+          }
+        }
+      ]
+    },
+    "Room": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "areas", "description", "tags", "signature", "doors", "layout"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "areas": { "type": "array", "items": { "$ref": "#/definitions/Area" } },
+        "description": { "type": "string" },
+        "tags": {
+          "description": "How rooms are matched with things and textures.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "signature": { "description": "The id of the thing that defines the room.", "type": "string" },
+        "doors": { "$ref": "#/definitions/DoorCount" },
+        "layout": { "$ref": "#/definitions/Layout" },
+        "floor": {
+          "description": "Floor texture ids to use instead of picking by tag.",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "wall": {
+          "description": "Wall texture ids to use instead of picking by tag.",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    },
+    "Placement": {
+      "description": "Where a thing goes and how it is drawn. `floor` stands in the room and takes up space. `floor_decal` is flat on the floor, drawn under everything else. `wall` is mounted on or built into a wall. `wall_decal` is a flat mark or growth on a wall. `ceiling` hangs overhead. Only `floor` things block movement.",
+      "type": "string",
+      "enum": ["floor", "floor_decal", "wall", "wall_decal", "ceiling"]
+    },
+    "Thing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description", "tags", "placement", "size", "footprint"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "placement": { "$ref": "#/definitions/Placement" },
+        "size": {
+          "description": "Sprite `[width, height]` in tiles. In the angled top-down view a sprite can be taller than its footprint.",
+          "type": "array",
+          "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "footprint": {
+          "description": "The `[width, height]` in tiles reserved on the surface named by `placement`.",
+          "type": "array",
+          "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "Surface": {
+      "description": "What a texture covers. `fill` is an area that cannot be walked on, such as a chasm or water.",
+      "type": "string",
+      "enum": ["floor", "wall", "fill"]
+    },
+    "Texture": {
+      "description": "A default floor, wall or fill style.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "surface", "description", "tags"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "surface": { "$ref": "#/definitions/Surface" },
+        "description": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

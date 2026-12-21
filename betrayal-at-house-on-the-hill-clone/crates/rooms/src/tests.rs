@@ -15,7 +15,7 @@ fn check(data: &GameData, plan: &RoomPlan, context: &str) {
     };
     let doors = plan.doors.len() as u32;
     assert!(
-        (room.doors.min..=room.doors.max).contains(&doors),
+        room.doors.range().contains(&doors),
         "{context}: {doors} doors"
     );
     if plan.style == "hallway" && doors == 2 {

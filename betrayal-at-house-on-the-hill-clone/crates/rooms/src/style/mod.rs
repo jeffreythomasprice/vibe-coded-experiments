@@ -7,16 +7,16 @@ mod hallway;
 mod maze;
 mod open;
 
-use data::{GameData, Layout, Room, Surface};
+use data::{GameData, Layout, Room, Surface, ThingRange};
 
 use crate::furnish::Canvas;
 use crate::{Cell, GenError, Grid, ROOM_SIZE, RoomPlan, Side, select};
 
 /// The floor things scattered where a layout does not say how many.
-const OPEN_THINGS: [u32; 2] = [4, 7];
-const GRID_THINGS: [u32; 2] = [0, 2];
-const HALLWAY_THINGS: [u32; 2] = [0, 2];
-const MAZE_THINGS: [u32; 2] = [2, 4];
+const OPEN_THINGS: ThingRange = ThingRange([4, 7]);
+const GRID_THINGS: ThingRange = ThingRange([0, 2]);
+const HALLWAY_THINGS: ThingRange = ThingRange([0, 2]);
+const MAZE_THINGS: ThingRange = ThingRange([2, 4]);
 
 /// Makes one attempt at the room; `None` if the signature thing did not fit.
 pub(crate) fn build(
@@ -29,7 +29,7 @@ pub(crate) fn build(
     let fill = select::fill(data, room)?;
     let signature = select::thing(data, room, &room.signature)?;
 
-    let count = rng.u32(room.doors.min..=room.doors.max);
+    let count = rng.u32(room.doors.range());
     let mut doors = match room.layout {
         Layout::Hallway { .. } => hallway::door_sides(count, rng),
         _ => any_sides(count, rng),
@@ -40,7 +40,7 @@ pub(crate) fn build(
     match &room.layout {
         Layout::Open { .. } | Layout::Grid { .. } => {}
         Layout::Hallway { widths, .. } => {
-            let width = rng.choice(widths).copied().unwrap_or(2);
+            let width = rng.choice(widths).map_or(2, |&width| width.into());
             hallway::carve(&mut cells, &doors, width);
         }
         Layout::Maze { loops, .. } => maze::carve(&mut cells, &doors, *loops, rng),
@@ -53,7 +53,7 @@ pub(crate) fn build(
             data,
             room,
             signature,
-            things.unwrap_or(OPEN_THINGS),
+            things.unwrap_or(OPEN_THINGS).into(),
             rng,
         ),
         Layout::Grid {
@@ -66,7 +66,7 @@ pub(crate) fn build(
             let present = canvas.things.iter().any(|t| t.id == signature.id);
             let placed = present || canvas.scatter(signature, rng);
             let pool = select::pool(data, room, data::Placement::Floor);
-            canvas.loose(&pool, things.unwrap_or(GRID_THINGS), rng);
+            canvas.loose(&pool, things.unwrap_or(GRID_THINGS).into(), rng);
             placed
         }
         Layout::Hallway { things, .. } => open::furnish(
@@ -74,7 +74,7 @@ pub(crate) fn build(
             data,
             room,
             signature,
-            things.unwrap_or(HALLWAY_THINGS),
+            things.unwrap_or(HALLWAY_THINGS).into(),
             rng,
         ),
         // Only dead ends and loops can take a thing without cutting a path.
@@ -83,7 +83,7 @@ pub(crate) fn build(
             data,
             room,
             signature,
-            things.unwrap_or(MAZE_THINGS),
+            things.unwrap_or(MAZE_THINGS).into(),
             rng,
         ),
     };

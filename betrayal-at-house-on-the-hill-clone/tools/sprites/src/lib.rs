@@ -1,6 +1,7 @@
 //! The sprite pipeline: generate art for `data.toml` with `image-gen`, then cut it into
 //! sprites and tiles.
 
+mod config;
 mod imagegen;
 pub mod palette;
 pub mod pipeline;

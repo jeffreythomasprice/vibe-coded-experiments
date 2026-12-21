@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AtlasConfig",
+  "description": "`assets/atlas.toml`: the bundles for `tools/atlas-pack`. Paths are relative to the project root.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["page_size", "padding", "bundle"],
+  "properties": {
+    "page_size": { "type": "integer", "format": "uint32", "minimum": 1 },
+    "padding": {
+      "description": "Edge pixels repeated around every region, against bleeding.",
+      "type": "integer",
+      "format": "uint32"
+    },
+    "bundle": { "type": "array", "items": { "$ref": "#/definitions/Bundle" } }
+  },
+  "definitions": {
+    "Bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "builtin": { "type": "array", "items": { "$ref": "#/definitions/Builtin" }, "default": [] },
+        "sprites": { "type": "array", "items": { "$ref": "#/definitions/SpriteDir" }, "default": [] },
+        "fonts": { "type": "array", "items": { "$ref": "#/definitions/FontSource" }, "default": [] }
+      }
+    },
+    "Builtin": {
+      "description": "An image the packer generates itself. `white` is plain white, tinted to draw rectangles and lines; `missing` stands in for sprites that are not loaded.",
+      "type": "string",
+      "enum": ["white", "missing"]
+    },
+    "SpriteDir": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dir", "prefix"],
+      "properties": {
+        "dir": { "type": "string" },
+        "prefix": { "type": "string" }
+      }
+    },
+    "FontSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "file", "px", "chars"],
+      "properties": {
+        "name": { "type": "string" },
+        "file": { "type": "string" },
+        "px": { "type": "integer", "format": "uint32", "minimum": 1 },
+        "chars": { "description": "Characters to bake; `a-z` style ranges are expanded.", "type": "string" },
+        "pixel": {
+          "description": "Threshold coverage to fully opaque or transparent.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+}
