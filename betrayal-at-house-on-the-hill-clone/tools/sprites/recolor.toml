@@ -1,0 +1,5 @@
+# Palette swaps applied to a finished texture tile, by texture id: "from" = "to".
+[dead_lawn]
+685048 = "483830"  # ground
+ac7c00 = "685048"  # blade shade
+fca044 = "ac7c00"  # blade light

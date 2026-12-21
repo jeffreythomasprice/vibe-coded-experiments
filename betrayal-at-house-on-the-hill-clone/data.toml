@@ -1,0 +1,2380 @@
+[[rooms]]
+id = "front_gate"
+name = "Front Gate & Drive"
+areas = ["grounds"]
+description = "A long gravel drive winds from a rusted gate up to the house, lined with leafless oaks."
+tags = ["outdoor", "entry", "grounds"]
+signature = "iron_gate"
+
+[[rooms]]
+id = "garden"
+name = "Overgrown Garden"
+areas = ["grounds"]
+description = "Formal flower beds gone wild, choked with thorns around a fountain that no longer runs."
+tags = ["outdoor", "garden", "grounds"]
+signature = "dry_fountain"
+
+[[rooms]]
+id = "hedge_maze"
+name = "Hedge Maze"
+areas = ["grounds"]
+description = "Towering, untrimmed hedges form narrow paths that never seem to lead the same way twice."
+tags = ["outdoor", "garden", "maze"]
+signature = "maze_statue"
+
+[[rooms]]
+id = "graveyard"
+name = "Family Graveyard"
+areas = ["grounds"]
+description = "Generations of the family lie beneath tilted stones inside a sagging iron fence."
+tags = ["outdoor", "graveyard", "death"]
+signature = "headstone"
+
+[[rooms]]
+id = "greenhouse"
+name = "Greenhouse"
+areas = ["grounds"]
+description = "A humid glass house where something has kept growing long after the gardener stopped coming."
+tags = ["greenhouse", "garden", "grounds"]
+signature = "carnivorous_plant"
+
+[[rooms]]
+id = "carriage_house"
+name = "Carriage House & Stables"
+areas = ["grounds"]
+description = "Empty stalls and a dim coach bay that still smells of hay and old leather."
+tags = ["stable", "grounds", "workshop"]
+signature = "hearse"
+
+[[rooms]]
+id = "foyer"
+name = "Foyer"
+areas = ["ground_floor"]
+description = "A two-story entrance hall where the front door has a habit of slamming shut."
+tags = ["indoor", "living", "decay", "entry", "formal"]
+signature = "grand_staircase"
+
+[[rooms]]
+id = "parlor"
+name = "Parlor"
+areas = ["ground_floor", "second_floor"]
+description = "A once-cozy sitting room where the family received guests, both living and otherwise."
+tags = ["indoor", "living", "decay", "social", "occult"]
+signature = "seance_table"
+
+[[rooms]]
+id = "dining_room"
+name = "Dining Room"
+areas = ["ground_floor"]
+description = "A feast was laid here and abandoned mid-course."
+tags = ["indoor", "living", "decay", "dining", "formal"]
+signature = "banquet_table"
+
+[[rooms]]
+id = "kitchen"
+name = "Kitchen"
+areas = ["ground_floor", "basement"]
+description = "A soot-blackened workroom of iron and copper, with a fire that never quite goes out."
+tags = ["indoor", "decay", "cooking"]
+signature = "iron_stove"
+
+[[rooms]]
+id = "pantry"
+name = "Pantry"
+areas = ["ground_floor", "basement"]
+description = "Cramped shelving stocked with provisions of doubtful age and origin."
+tags = ["indoor", "decay", "storage", "cooking"]
+signature = "unlabeled_jars"
+
+[[rooms]]
+id = "library"
+name = "Library"
+areas = ["ground_floor", "second_floor"]
+description = "Floor-to-ceiling books, many of them on subjects no respectable family should study."
+tags = ["indoor", "living", "decay", "study", "books"]
+signature = "bookshelves"
+
+[[rooms]]
+id = "ballroom"
+name = "Ballroom"
+areas = ["ground_floor"]
+description = "A vast polished floor where faint waltz music can be heard after midnight."
+tags = ["indoor", "living", "decay", "formal", "social", "music"]
+signature = "player_piano"
+
+[[rooms]]
+id = "trophy_room"
+name = "Trophy Room"
+areas = ["ground_floor", "second_floor"]
+description = "Glass eyes follow visitors from every wall of this hunter's den."
+tags = ["indoor", "living", "decay", "trophy", "social"]
+signature = "beast_head"
+
+[[rooms]]
+id = "music_room"
+name = "Music Room"
+areas = ["ground_floor", "second_floor"]
+description = "A bright-windowed salon full of instruments that are not quite silent."
+tags = ["indoor", "living", "decay", "music"]
+signature = "harp"
+
+[[rooms]]
+id = "master_bedroom"
+name = "Master Bedroom"
+areas = ["second_floor"]
+description = "The lord and lady's chamber, preserved exactly as it was on their last night."
+tags = ["indoor", "living", "decay", "sleeping", "dressing", "master"]
+signature = "four_poster_bed"
+
+[[rooms]]
+id = "bedroom"
+name = "Bedroom"
+areas = ["ground_floor", "second_floor"]
+description = "A modest room for a guest or a lesser relative, with the bed still unmade."
+tags = ["indoor", "living", "decay", "sleeping", "dressing"]
+signature = "narrow_bed"
+
+[[rooms]]
+id = "closet"
+name = "Closet"
+areas = ["ground_floor", "second_floor", "basement"]
+description = "A tight, dark space just big enough to hide in, if you are the only one hiding."
+tags = ["indoor", "decay", "storage", "closet"]
+signature = "clothes_rail"
+
+[[rooms]]
+id = "nursery"
+name = "Nursery"
+areas = ["second_floor"]
+description = "A pale little room where a lullaby starts up on its own."
+tags = ["indoor", "living", "decay", "childhood", "sleeping"]
+signature = "cradle"
+
+[[rooms]]
+id = "playroom"
+name = "Children's Playroom"
+areas = ["ground_floor", "second_floor"]
+description = "Toys are scattered as if their owners only just ran off to hide."
+tags = ["indoor", "living", "decay", "childhood", "play"]
+signature = "dollhouse"
+
+[[rooms]]
+id = "bathroom"
+name = "Bathroom"
+areas = ["ground_floor", "second_floor"]
+description = "Cold tile, rusted fixtures, and a tub that fills when nobody is looking."
+tags = ["indoor", "decay", "bathing", "plumbing"]
+signature = "clawfoot_tub"
+
+[[rooms]]
+id = "study"
+name = "Study"
+areas = ["ground_floor", "second_floor"]
+description = "The master's private office, full of correspondence and secrets."
+tags = ["indoor", "living", "decay", "study"]
+signature = "writing_desk"
+
+[[rooms]]
+id = "portrait_gallery"
+name = "Portrait Gallery"
+areas = ["ground_floor", "second_floor"]
+description = "A long hall where every ancestor has an opinion about intruders."
+tags = ["indoor", "living", "decay", "gallery", "formal"]
+signature = "ancestor_portrait"
+
+[[rooms]]
+id = "sewing_room"
+name = "Sewing Room"
+areas = ["ground_floor", "second_floor"]
+description = "Headless dress forms stand in a huddle among half-finished garments."
+tags = ["indoor", "living", "decay", "crafting", "dressing"]
+signature = "dress_form"
+
+[[rooms]]
+id = "observatory"
+name = "Observatory Tower"
+areas = ["second_floor"]
+description = "A domed tower room open to the night sky, reached by a tight spiral stair."
+tags = ["indoor", "decay", "astronomy", "study"]
+signature = "telescope"
+
+[[rooms]]
+id = "wine_cellar"
+name = "Wine Cellar"
+areas = ["basement"]
+description = "Cool brick vaults of racked bottles, with one wall that sounds hollow."
+tags = ["indoor", "decay", "underground", "cellar", "storage"]
+signature = "barrel_rack"
+
+[[rooms]]
+id = "boiler_room"
+name = "Boiler Room"
+areas = ["basement"]
+description = "A clanking, hissing tangle of pipes around a furnace with a mouth like a beast."
+tags = ["indoor", "decay", "underground", "machinery", "plumbing"]
+signature = "furnace"
+
+[[rooms]]
+id = "laboratory"
+name = "Laboratory"
+areas = ["basement"]
+description = "Someone in the family pursued science well past the point of decency."
+tags = ["indoor", "decay", "underground", "science", "machinery"]
+signature = "operating_slab"
+
+[[rooms]]
+id = "crypt"
+name = "Crypt"
+areas = ["basement"]
+description = "A vaulted burial chamber for those the family would not put in the graveyard."
+tags = ["indoor", "decay", "underground", "death", "tomb"]
+signature = "sarcophagus"
+
+[[rooms]]
+id = "dungeon"
+name = "Dungeon"
+areas = ["basement"]
+description = "Damp stone cells that the house plans do not mention."
+tags = ["indoor", "decay", "underground", "prison"]
+signature = "iron_cage"
+
+[[rooms]]
+id = "ritual_chamber"
+name = "Ritual Chamber"
+areas = ["basement"]
+description = "A round room where the source of the haunting may have been invited in."
+tags = ["indoor", "decay", "underground", "occult", "ritual"]
+signature = "summoning_circle"
+
+# placement says where a thing goes and how it is drawn:
+#   floor        stands in the room and takes up space
+#   floor_decal  flat on the floor, drawn under everything else
+#   wall         mounted on or built into a wall
+#   wall_decal   flat mark or growth on a wall
+#   ceiling      hangs overhead
+#
+# size is the sprite [width, height] in tiles. footprint is the [width, height] in tiles
+# it reserves on the surface named by placement. In the angled top-down view a sprite can
+# be taller than its footprint. Only "floor" things block movement.
+
+[[things]]
+id = "chair"
+name = "High-Backed Chair"
+description = "A carved chair that is sometimes found facing a different direction."
+tags = ["living"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "side_table"
+name = "Side Table"
+description = "A small spindly table ringed with old cup stains."
+tags = ["living"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "cabinet"
+name = "Cabinet"
+description = "A tall cabinet whose doors creak open on their own."
+tags = ["living", "science"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "bench"
+name = "Bench"
+description = "A weathered bench, cold to the touch."
+tags = ["entry", "garden", "gallery", "graveyard"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "chest"
+name = "Old Chest"
+description = "An iron-bound chest that occasionally knocks from the inside."
+tags = ["storage", "sleeping", "play", "underground"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "coat_stand"
+name = "Coat Stand"
+description = "A stand draped in coats that looks like a figure in the dark."
+tags = ["entry"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "portrait"
+name = "Framed Portrait"
+description = "A stern relative whose expression changes between visits."
+tags = ["living"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "mirror"
+name = "Mirror"
+description = "A tarnished mirror that reflects one person too many."
+tags = ["living", "bathing", "dressing"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "statue"
+name = "Statue"
+description = "A stone figure that is never quite where you left it."
+tags = ["formal", "garden", "gallery", "graveyard", "death"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "bust"
+name = "Marble Bust"
+description = "A pale head on a pedestal, turned slightly toward the door."
+tags = ["formal", "study", "gallery"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "clock"
+name = "Mantel Clock"
+description = "A clock stopped at the hour of a death."
+tags = ["living"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dead_flowers"
+name = "Vase of Dead Flowers"
+description = "Brittle black stems in a cracked vase."
+tags = ["living", "graveyard", "death"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "candelabra"
+name = "Candelabra"
+description = "Branched silver candlesticks crusted with wax."
+tags = ["formal", "dining", "occult", "death"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rug"
+name = "Threadbare Rug"
+description = "A faded rug with a lump in it that may or may not move."
+tags = ["living"]
+placement = "floor_decal"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "curtains"
+name = "Heavy Curtains"
+description = "Moth-eaten velvet drapes that billow with no open window."
+tags = ["living"]
+placement = "wall"
+size = [1, 2]
+footprint = [1, 2]
+
+[[things]]
+id = "antlers"
+name = "Mounted Antlers"
+description = "A broad rack of antlers on a wooden shield."
+tags = ["trophy", "stable", "entry"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "fireplace"
+name = "Fireplace"
+description = "A soot-stained hearth that whispers down the chimney."
+tags = ["social", "study", "sleeping", "dining"]
+placement = "wall"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "lantern"
+name = "Lantern"
+description = "A glass lantern that sputters when something is near."
+tags = ["outdoor", "stable", "underground", "maze"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "cobwebs"
+name = "Cobwebs"
+description = "Thick gray webs strung across corners and doorways."
+tags = ["decay", "stable"]
+placement = "wall_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dust_sheet"
+name = "Draped Dust Sheet"
+description = "A white sheet over something with an unsettlingly human outline."
+tags = ["living", "storage"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "peeling_wallpaper"
+name = "Peeling Wallpaper"
+description = "Curling paper that reveals scratched writing underneath."
+tags = ["living"]
+placement = "wall_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "water_stain"
+name = "Water Stain"
+description = "A spreading brown blotch that resembles a face."
+tags = ["decay"]
+placement = "wall_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "broken_glass"
+name = "Broken Glass"
+description = "Shards that crunch loudly underfoot."
+tags = ["decay", "greenhouse"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "fallen_plaster"
+name = "Fallen Plaster"
+description = "Chunks of ceiling lying in a chalky heap."
+tags = ["living"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rat_nest"
+name = "Rat Nest"
+description = "A mound of shredded cloth and paper that rustles."
+tags = ["storage", "underground", "stable"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dead_leaves"
+name = "Drift of Dead Leaves"
+description = "Dry leaves that rustle even when the air is still."
+tags = ["outdoor", "greenhouse"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rotten_floorboards"
+name = "Rotten Floorboards"
+description = "Soft, sagging boards that may give way."
+tags = ["living", "stable"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "falling_chandelier"
+name = "Loose Chandelier"
+description = "A great crystal chandelier hanging by one fraying chain."
+tags = ["formal"]
+placement = "ceiling"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "toppling_furniture"
+name = "Toppling Wardrobe"
+description = "A top-heavy piece that leans a little further as you pass."
+tags = ["sleeping", "storage", "dressing"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "candle_fire"
+name = "Candle Near the Drapes"
+description = "A lit candle, inexplicably fresh, far too close to the curtains."
+tags = ["social", "sleeping", "study"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "iron_gate"
+name = "Wrought-Iron Gate"
+description = "A rusted gate bearing the family crest, which closes behind visitors."
+tags = ["entry", "grounds"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "gargoyle"
+name = "Gargoyle Pillar"
+description = "A hunched stone beast perched on a gatepost."
+tags = ["grounds", "graveyard"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dead_oak"
+name = "Dead Oak"
+description = "A bare, twisted tree with branches like grasping hands."
+tags = ["outdoor"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "broken_carriage"
+name = "Broken Carriage"
+description = "An overturned coach with one wheel still slowly spinning."
+tags = ["grounds", "stable"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "crows"
+name = "Murder of Crows"
+description = "Silent black birds that all take flight at once."
+tags = ["outdoor"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "sinkhole"
+name = "Sinkhole"
+description = "A patch of soft ground hiding a deep drop."
+tags = ["outdoor"]
+placement = "floor_decal"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "dry_fountain"
+name = "Dry Fountain"
+description = "A tiered stone basin that now and then runs dark red."
+tags = ["garden"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "headless_statue"
+name = "Headless Statue"
+description = "A graceful figure missing its head, which may turn up elsewhere."
+tags = ["garden", "graveyard"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "thorn_hedge"
+name = "Thorn Hedge"
+description = "A dense wall of brambles."
+tags = ["garden", "maze"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "sundial"
+name = "Sundial"
+description = "A mossy dial that casts a shadow at night."
+tags = ["garden"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "birdbath"
+name = "Birdbath"
+description = "A shallow bowl of black, still water."
+tags = ["garden"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "snare_vines"
+name = "Snare Vines"
+description = "Creeping vines that coil around ankles."
+tags = ["garden", "greenhouse"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "maze_statue"
+name = "Maze Centerpiece"
+description = "A veiled statue at the heart of the maze, pointing a different way each time."
+tags = ["maze"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "dropped_lantern"
+name = "Dropped Lantern"
+description = "A still-warm lantern left by someone who did not make it out."
+tags = ["maze"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "torn_clothing"
+name = "Scraps of Clothing"
+description = "Ragged strips of fabric snagged on branches."
+tags = ["maze"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "shifting_wall"
+name = "Shifting Hedge Wall"
+description = "A section of hedge that closes off the path behind you."
+tags = ["maze"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "headstone"
+name = "Headstone"
+description = "A tilted, lichen-covered marker with a half-legible epitaph."
+tags = ["graveyard"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "mausoleum"
+name = "Mausoleum"
+description = "A squat stone tomb with its door ajar."
+tags = ["graveyard"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "open_grave"
+name = "Open Grave"
+description = "A freshly dug hole, just about your size."
+tags = ["graveyard"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "weeping_angel"
+name = "Weeping Angel"
+description = "A mourning angel with dark streaks running down its cheeks."
+tags = ["graveyard"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "shovel"
+name = "Shovel"
+description = "A dirt-caked spade left standing in the earth."
+tags = ["graveyard", "garden", "stable"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "grave_bell"
+name = "Grave Bell"
+description = "A small bell on a cord that runs down into the soil. It rings."
+tags = ["graveyard"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "carnivorous_plant"
+name = "Giant Carnivorous Plant"
+description = "A man-sized flytrap that turns toward warmth."
+tags = ["greenhouse"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "potting_bench"
+name = "Potting Bench"
+description = "A workbench littered with cracked pots and black soil."
+tags = ["greenhouse"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "seed_drawers"
+name = "Seed Drawers"
+description = "Tiny labeled drawers, a few of which contain teeth."
+tags = ["greenhouse"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "watering_can"
+name = "Watering Can"
+description = "A dented tin can that is always full."
+tags = ["greenhouse", "garden"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "toxic_spores"
+name = "Toxic Spores"
+description = "Puffball fungi that burst into choking clouds."
+tags = ["greenhouse", "cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "hearse"
+name = "Black Hearse"
+description = "A glass-sided funeral carriage, polished as if recently used."
+tags = ["stable"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "tack_wall"
+name = "Tack Wall"
+description = "Bridles and harnesses that sway and jingle."
+tags = ["stable"]
+placement = "wall"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "hay_bale"
+name = "Hay Bale"
+description = "A moldering bale, big enough to hide behind."
+tags = ["stable"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "horseshoes"
+name = "Horseshoes"
+description = "Iron shoes nailed upside down so the luck runs out."
+tags = ["stable"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "anvil"
+name = "Anvil"
+description = "A heavy anvil that rings at night."
+tags = ["workshop"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "hidden_pitchfork"
+name = "Pitchfork in the Hay"
+description = "Rusty tines lurking just under the straw."
+tags = ["stable"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "grand_staircase"
+name = "Grand Staircase"
+description = "A sweeping stair whose steps creak in the pattern of someone descending."
+tags = ["entry"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "grandfather_clock"
+name = "Grandfather Clock"
+description = "A looming clock that strikes thirteen."
+tags = ["entry", "gallery", "study"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "umbrella_stand"
+name = "Umbrella Stand"
+description = "A brass stand holding canes and one dripping umbrella."
+tags = ["entry"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "suit_of_armor"
+name = "Suit of Armor"
+description = "Empty plate armor gripping a halberd."
+tags = ["entry", "gallery", "trophy"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "guest_book"
+name = "Guest Book"
+description = "A ledger of visitors, none of whom signed out."
+tags = ["entry"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "seance_table"
+name = "Séance Table"
+description = "A round table with hand-shaped wear marks around its edge."
+tags = ["occult", "social"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "spirit_board"
+name = "Spirit Board"
+description = "A lettered board whose pointer drifts on its own."
+tags = ["occult", "play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "settee"
+name = "Velvet Settee"
+description = "A curved sofa with a fresh impression in one cushion."
+tags = ["social"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "gramophone"
+name = "Gramophone"
+description = "A horned record player that skips on a single word."
+tags = ["social", "music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "tea_set"
+name = "Tea Set"
+description = "A porcelain service, still steaming."
+tags = ["social", "dining"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "banquet_table"
+name = "Long Banquet Table"
+description = "A table for twenty, set for one more than that."
+tags = ["dining"]
+placement = "floor"
+size = [3, 1]
+footprint = [3, 1]
+
+[[things]]
+id = "rotting_feast"
+name = "Rotting Feast"
+description = "Platters of spoiled food crawling with flies."
+tags = ["dining"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "china_cabinet"
+name = "China Cabinet"
+description = "Rattling shelves of the family's best plates."
+tags = ["dining"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "silverware"
+name = "Silverware"
+description = "Tarnished cutlery laid out with obsessive precision."
+tags = ["dining", "cooking"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "serving_cart"
+name = "Serving Cart"
+description = "A wheeled cart that rolls across the floor unaided."
+tags = ["dining", "cooking"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "iron_stove"
+name = "Iron Stove"
+description = "A massive cast-iron range with embers glowing inside."
+tags = ["cooking"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "butcher_block"
+name = "Butcher Block"
+description = "A deeply scarred slab of wood, still damp."
+tags = ["cooking"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "hanging_pots"
+name = "Hanging Pots"
+description = "Copper pots that clang together without a draft."
+tags = ["cooking"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "knife_rack"
+name = "Knife Rack"
+description = "A row of blades with one conspicuous gap."
+tags = ["cooking"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "meat_hooks"
+name = "Meat Hooks"
+description = "Iron hooks swinging from a ceiling rail."
+tags = ["cooking", "prison"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "gas_leak"
+name = "Gas Leak"
+description = "A hissing line that makes open flame a very bad idea."
+tags = ["cooking", "machinery"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "boiling_cauldron"
+name = "Boiling Cauldron"
+description = "A bubbling pot with something bobbing in it."
+tags = ["cooking", "occult"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "unlabeled_jars"
+name = "Unlabeled Jars"
+description = "Cloudy preserves with shapes suspended inside."
+tags = ["cooking", "science"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "flour_sacks"
+name = "Flour Sacks"
+description = "Slumped sacks dusted with small handprints."
+tags = ["cooking"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "hanging_herbs"
+name = "Hanging Herbs"
+description = "Dried bundles, some culinary and some not."
+tags = ["cooking", "greenhouse", "occult"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "cheese_wheel"
+name = "Cheese Wheel"
+description = "A vast, moldy wheel with bite marks."
+tags = ["cooking", "cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rat_trap"
+name = "Rat Traps"
+description = "Spring-loaded traps scattered along the walls."
+tags = ["storage", "cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dumbwaiter"
+name = "Dumbwaiter"
+description = "A small service lift that arrives with things nobody sent."
+tags = ["cooking", "dining"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "bookshelves"
+name = "Towering Bookshelves"
+description = "Shelves so high their tops vanish into shadow."
+tags = ["books"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "rolling_ladder"
+name = "Rolling Ladder"
+description = "A library ladder that glides along its rail by itself."
+tags = ["books"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "reading_desk"
+name = "Reading Desk"
+description = "A slanted desk with a book open to a disturbing page."
+tags = ["books", "study"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "globe"
+name = "Antique Globe"
+description = "A globe showing a continent that does not exist."
+tags = ["study", "astronomy"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "hidden_bookcase"
+name = "Hidden-Door Bookcase"
+description = "A bookcase that swivels when the right volume is pulled."
+tags = ["books"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "flying_books"
+name = "Flying Books"
+description = "Heavy volumes that hurl themselves off the shelves."
+tags = ["books"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "player_piano"
+name = "Self-Playing Piano"
+description = "A grand piano whose keys press themselves."
+tags = ["music"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "music_stand"
+name = "Music Stand"
+description = "A thin stand holding a score with frantic handwritten notes."
+tags = ["music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "gilt_mirror"
+name = "Gilt Wall Mirror"
+description = "A tall golden mirror showing dancers who are not in the room."
+tags = ["formal"]
+placement = "wall"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "masks"
+name = "Masquerade Masks"
+description = "Discarded masks with ribbons still tied."
+tags = ["social", "music", "play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dance_card"
+name = "Dance Card"
+description = "A little card with one name filling every line."
+tags = ["music", "formal"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "spectral_dancers"
+name = "Spectral Dancers"
+description = "Translucent couples who waltz through anything in their way."
+tags = ["music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "bearskin_rug"
+name = "Bearskin Rug"
+description = "A flattened bear whose jaws are wider than you remember."
+tags = ["trophy"]
+placement = "floor_decal"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "beast_head"
+name = "Mounted Beast Head"
+description = "The head of an animal no naturalist could identify."
+tags = ["trophy"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "gun_cabinet"
+name = "Gun Cabinet"
+description = "A locked cabinet of antique hunting rifles with one slot empty."
+tags = ["trophy"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "display_case"
+name = "Display Case"
+description = "Glass-topped case of curios, cracked from within."
+tags = ["trophy", "gallery", "science"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "old_maps"
+name = "Old Maps"
+description = "Expedition maps marked with crosses and crossed-out names."
+tags = ["trophy", "study"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "bear_trap"
+name = "Old Bear Trap"
+description = "A toothed steel trap, still set."
+tags = ["trophy", "stable"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "harp"
+name = "Harp"
+description = "A gilded harp that sounds one string when you turn your back."
+tags = ["music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "cello"
+name = "Cello"
+description = "A cello leaning on a chair, bow still resting on the strings."
+tags = ["music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "sheet_music"
+name = "Scattered Sheet Music"
+description = "Loose pages of an unfinished composition."
+tags = ["music"]
+placement = "floor_decal"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "metronome"
+name = "Metronome"
+description = "A ticking pendulum that speeds up as danger nears."
+tags = ["music"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "birdcage"
+name = "Birdcage"
+description = "A gilded cage holding tiny bones, from which singing is heard."
+tags = ["music", "social", "childhood"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "four_poster_bed"
+name = "Four-Poster Bed"
+description = "A curtained bed with the covers drawn up over a shape."
+tags = ["master"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "narrow_bed"
+name = "Narrow Bed"
+description = "An iron-framed bed whose springs creak under no one."
+tags = ["sleeping"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "clothes_rail"
+name = "Rail of Old Coats"
+description = "Musty coats that part slightly, as if someone stands between them."
+tags = ["closet"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "hat_boxes"
+name = "Hat Boxes"
+description = "A leaning stack of round boxes, one of them heavier than a hat."
+tags = ["closet", "dressing"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "broom_and_bucket"
+name = "Broom and Bucket"
+description = "A mop bucket holding water that is still warm."
+tags = ["closet", "cooking"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "vanity"
+name = "Vanity Table"
+description = "A dressing table with a hairbrush full of long gray hair."
+tags = ["dressing"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "wardrobe"
+name = "Wardrobe"
+description = "A deep closet of old clothes, good for hiding if it is unoccupied."
+tags = ["sleeping", "dressing"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "jewelry_box"
+name = "Jewelry Box"
+description = "A lacquered box that plays a few notes when opened."
+tags = ["dressing"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "wedding_portrait"
+name = "Wedding Portrait"
+description = "A happy couple, with one face scratched out."
+tags = ["sleeping", "gallery"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "locked_diary"
+name = "Locked Diary"
+description = "A small clasped journal that holds part of the family's story."
+tags = ["sleeping", "study", "childhood"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "cradle"
+name = "Rocking Cradle"
+description = "A lace-trimmed cradle rocking gently with nobody near it."
+tags = ["childhood"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rocking_horse"
+name = "Rocking Horse"
+description = "A chipped wooden horse with a wild painted eye."
+tags = ["childhood", "play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "porcelain_doll"
+name = "Porcelain Doll"
+description = "A cracked doll that is now sitting somewhere else."
+tags = ["childhood", "play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "music_box"
+name = "Music Box"
+description = "A wind-up box playing a lullaby that slows but never stops."
+tags = ["childhood"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "mobile"
+name = "Crib Mobile"
+description = "Paper moons and moths turning slowly overhead."
+tags = ["childhood"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "alphabet_blocks"
+name = "Alphabet Blocks"
+description = "Wooden blocks that rearrange themselves into words."
+tags = ["childhood", "play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dollhouse"
+name = "Dollhouse Replica"
+description = "A miniature of the mansion, with a tiny figure where you are standing."
+tags = ["play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "puppet_theater"
+name = "Puppet Theater"
+description = "A striped booth whose curtain opens by itself."
+tags = ["play"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "jack_in_the_box"
+name = "Jack-in-the-Box"
+description = "A crank toy that pops open at the worst moment."
+tags = ["play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "tin_soldiers"
+name = "Tin Soldiers"
+description = "A toy regiment that reforms ranks to face you."
+tags = ["play"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "chalk_drawings"
+name = "Chalk Drawings"
+description = "Childish pictures of the family and a tall extra figure."
+tags = ["childhood", "play"]
+placement = "floor_decal"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "clawfoot_tub"
+name = "Clawfoot Tub"
+description = "A deep tub of murky water with occasional bubbles."
+tags = ["bathing"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "cracked_mirror"
+name = "Cracked Mirror"
+description = "A splintered glass with a message written in the fog."
+tags = ["bathing"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "pull_chain_toilet"
+name = "Pull-Chain Toilet"
+description = "An antique toilet that flushes on its own."
+tags = ["bathing"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "medicine_cabinet"
+name = "Medicine Cabinet"
+description = "Brown bottles of remedies, most of them poisons by modern standards."
+tags = ["bathing"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "straight_razor"
+name = "Straight Razor"
+description = "A folding blade lying open beside a dry shaving brush."
+tags = ["bathing"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "scalding_pipe"
+name = "Scalding Pipe"
+description = "A burst pipe spitting near-boiling water."
+tags = ["plumbing"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "writing_desk"
+name = "Writing Desk"
+description = "A broad desk with a drawer that will not open."
+tags = ["study"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "typewriter"
+name = "Typewriter"
+description = "A machine that types a line when no one is at the keys."
+tags = ["study"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "wall_safe"
+name = "Wall Safe"
+description = "A combination safe hidden behind a painting."
+tags = ["study"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "ledger"
+name = "Ledgers"
+description = "Account books recording payments for unexplained services."
+tags = ["study"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "letters"
+name = "Bundled Letters"
+description = "Ribbon-tied correspondence that grows more frantic toward the bottom."
+tags = ["study", "sleeping"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "inkwell"
+name = "Inkwell"
+description = "A pot of ink that looks too red."
+tags = ["study"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "pipe_rack"
+name = "Pipe Rack"
+description = "A set of tobacco pipes, one still smoking."
+tags = ["study", "trophy"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "ancestor_portrait"
+name = "Ancestor Portrait"
+description = "A life-size painting whose eyes track movement."
+tags = ["gallery"]
+placement = "wall"
+size = [1, 2]
+footprint = [1, 2]
+
+[[things]]
+id = "velvet_rope"
+name = "Velvet Ropes"
+description = "Sagging ropes on brass posts guarding the artwork."
+tags = ["gallery"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "empty_frame"
+name = "Empty Frame"
+description = "A gilt frame with a blank canvas. Its subject is out."
+tags = ["gallery"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "long_runner"
+name = "Long Runner"
+description = "A narrow carpet showing wet footprints."
+tags = ["gallery", "entry"]
+placement = "floor_decal"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "dress_form"
+name = "Dress Form"
+description = "A headless mannequin that seems to breathe."
+tags = ["crafting", "dressing"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "spinning_wheel"
+name = "Spinning Wheel"
+description = "A wooden wheel that turns and spins hair instead of wool."
+tags = ["crafting"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "loom"
+name = "Loom"
+description = "A loom holding a half-woven picture of future events."
+tags = ["crafting"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "fabric_bolts"
+name = "Fabric Bolts"
+description = "Stacked rolls of faded cloth."
+tags = ["crafting", "storage"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "scissors"
+name = "Sewing Scissors"
+description = "Long, bright shears that snip in the dark."
+tags = ["crafting"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "wedding_gown"
+name = "Unfinished Wedding Gown"
+description = "A yellowed dress still bristling with pins."
+tags = ["crafting"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "telescope"
+name = "Brass Telescope"
+description = "A long telescope aimed not at the sky but at the graveyard."
+tags = ["astronomy"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "orrery"
+name = "Orrery"
+description = "A clockwork model of the planets, with one too many."
+tags = ["astronomy"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "star_chart"
+name = "Star Charts"
+description = "Constellations annotated with a date circled again and again."
+tags = ["astronomy"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "spiral_stair"
+name = "Spiral Stair"
+description = "A tight iron stair that rings with each step."
+tags = ["astronomy"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "weathervane_control"
+name = "Weathervane Crank"
+description = "A geared crank that turns the vane on the roof, and perhaps the wind."
+tags = ["astronomy"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "open_trapdoor"
+name = "Open Trapdoor"
+description = "An unguarded hatch with a long drop below."
+tags = ["astronomy", "stable"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "barrel_rack"
+name = "Barrel Rack"
+description = "Oak casks stacked in cradles, one of which sloshes heavily."
+tags = ["cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "dusty_bottles"
+name = "Dusty Bottles"
+description = "Rows of vintages labeled with years of family tragedies."
+tags = ["cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "tasting_table"
+name = "Tasting Table"
+description = "A small table with two glasses, one recently drained."
+tags = ["cellar"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "corkscrew"
+name = "Corkscrew"
+description = "A bone-handled corkscrew."
+tags = ["cellar", "dining"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "bricked_alcove"
+name = "Bricked-Up Alcove"
+description = "Newer brickwork with faint tapping behind it."
+tags = ["cellar", "prison"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rolling_barrel"
+name = "Rolling Barrel"
+description = "A loose cask that breaks free and charges downhill."
+tags = ["cellar"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "furnace"
+name = "Furnace"
+description = "A roaring iron furnace with a grated maw."
+tags = ["machinery"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "coal_pile"
+name = "Coal Pile"
+description = "A black heap that shifts as if something is under it."
+tags = ["machinery"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "pipes"
+name = "Knocking Pipes"
+description = "Overhead pipes that bang out what might be a code."
+tags = ["machinery", "plumbing"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "valves"
+name = "Valve Wheels"
+description = "Rusty red wheels that control steam and water."
+tags = ["machinery", "plumbing"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "pressure_gauge"
+name = "Pressure Gauges"
+description = "Dials with needles creeping into the red."
+tags = ["machinery"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "steam_vent"
+name = "Steam Vent"
+description = "A grate that erupts in scalding steam."
+tags = ["machinery"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "operating_slab"
+name = "Operating Slab"
+description = "A stone table with leather restraints and a drain."
+tags = ["science"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "glassware"
+name = "Bubbling Glassware"
+description = "A maze of flasks and tubes, somehow still working."
+tags = ["science"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "specimen_jars"
+name = "Specimen Jars"
+description = "Preserved creatures that occasionally blink."
+tags = ["science"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "tesla_coil"
+name = "Tesla Coil"
+description = "A tall coil that crackles with blue arcs."
+tags = ["science"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "anatomy_chart"
+name = "Anatomical Chart"
+description = "A diagram of a body with extra organs labeled."
+tags = ["science"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "acid_spill"
+name = "Acid Spill"
+description = "A smoking puddle eating into the floor."
+tags = ["science"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "live_wire"
+name = "Live Wires"
+description = "Frayed cables sparking near standing water."
+tags = ["science", "machinery"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "sarcophagus"
+name = "Sarcophagus"
+description = "A carved stone coffin with its lid slightly askew."
+tags = ["death"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "coffin"
+name = "Coffin"
+description = "A plain wooden box with scratch marks inside the lid."
+tags = ["death"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "skull_niche"
+name = "Skull Niche"
+description = "Recesses stacked with neatly arranged skulls."
+tags = ["death"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "urn"
+name = "Funeral Urn"
+description = "A sealed urn that is warm to the touch."
+tags = ["death"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "brazier"
+name = "Brazier"
+description = "An iron bowl of coals burning with a greenish flame."
+tags = ["death", "occult", "prison"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "pressure_plate"
+name = "Pressure-Plate Trap"
+description = "A slightly raised flagstone that triggers darts."
+tags = ["death", "prison"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "iron_cage"
+name = "Iron Cage"
+description = "A hanging cage that creaks as it slowly turns."
+tags = ["prison"]
+placement = "ceiling"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "shackles"
+name = "Shackles"
+description = "Chains bolted to the wall, rattling."
+tags = ["prison"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "rack"
+name = "The Rack"
+description = "A wooden torture frame gray with dust."
+tags = ["prison"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "iron_maiden"
+name = "Iron Maiden"
+description = "A spiked standing casket that is shut. It was open before."
+tags = ["prison"]
+placement = "floor"
+size = [1, 2]
+footprint = [1, 1]
+
+[[things]]
+id = "tally_marks"
+name = "Tally Marks"
+description = "Hundreds of scratches counting days, the newest still pale."
+tags = ["prison"]
+placement = "wall_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "skeleton"
+name = "Slumped Skeleton"
+description = "A former prisoner, still reaching for something."
+tags = ["prison", "death"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "spike_pit"
+name = "Spike Pit"
+description = "A concealed drop lined with rusted spikes."
+tags = ["prison"]
+placement = "floor_decal"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "summoning_circle"
+name = "Summoning Circle"
+description = "A chalk and wax diagram that glows faintly. One line is broken."
+tags = ["occult"]
+placement = "floor_decal"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "altar"
+name = "Stone Altar"
+description = "A dark-stained block draped in a tattered cloth."
+tags = ["occult"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "black_candles"
+name = "Black Candles"
+description = "Candles that light themselves as you enter."
+tags = ["occult"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "hooded_robes"
+name = "Hooded Robes"
+description = "Robes on pegs, one still swaying."
+tags = ["occult"]
+placement = "wall"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "grimoire"
+name = "Grimoire"
+description = "A leather-bound book of rites that resists being closed."
+tags = ["occult", "books"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+[[things]]
+id = "obsidian_mirror"
+name = "Obsidian Mirror"
+description = "A polished black disk that shows the room as it was."
+tags = ["occult"]
+placement = "floor"
+size = [1, 1]
+footprint = [1, 1]
+
+# Textures are the default floor and wall styles for rooms. They are not placeable things.
+# A room can use any texture of the right surface that shares at least one tag with it.
+
+[[textures]]
+id = "inlaid_ritual_floor"
+name = "Inlaid Ritual Floor"
+surface = "floor"
+description = "Concentric rings of dark metal set into black stone, worn smooth along one path."
+tags = ["ritual"]
+
+[[textures]]
+id = "dirt_floor"
+name = "Fouled Dirt Floor"
+surface = "floor"
+description = "Trampled, damp earth strewn with old straw and scraped by dragging chains."
+tags = ["prison"]
+
+[[textures]]
+id = "drained_lab_tile"
+name = "Drained Laboratory Tile"
+surface = "floor"
+description = "Stained white tiles that slope toward a central drain."
+tags = ["science"]
+
+[[textures]]
+id = "iron_grating"
+name = "Iron Grating"
+surface = "floor"
+description = "Rusted metal grates over a dark gap where something drips and moves."
+tags = ["machinery"]
+
+[[textures]]
+id = "iron_deck"
+name = "Riveted Iron Deck"
+surface = "floor"
+description = "Riveted iron plates that ring underfoot around the telescope mount."
+tags = ["astronomy"]
+
+[[textures]]
+id = "cellar_brick"
+name = "Herringbone Cellar Brick"
+surface = "floor"
+description = "Old brick laid in herringbone, blotched with spills that may not be wine."
+tags = ["cellar"]
+
+[[textures]]
+id = "terracotta_tile"
+name = "Mossy Terracotta Tile"
+surface = "floor"
+description = "Cracked clay tiles with moss and roots pushing up through the seams."
+tags = ["greenhouse"]
+
+[[textures]]
+id = "straw_boards"
+name = "Straw-Strewn Boards"
+surface = "floor"
+description = "Heavy, hoof-scarred planks buried under moldering straw."
+tags = ["stable"]
+
+[[textures]]
+id = "hex_bath_tile"
+name = "Hexagonal Bath Tile"
+surface = "floor"
+description = "Small white hexagons with blackened grout and a rust trail that never scrubs out."
+tags = ["bathing"]
+
+[[textures]]
+id = "kitchen_flagstone"
+name = "Kitchen Flagstone"
+surface = "floor"
+description = "Broad stone flags, greasy and soot-darkened, dipped where cooks stood for years."
+tags = ["cooking"]
+
+[[textures]]
+id = "sprung_dance_floor"
+name = "Sprung Dance Floor"
+surface = "floor"
+description = "Long polished boards with a slight give, scuffed in perfect waltz circles."
+tags = ["music"]
+
+[[textures]]
+id = "painted_nursery_boards"
+name = "Painted Playroom Boards"
+surface = "floor"
+description = "Faded painted floorboards with a hopscotch grid that gains new squares."
+tags = ["childhood", "play"]
+
+[[textures]]
+id = "marble_checker"
+name = "Checkerboard Marble"
+surface = "floor"
+description = "Black and white marble squares, cracked and veined with grime, that echo every footstep."
+tags = ["formal"]
+
+[[textures]]
+id = "persian_carpet"
+name = "Faded Persian Carpet"
+surface = "floor"
+description = "A once-rich patterned carpet, threadbare along a path someone still paces."
+tags = ["social", "study", "master"]
+
+[[textures]]
+id = "wide_planks"
+name = "Wide Plank Floor"
+surface = "floor"
+description = "Bare, broad floorboards that creak a moment after you step on them."
+tags = ["sleeping", "closet"]
+
+[[textures]]
+id = "parquet"
+name = "Warped Parquet"
+surface = "floor"
+description = "Interlocking wood blocks, lifting and buckled, a few of them loose."
+tags = ["living"]
+
+[[textures]]
+id = "packed_earth"
+name = "Packed Earth"
+surface = "floor"
+description = "Hard-trodden soil with footprints that lead in and do not lead out."
+tags = ["maze", "stable", "graveyard"]
+
+[[textures]]
+id = "cellar_flagstone"
+name = "Damp Flagstone"
+surface = "floor"
+description = "Uneven stone slabs, slick with seepage and cold through any shoe."
+tags = ["underground"]
+
+[[textures]]
+id = "gravel_path"
+name = "Weedy Gravel"
+surface = "floor"
+description = "Pale gravel choked with weeds that crunches even behind you."
+tags = ["outdoor"]
+
+[[textures]]
+id = "dead_lawn"
+name = "Dead Grass"
+surface = "floor"
+description = "Matted, colorless grass with patches sunken in the shape of graves."
+tags = ["outdoor"]
+
+[[textures]]
+id = "sigil_walls"
+name = "Sigil-Carved Walls"
+surface = "wall"
+description = "Curved stone covered in carved signs, some of them freshly traced."
+tags = ["ritual"]
+
+[[textures]]
+id = "burial_niches"
+name = "Burial Niches"
+surface = "wall"
+description = "Tiers of sealed stone niches, a few with their name plates scraped blank."
+tags = ["tomb"]
+
+[[textures]]
+id = "weeping_stone"
+name = "Weeping Stone"
+surface = "wall"
+description = "Sweating stone blocks set with iron rings and scratched by fingernails."
+tags = ["prison"]
+
+[[textures]]
+id = "glazed_lab_tile"
+name = "Glazed Laboratory Tile"
+surface = "wall"
+description = "Glossy tiles crazed with cracks and splashed with old stains."
+tags = ["science"]
+
+[[textures]]
+id = "riveted_iron"
+name = "Riveted Iron Plate"
+surface = "wall"
+description = "Corroded iron sheets and exposed pipe brackets, warm to the touch."
+tags = ["machinery"]
+
+[[textures]]
+id = "riveted_dome"
+name = "Domed Iron Ribs"
+surface = "wall"
+description = "Curved iron ribs and weathered panels with a slit open to the sky."
+tags = ["astronomy"]
+
+[[textures]]
+id = "brick_vault"
+name = "Vaulted Brick"
+surface = "wall"
+description = "Arched brickwork furred with white mold, patched in one suspicious spot."
+tags = ["cellar"]
+
+[[textures]]
+id = "glass_panes"
+name = "Fogged Glass Panes"
+surface = "wall"
+description = "Grimy glass in an iron frame, with handprints in the condensation."
+tags = ["greenhouse"]
+
+[[textures]]
+id = "bare_lath"
+name = "Bare Lath and Plaster"
+surface = "wall"
+description = "Unfinished slats showing through broken plaster, with gaps to peer out of, or in."
+tags = ["closet"]
+
+[[textures]]
+id = "bath_tile_wall"
+name = "Subway Tile"
+surface = "wall"
+description = "Yellowed rectangular tiles, beaded with damp that forms letters."
+tags = ["bathing"]
+
+[[textures]]
+id = "sooty_brick"
+name = "Sooty Brick"
+surface = "wall"
+description = "Brick blackened by decades of smoke and glazed with old grease."
+tags = ["cooking"]
+
+[[textures]]
+id = "painted_music_panels"
+name = "Painted Music Panels"
+surface = "wall"
+description = "Panels painted with cherubs and instruments, the players' faces flaked away."
+tags = ["music"]
+
+[[textures]]
+id = "nursery_wallpaper"
+name = "Nursery Wallpaper"
+surface = "wall"
+description = "Faded pastel animals that seem to be facing the bed tonight."
+tags = ["childhood", "play"]
+
+[[textures]]
+id = "silk_boudoir"
+name = "Faded Silk Hangings"
+surface = "wall"
+description = "Water-marked silk wall coverings that still smell faintly of perfume."
+tags = ["master", "dressing"]
+
+[[textures]]
+id = "oak_paneling"
+name = "Dark Oak Paneling"
+surface = "wall"
+description = "Heavy carved wood panels, one of which sounds hollow when knocked."
+tags = ["study", "books", "trophy"]
+
+[[textures]]
+id = "gilded_plaster"
+name = "Gilded Plasterwork"
+surface = "wall"
+description = "Ornate molded plaster with flaking gold leaf and cracks like lightning."
+tags = ["formal"]
+
+[[textures]]
+id = "damask_wallpaper"
+name = "Damask Wallpaper"
+surface = "wall"
+description = "A stained damask print whose pattern seems to repeat a face."
+tags = ["living"]
+
+[[textures]]
+id = "timber_planks"
+name = "Rough Timber"
+surface = "wall"
+description = "Weathered plank walls with slivers of light and movement between them."
+tags = ["stable", "workshop"]
+
+[[textures]]
+id = "hedge_wall"
+name = "Clipped-Black Hedge"
+surface = "wall"
+description = "A solid face of overgrown yew, too dense to see through and too tall to climb."
+tags = ["maze"]
+
+[[textures]]
+id = "garden_wall"
+name = "Crumbling Garden Wall"
+surface = "wall"
+description = "Low, mossy brickwork webbed with dead ivy."
+tags = ["garden"]
+
+[[textures]]
+id = "rough_stone"
+name = "Rough Foundation Stone"
+surface = "wall"
+description = "Mortared fieldstone that weeps lime and holds the cold."
+tags = ["underground"]
+
+[[textures]]
+id = "iron_railings"
+name = "Rusted Iron Railings"
+surface = "wall"
+description = "A line of spiked iron bars, bent outward in one place."
+tags = ["outdoor"]
+
+[[textures]]
+id = "dead_treeline"
+name = "Bare Treeline"
+surface = "wall"
+description = "A crowding wall of leafless trunks that looks closer each time."
+tags = ["outdoor"]

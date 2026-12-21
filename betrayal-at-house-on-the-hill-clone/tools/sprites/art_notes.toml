@@ -1,0 +1,22 @@
+# Optional drawing instructions, by thing id. A note replaces the data.toml
+# description in the image prompt, for when the game text misleads the model.
+cobwebs = "One triangular web spun into a corner, made of a few very thick strands. No doorway, door or wall."
+mirror = "A tarnished framed mirror with one faint ghostly face in it."
+water_stain = "A brown dripping blotch that resembles a face. A completely flat 2D mark with no thickness, sides or outline box. Only the blotch, directly on the magenta. No wall, panel or square behind it."
+furnace = "A squat iron furnace with a wide grated mouth full of orange fire."
+hearse = "An old horse-drawn funeral carriage seen side-on, long from left to right, with two large spoked wooden wheels, glass side windows and a black roof. No horses. Not a motor car."
+rug = "A faded, threadbare woven cloth rug with a fringe on two ends, dull red and brown, with a small lump under it."
+narrow_bed = "A narrow iron-framed single bed seen from the front and above, with a thin mattress, pillow and grey blanket."
+fireplace = "A stone fireplace with a mantel shelf and a dark sooty opening. Nothing around or behind it."
+chalk_drawings = "White and yellow chalk line drawings of a family and one very tall extra figure. Only the chalk lines, no paper or slab."
+wall_safe = "A small square steel safe door with a combination dial, with a framed painting swung open beside it."
+grand_staircase = "A wide wooden staircase with curved banisters, seen from the front. No black box or walls around it."
+# textures
+riveted_iron = "Large dark grey and rust-brown iron plates joined by rows of rivets. Not bricks."
+gravel_path = "Small grey pebbles with a few dull weeds. Dark and muted, not bright."
+curtains = "A pair of heavy, moth-eaten dark red velvet drapes on one rod, hanging left and right over a closed gap."
+gilt_mirror = "A tall mirror in an ornate golden frame. The glass is empty: only pale diagonal glints. No people, figures or reflections."
+bath_tile_wall = "Yellow rectangular subway tiles in neat offset rows with dark grout and a few damp drips. Absolutely no letters, words or symbols."
+bare_lath = "Broad horizontal brown wooden slats with clear dark gaps between them, and a few large patches of pale broken plaster. Big bold shapes, no fine noise."
+dead_lawn = "Dead grass seen from above: clearly drawn tufts of long blades in light and dark browns and straw tan, on a darker brown ground. No green. Big bold shapes, no fine noise."
+garden_wall = "An old garden wall of large, clearly outlined grey-brown bricks, with a few trailing vines of big, clearly shaped dead brown ivy leaves. Big bold shapes, no fine noise."
