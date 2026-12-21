@@ -1,0 +1,17 @@
+# Texture atlases, packed by tools/atlas-pack into build/atlas/. Paths are relative to the
+# project root. Sprite names are `<prefix><file stem>`, e.g. `things/altar`.
+page_size = 2048   # WebGL2 guarantees no more than this
+padding = 1        # edge pixels repeated around every region, against bleeding
+
+# Small, loaded first: everything needed to draw a loading screen.
+[[bundle]]
+name = "boot"
+builtin = ["white", "missing"]
+fonts = [{ name = "gameboy", file = "assets/fonts/Early GameBoy/Early GameBoy.ttf", px = 8, chars = " -~", pixel = true }]
+
+[[bundle]]
+name = "main"
+sprites = [
+    { dir = "assets/sprites/things", prefix = "things/" },
+    { dir = "assets/sprites/textures", prefix = "textures/" },
+]

@@ -4,3 +4,14 @@ dist = "dist"
 
 [serve]
 port = 8000
+
+# Pack the texture atlases before every build. The packer does nothing if they are up to date.
+[[hooks]]
+stage = "pre_build"
+command = "cargo"
+command_arguments = ["run", "--release", "--quiet", "-p", "atlas-pack", "--", "--config", "assets/atlas.toml", "--out", "build/atlas"]
+
+# By default only the web crate is watched. build/ (the hook's output) must stay out of
+# this list, or every build would trigger another.
+[watch]
+watch = ["crates", "tools/atlas-pack", "assets"]

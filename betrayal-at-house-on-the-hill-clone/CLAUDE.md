@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only draws a placeholder triangle. There is also game content (`data.toml`) and a Python pipeline that generates its art. `TODO.md` holds the current goals.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only shows a graphics demo (a loading screen, then a room of random sprites; `R` reshuffles). There is also game content (`data.toml`) and a Python pipeline that generates its art. `TODO.md` holds the current goals.
 
 This directory is one project inside a larger git repository (`vibe-coded-experiments`), so scope git commands and searches to it.
 
@@ -18,8 +18,10 @@ Python remains acceptable for quick helper scripts.
 
 ## Workspace
 
-- `crates/game`: shared library (`app.rs` for winit events, wasm only for now; `renderer.rs` for wgpu).
+- `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
+- `crates/atlas`: the atlas manifest format, shared by the packer and the game.
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
+- `tools/atlas-pack`: the offline texture packer.
 
 ```bash
 trunk serve --open        # run at http://localhost:8000
@@ -29,7 +31,19 @@ cargo fmt --all
 cargo test --workspace
 ```
 
-`app.rs` only compiles for wasm, so a plain host `cargo check` does not cover it.
+Parts of `game` only compile for wasm, so a plain host `cargo check` does not cover them. The demo page takes `?delay=ms` (hold back the main bundle) and `?webgl` (skip WebGPU).
+
+Trunk watches only the directories listed in `Trunk.toml`. Add new source directories there. Deleting a file does not trigger a rebuild until something else changes.
+
+## Graphics and atlases
+
+`assets/atlas.toml` lists the bundles. A Trunk `pre_build` hook packs them into `build/atlas/` (gitignored), which is served as `atlas/`. Nothing packed is committed.
+
+- `boot` loads first and holds what the loading screen needs: `white`, the `missing` placeholder and the font. `main` holds everything in `things/` and `textures/`, under `things/<id>` and `textures/<id>`.
+- Sprites are referred to by `SpriteId`, from `SpriteTable::resolve(name)`. It can be resolved before its bundle arrives and draws as `missing` until then.
+- Each frame builds a `DrawList` (sprites with any scale or rotation, rectangles, lines, text). World units are pixels, y down, 64 per tile. Colors are sRGB with straight alpha, and no sRGB conversion happens anywhere.
+- To add a font, add it to a bundle's `fonts` with the `px` that matches its pixel grid (the packer warns otherwise). `Early GameBoy` has no ``#$%&+/=@\^_`{}``.
+- A new bundle also needs loading in `app.rs`.
 
 ## Sprite pipeline
 
