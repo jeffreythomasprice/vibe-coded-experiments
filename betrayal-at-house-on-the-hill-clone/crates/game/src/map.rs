@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, HashSet};
 use camera::{Camera, CameraController};
 use data::{Area, Facing, GameData, Pose};
 use glam::{Vec2, vec2};
-use house::{House, HouseError, Placement, Pos};
+use house::{House, HouseError, Location, Placement, Pos};
 use mobs::{Mob, MobError, MobKind};
 
-use crate::gfx::{FontId, SpriteId, SpriteTable, TILE};
+use crate::gfx::{FontId, SpriteId, SpriteTable};
 use crate::layout::Layout;
 use crate::minimap::Minimap;
 use crate::room_view::RoomView;
@@ -47,9 +47,9 @@ impl Key {
 pub enum MapError {
     #[error(transparent)]
     House(#[from] HouseError),
-    #[error("cannot place the player: {0}")]
+    #[error("cannot place a player: {0}")]
     Player(#[from] MobError),
-    #[error("there is nobody to play: the data has no characters")]
+    #[error("there is nobody to play: no characters were chosen")]
     NoCharacters,
 }
 
@@ -85,14 +85,22 @@ impl PlayerCharacter {
     }
 }
 
+/// One of those playing: who they are and where they are.
+pub(crate) struct Member {
+    pub(crate) character: PlayerCharacter,
+    pub(crate) mob: Mob,
+}
+
 pub(crate) struct Map {
     pub(crate) font: FontId,
     /// The boards over a blocked door.
     pub(crate) boards: SpriteId,
     pub(crate) house: House,
     pub(crate) views: BTreeMap<(Area, Pos), RoomView>,
-    pub(crate) player: Mob,
-    pub(crate) character: PlayerCharacter,
+    /// In turn order.
+    pub(crate) party: Vec<Member>,
+    /// Whose turn it is, in `party`.
+    pub(crate) active: usize,
     /// In device pixels, when the pointer is over the page.
     pub(crate) cursor: Option<Vec2>,
     /// How far the waiting room is turned, in clockwise quarter turns.
@@ -105,23 +113,50 @@ pub(crate) struct Map {
 }
 
 impl Map {
+    /// `chosen` are those playing, as places in `data.characters`; their turns come in a
+    /// random order.
     pub fn new(
         data: &GameData,
         table: &mut SpriteTable,
         font: FontId,
+        chosen: &[usize],
         rng: &mut fastrand::Rng,
     ) -> Result<Self, MapError> {
         let house = House::new(data, rng)?;
-        let player = Mob::place_random(MobKind::Player, &house, rng)?;
-        let character = rng.choice(&data.characters).ok_or(MapError::NoCharacters)?;
+        let mut order: Vec<&data::Character> = chosen
+            .iter()
+            .filter_map(|&index| data.characters.get(index))
+            .collect();
+        if order.is_empty() {
+            return Err(MapError::NoCharacters);
+        }
+        rng.shuffle(&mut order);
+
+        let mut free: Vec<Location> = house
+            .boards()
+            .iter()
+            .flat_map(|board| house.standable_cells(board.area(), Pos::ORIGIN))
+            .collect();
+        rng.shuffle(&mut free);
+        let party = order
+            .into_iter()
+            .map(|character| {
+                let at = free.pop().ok_or(MobError::NowhereToStand)?;
+                Ok(Member {
+                    character: PlayerCharacter::new(character, table),
+                    mob: Mob::new(MobKind::Player, at),
+                })
+            })
+            .collect::<Result<Vec<_>, MobError>>()?;
+
         let camera = CameraController::new(Layout::new(&house).content());
         let mut map = Self {
             font,
             boards: table.resolve("things/blocked_door"),
             house,
             views: BTreeMap::new(),
-            player,
-            character: PlayerCharacter::new(character, table),
+            party,
+            active: 0,
             cursor: None,
             turns: 0,
             camera,
@@ -157,7 +192,9 @@ impl Map {
         }
         let direction: Vec2 = self.held.iter().map(|key| key.direction()).sum();
         self.camera.pan(direction, dt, viewport);
-        self.player.update(&self.house, dt);
+        for member in &mut self.party {
+            member.mob.update(&self.house, dt);
+        }
     }
 
     /// Tells the camera where things are now.
@@ -233,27 +270,38 @@ impl Map {
         })
     }
 
-    /// Sends the player toward the point `under`, if it is in a placed room.
-    fn send_player(&mut self, layout: &Layout, under: Vec2) -> bool {
-        let Some((area, pos)) = layout.pick(under) else {
-            return false;
+    /// Sends whoever's turn it is to a random cell of a placed room, one that nobody
+    /// else is on or heading for, if there is such a cell.
+    fn send_active(&mut self, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
+        let taken: HashSet<Location> = self
+            .party
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != self.active)
+            .map(|(_, member)| member.mob.destination())
+            .collect();
+        let cells: Vec<Location> = self.house.standable_cells(area, pos).collect();
+        let free: Vec<Location> = cells
+            .iter()
+            .copied()
+            .filter(|cell| !taken.contains(cell))
+            .collect();
+        let Some(target) = rng.choice(free).or_else(|| rng.choice(cells)) else {
+            tracing::warn!(?area, ?pos, "nowhere to stand in the room");
+            return;
         };
-        let placed = self
-            .house
-            .board(area)
-            .is_some_and(|board| board.room(pos).is_some());
-        let Some(column) = layout.column(area).filter(|_| placed) else {
-            return false;
+        let Some(member) = self.party.get_mut(self.active) else {
+            return;
         };
-        let cell = (under - column.origin(pos)) / TILE;
-        if let Some(target) = self.house.nearest_standable(area, pos, cell.into()) {
-            self.player.go(&self.house, target);
+        if !member.mob.go(&self.house, target) {
+            tracing::warn!(?target, "no way there");
+            member.mob.teleport(target);
         }
-        true
     }
 
-    /// Jumps to the place clicked on the minimap, or sends the player to the room clicked,
-    /// or else places the waiting room under the pointer, if it can go there.
+    /// Jumps to the place clicked on the minimap, or sends whoever's turn it is to the
+    /// room clicked, or else places the waiting room under the pointer, if it can go there.
+    /// Placing a room takes them into it and ends their turn.
     pub fn click(
         &mut self,
         data: &GameData,
@@ -271,7 +319,13 @@ impl Map {
         }
         let before = Layout::new(&self.house);
         let under = self.camera().screen_to_world(cursor, viewport);
-        if self.send_player(&before, under) {
+        if let Some((area, pos)) = before.pick(under)
+            && self
+                .house
+                .board(area)
+                .is_some_and(|board| board.room(pos).is_some())
+        {
+            self.send_active(area, pos, rng);
             return Ok(());
         }
         let Some(placement) = self
@@ -283,6 +337,8 @@ impl Map {
         self.house.place(data, placement, rng)?;
         self.turns = 0;
         self.add_views(table);
+        self.send_active(placement.area, placement.pos, rng);
+        self.active = (self.active + 1) % self.party.len();
 
         // A board that grew to the left pushed things along; follow the new room, so it
         // does not jump away from the pointer.
@@ -318,7 +374,7 @@ mod tests {
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &mut rng)?;
+        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
         map.update(0.0, VIEWPORT);
         map.wheel(10.0, VIEWPORT);
 
@@ -335,14 +391,54 @@ mod tests {
         Ok(())
     }
 
+    /// The cell a member is standing on, once it has stopped.
+    fn standing(map: &Map, index: usize) -> Result<Location, &'static str> {
+        let mob = &map.party.get(index).ok_or("no such member")?.mob;
+        match mob.motion() {
+            Motion::At(at) if mob.is_idle() => Ok(at),
+            _ => Err("still moving"),
+        }
+    }
+
+    fn settle(map: &mut Map) {
+        for _ in 0..3000 {
+            map.update(1.0 / 60.0, VIEWPORT);
+        }
+    }
+
     #[test]
-    fn clicking_a_room_walks_the_player_there() -> Result<(), Box<dyn std::error::Error>> {
+    fn everyone_starts_on_a_cell_of_their_own() -> Result<(), Box<dyn std::error::Error>> {
         let data: GameData = include_str!("../../../data.toml").parse()?;
         let mut table = SpriteTable::default();
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &mut rng)?;
+        let everyone: Vec<usize> = (0..data.characters.len()).collect();
+        let map = Map::new(&data, &mut table, font, &everyone, &mut rng)?;
+
+        let names: HashSet<&str> = map
+            .party
+            .iter()
+            .map(|m| m.character.name.as_str())
+            .collect();
+        assert_eq!(names.len(), data.characters.len());
+        let cells: HashSet<Location> = map.party.iter().map(|m| m.mob.destination()).collect();
+        assert_eq!(cells.len(), data.characters.len());
+
+        let none = Map::new(&data, &mut table, font, &[], &mut rng);
+        assert!(matches!(none, Err(MapError::NoCharacters)));
+        Ok(())
+    }
+
+    #[test]
+    fn clicking_a_room_walks_the_active_character_there() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let data: GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        table.install(&test_bundle(&["white", "missing"]));
+        let font = table.resolve_font("gameboy");
+        let mut rng = fastrand::Rng::with_seed(5);
+        let mut map = Map::new(&data, &mut table, font, &[0, 1], &mut rng)?;
         map.update(0.0, VIEWPORT);
 
         for area in [Area::Basement, Area::Grounds, Area::SecondFloor] {
@@ -354,27 +450,23 @@ mod tests {
             let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
             map.cursor_moved(Some(on_screen), VIEWPORT);
             map.click(&data, &mut table, &mut rng, VIEWPORT)?;
-            for _ in 0..600 {
-                map.update(1.0 / 60.0, VIEWPORT);
-            }
-            assert!(map.player.is_idle());
-            let Motion::At(at) = map.player.motion() else {
-                return Err("still moving".into());
-            };
+            settle(&mut map);
+            let at = standing(&map, 0)?;
             assert_eq!((at.area, at.pos), (area, Pos::ORIGIN));
+            assert_eq!(map.active, 0, "moving does not end the turn");
             assert_eq!(map.views.len(), 4, "nothing was placed");
         }
         Ok(())
     }
 
     #[test]
-    fn clicking_places_rooms_until_the_end() -> Result<(), Box<dyn std::error::Error>> {
+    fn placing_rooms_takes_turns_until_the_end() -> Result<(), Box<dyn std::error::Error>> {
         let data: GameData = include_str!("../../../data.toml").parse()?;
         let mut table = SpriteTable::default();
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &mut rng)?;
+        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
         map.update(0.0, VIEWPORT);
 
         while let Some(tile) = map.house.current().cloned() {
@@ -392,13 +484,21 @@ mod tests {
             let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
             map.cursor_moved(Some(on_screen), VIEWPORT);
             let before = map.views.len();
+            let mover = map.active;
             map.click(&data, &mut table, &mut rng, VIEWPORT)?;
             assert_eq!(map.views.len(), before + 1);
+            assert_eq!(map.active, (mover + 1) % 3);
+            let to = map.party[mover].mob.destination();
+            assert_eq!((to.area, to.pos), (placement.area, placement.pos));
             // Look at everything again, so the next position is on screen.
             map.fitted = false;
             map.update(0.0, VIEWPORT);
         }
         assert!(map.house.ended().is_some());
+        settle(&mut map);
+        for index in 0..3 {
+            standing(&map, index)?;
+        }
         Ok(())
     }
 }

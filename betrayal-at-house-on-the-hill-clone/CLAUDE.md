@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. The player is a random character from the cast, with a portrait in the top panel and an animated sprite that walks to any room that is clicked, using stairs and the front door to change boards. Clicking an empty position places the next room, `Q`/`E` turn it, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. Play has two phases. First the players are picked from a grid of the cast's portraits (at least one). Then they take turns in a random order, shown by the portraits along the top, the active one first. Their animated sprites walk between rooms, using stairs and the front door to change boards: clicking a placed room sends the active character to a random cell in it, and clicking an empty position places the next room, sends them into it and ends their turn. `Q`/`E` turn the waiting room, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. A Rust tool (`tools/sprites`) generates the art.
 
 **`TODO.md` is for humans only. Do not read it, and above all never write to it.** This includes indirect access, such as searches or diffs that would show its contents or bulk edits that would touch it.
 
@@ -34,7 +34,7 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 
 ## Workspace
 
-- `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen, `map.rs` the map screen's state and input, `map_view.rs` its drawing, `layout.rs` where the boards sit, `minimap.rs` the minimap's geometry, `room_view.rs` how a room is drawn, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
+- `crates/game`: shared library. `gfx/` is the 2D graphics system, `demo.rs` what is on screen and which phase, `select.rs` the character selection screen, `map.rs` the map screen's state, turns and input, `map_view.rs` its drawing, `layout.rs` where the boards sit, `minimap.rs` the minimap's geometry, `room_view.rs` how a room is drawn, `app.rs` winit events and `loader.rs` bundle downloads (the last two are wasm only, as is `gfx/renderer.rs`).
 - `crates/camera`: the zoom and pan camera, with limits. Pure logic.
 - `crates/house`: the boards, the deck and discard pile, and the placement rules (a room needs a door meeting a neighbor's; a door facing a wall is blocked). Starting rooms have the stairs and front door that link the boards, and `nav.rs` finds paths across them a cell at a time. Pure logic.
 - `crates/mobs`: players and monsters, their cells, walking, facing and animation pose. Pure logic.

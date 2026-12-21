@@ -143,13 +143,25 @@ impl Mob {
         }
     }
 
+    /// Where the mob will be standing once it has nowhere left to go.
+    pub fn destination(&self) -> Location {
+        self.queue.back().map_or(self.heading(), |step| step.to())
+    }
+
     /// Sets off for `target` by the shortest way, after finishing any step under way. If
-    /// there is no way there, carries on as before.
-    pub fn go(&mut self, house: &House, target: Location) {
-        match house.path(self.heading(), target) {
-            Some(path) => self.queue = path.into(),
-            None => tracing::debug!(?target, "no way there"),
-        }
+    /// there is no way there, carries on as before and returns `false`.
+    pub fn go(&mut self, house: &House, target: Location) -> bool {
+        let Some(path) = house.path(self.heading(), target) else {
+            return false;
+        };
+        self.queue = path.into();
+        true
+    }
+
+    /// Stands on `at` at once, forgetting where it was going.
+    pub fn teleport(&mut self, at: Location) {
+        self.queue.clear();
+        self.motion = Motion::At(at);
     }
 
     /// Walks on; `dt` is the seconds since the last call.
@@ -276,6 +288,30 @@ mod tests {
             mob.update(&house, BREATH * 1.01);
         }
         assert_eq!(frames, [Frame::A, Frame::B, Frame::A, Frame::B]);
+        Ok(())
+    }
+
+    #[test]
+    fn knows_where_it_will_end_up() -> TestResult {
+        let (house, mut rng) = house()?;
+        let mut mob = Mob::place_random(MobKind::Player, &house, &mut rng)?;
+        let start = mob.destination();
+        let mut cells = house.standable_cells(start.area, start.pos);
+        let target = cells.find(|&c| c != start).ok_or("no other cell")?;
+        assert!(mob.go(&house, target));
+        assert_eq!(mob.destination(), target);
+
+        // Nowhere is off the board, so there is no way there.
+        let nowhere = Location {
+            pos: Pos { x: 40, y: 40 },
+            ..start
+        };
+        assert!(!mob.go(&house, nowhere));
+        assert_eq!(mob.destination(), target);
+
+        mob.teleport(start);
+        assert!(mob.is_idle());
+        assert_eq!(mob.motion(), Motion::At(start));
         Ok(())
     }
 

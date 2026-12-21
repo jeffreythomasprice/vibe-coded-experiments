@@ -10,3 +10,4 @@ pub mod map;
 mod map_view;
 mod minimap;
 mod room_view;
+mod select;

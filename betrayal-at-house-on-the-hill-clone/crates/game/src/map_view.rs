@@ -9,13 +9,13 @@ use rooms::Side;
 
 use crate::gfx::{Color, DrawList, FontId, Sprite, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
-use crate::map::Map;
+use crate::map::{Map, Member};
 use crate::room_view::THING_LAYER;
 
 /// Over what hangs on the walls, and under the floor things.
 const EXIT_LAYER: i32 = THING_LAYER - 1;
 const PREVIEW_LAYER: i32 = 50;
-const UI_LAYER: i32 = 100;
+pub(crate) const UI_LAYER: i32 = 100;
 
 const BACKING: Color = [0, 0, 0, 190];
 /// How far the minimap's backing reaches past it.
@@ -32,12 +32,15 @@ const EXIT: Color = [240, 190, 70, 130];
 /// The width and height of a portrait, in screen space.
 const PORTRAIT: f32 = 96.0;
 const PORTRAIT_EDGE: Color = [170, 160, 140, 255];
+/// How much smaller the portraits of those waiting their turn are.
+const WAITING: f32 = 0.5;
+const PORTRAIT_GAP: f32 = 8.0;
 
 /// Rooms narrower than this on screen go without their names.
 const NAMED_FROM: f32 = 40.0;
 
-const HELP: &str =
-    "Click: place room or move  Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan";
+const HELP: &str = "Click a room: move there  Click a space: place room  Q/E: turn  \
+    Wheel or -/=: zoom  Right-drag/arrows: pan";
 
 /// Screen space, in units of `scale` device pixels.
 pub(crate) struct Screen {
@@ -73,7 +76,13 @@ pub(crate) fn ui_scale(viewport: Vec2) -> f32 {
 }
 
 /// Breaks `text` between words so that no line is wider than `width`, if words allow.
-fn wrap(list: &DrawList, font: FontId, text: &str, scale: f32, width: f32) -> Vec<String> {
+pub(crate) fn wrap(
+    list: &DrawList,
+    font: FontId,
+    text: &str,
+    scale: f32,
+    width: f32,
+) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
@@ -88,7 +97,7 @@ fn wrap(list: &DrawList, font: FontId, text: &str, scale: f32, width: f32) -> Ve
 }
 
 /// Text on a dark box, with the middle of its top at `top`.
-fn label(list: &mut DrawList, font: FontId, lines: &[String], top: Vec2, scale: f32) {
+pub(crate) fn label(list: &mut DrawList, font: FontId, lines: &[String], top: Vec2, scale: f32) {
     let line_height = 10.0 * scale;
     for (row, line) in lines.iter().enumerate() {
         let width = list.text_width(font, line, scale);
@@ -140,7 +149,9 @@ impl Map {
     pub(crate) fn draw(&self, world: &mut DrawList, ui: &mut DrawList, screen: &Screen) {
         let layout = Layout::new(&self.house);
         self.draw_boards(world, ui, screen, &layout);
-        self.draw_player(world, &layout);
+        for member in &self.party {
+            self.draw_member(world, &layout, member);
+        }
         self.draw_current(world, ui, screen, &layout);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
@@ -199,8 +210,8 @@ impl Map {
         }
     }
 
-    fn draw_player(&self, world: &mut DrawList, layout: &Layout) {
-        let (from, to, progress) = match self.player.motion() {
+    fn draw_member(&self, world: &mut DrawList, layout: &Layout, member: &Member) {
+        let (from, to, progress) = match member.mob.motion() {
             Motion::At(at) => (at, at, 0.0),
             Motion::Moving { from, to, progress } => (from, to, progress),
         };
@@ -213,7 +224,7 @@ impl Map {
         };
         // In front of whatever is on the nearer of the two rows.
         let near = if end.y > start.y { to } else { from };
-        if let Some(id) = self.character.frame(self.player.pose()) {
+        if let Some(id) = member.character.frame(member.mob.pose()) {
             let mut sprite = Sprite::new(id, start.lerp(end, progress));
             sprite.layer = THING_LAYER + near.row as i32;
             world.sprite(sprite);
@@ -251,7 +262,7 @@ impl Map {
         };
         let turned: Tile = tile.turned(self.turns);
         let under = screen.camera.screen_to_world(cursor, screen.viewport);
-        // Over a placed room a click moves the player, so leave the room in view.
+        // Over a placed room a click moves the active character, so leave the room in view.
         let placed = layout.pick(under).is_some_and(|(area, pos)| {
             let board = self.house.board(area);
             board.is_some_and(|board| board.room(pos).is_some())
@@ -345,6 +356,30 @@ impl Map {
         }
     }
 
+    /// Where each portrait goes, and how large, with those playing in turn order from the
+    /// left: the active one full size, then the others, wrapping short of `right`.
+    fn layout_portraits(&self, right: f32) -> Vec<(&Member, Vec2, f32)> {
+        let small = PORTRAIT * WAITING;
+        let start = 8.0 + PORTRAIT + 10.0;
+        let mut at = vec2(start, 8.0);
+        let order = self.party.iter().cycle().skip(self.active);
+        order
+            .take(self.party.len())
+            .enumerate()
+            .map(|(turn, member)| {
+                if turn == 0 {
+                    return (member, Vec2::splat(8.0), PORTRAIT);
+                }
+                if at.x + small > right - 8.0 && at.x > start {
+                    at = vec2(start, at.y + small + PORTRAIT_GAP);
+                }
+                let min = at;
+                at.x += small + PORTRAIT_GAP;
+                (member, min, small)
+            })
+            .collect()
+    }
+
     fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
         let size = screen.viewport / screen.scale;
         let status = match (self.house.current(), self.house.ended()) {
@@ -360,12 +395,10 @@ impl Map {
             self.house.deck_len(),
             self.house.discard_len()
         );
-        // Everything up here stays to the left of the minimap and its panel. The portrait
-        // comes first, with the text beside it.
+        // Everything up here stays to the left of the minimap and its panel. The portraits
+        // come first, in turn order, with the text under them.
         let room = self.minimap(screen.viewport).rect.min.x - MINIMAP_PAD - 8.0;
-        let left = PORTRAIT + 18.0;
-        let width = room - left - 8.0;
-        let name = wrap(ui, self.font, &self.character.name, 1.0, width);
+        let width = room - 16.0;
         // The large font, unless that takes more than two lines or splits no further.
         let large = wrap(ui, self.font, &status, 2.0, width);
         let fits = large.len() <= 2
@@ -378,34 +411,56 @@ impl Map {
             (1.0, wrap(ui, self.font, &status, 1.0, width))
         };
         let counts = wrap(ui, self.font, &counts, 1.0, width);
-        let above = 10.0 * name.len() as f32 + 4.0;
-        let height = above + 10.0 * scale * lines.len() as f32;
-        let text = height + 16.0 + 10.0 * counts.len() as f32;
-        let panel = vec2(room, text.max(PORTRAIT + 16.0));
-        ui.rect(Vec2::ZERO, panel, BACKING, UI_LAYER);
+        let portraits = self.layout_portraits(room);
+        // The active one's name goes beside their portrait, under any waiting their turn.
+        let left = 8.0 + PORTRAIT + 10.0;
+        let name_top = portraits
+            .iter()
+            .skip(1)
+            .map(|&(_, min, size)| min.y + size + 8.0)
+            .fold(8.0, f32::max);
+        let name = self.party.get(self.active).map_or_else(Vec::new, |member| {
+            wrap(
+                ui,
+                self.font,
+                &member.character.name,
+                1.0,
+                room - left - 8.0,
+            )
+        });
+        let below = (name_top + 10.0 * name.len() as f32)
+            // Room for "Active" under the first portrait.
+            .max(8.0 + PORTRAIT + 14.0)
+            + 6.0;
+        let text = below + 10.0 * scale * lines.len() as f32 + 6.0;
+        let height = text + 10.0 * counts.len() as f32 + 6.0;
+        ui.rect(Vec2::ZERO, vec2(room, height), BACKING, UI_LAYER);
 
-        let corner = Vec2::splat(8.0);
-        let edge = Vec2::ONE;
-        ui.rect(
-            corner - edge,
-            Vec2::splat(PORTRAIT) + 2.0 * edge,
-            PORTRAIT_EDGE,
-            UI_LAYER,
-        );
-        let mut portrait = Sprite::new(self.character.portrait, corner);
-        portrait.layer = UI_LAYER;
-        ui.sprite(portrait);
-
+        for &(member, min, size) in &portraits {
+            let edge = Vec2::ONE;
+            ui.rect(
+                min - edge,
+                Vec2::splat(size) + 2.0 * edge,
+                PORTRAIT_EDGE,
+                UI_LAYER,
+            );
+            let mut portrait = Sprite::new(member.character.portrait, min);
+            portrait.scale = Vec2::splat(size / PORTRAIT);
+            portrait.layer = UI_LAYER;
+            ui.sprite(portrait);
+        }
+        let under_active = vec2(8.0 + PORTRAIT / 2.0, 8.0 + PORTRAIT + 5.0);
+        label(ui, self.font, &["Active".to_owned()], under_active, 1.0);
         for (row, line) in name.iter().enumerate() {
-            let at = vec2(left, 8.0 + 10.0 * row as f32);
+            let at = vec2(left, name_top + 10.0 * row as f32);
             ui.text(self.font, line, at, 1.0, PORTRAIT_EDGE, UI_LAYER);
         }
         for (row, line) in lines.iter().enumerate() {
-            let at = vec2(left, 8.0 + above + 10.0 * scale * row as f32);
+            let at = vec2(8.0, below + 10.0 * scale * row as f32);
             ui.text(self.font, line, at, scale, WHITE, UI_LAYER);
         }
         for (row, line) in counts.iter().enumerate() {
-            let at = vec2(left, height + 10.0 + 10.0 * row as f32);
+            let at = vec2(8.0, text + 10.0 * row as f32);
             ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
         }
 
