@@ -53,6 +53,28 @@
           "description": "Threshold coverage to fully opaque or transparent.",
           "type": "boolean",
           "default": false
+        },
+        "fallback": {
+          "description": "A second font for the characters `file` lacks.",
+          "$ref": "#/definitions/FontFallback"
+        }
+      }
+    },
+    "FontFallback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file"],
+      "properties": {
+        "file": { "type": "string" },
+        "replace": {
+          "description": "Characters to take from this font even though the primary has a glyph, for one that draws something else there.",
+          "type": "string",
+          "default": ""
+        },
+        "px": {
+          "description": "Size to rasterize at. Left out, it is chosen so that the capitals are as tall as the primary font's.",
+          "type": "number",
+          "minimum": 1
         }
       }
     }

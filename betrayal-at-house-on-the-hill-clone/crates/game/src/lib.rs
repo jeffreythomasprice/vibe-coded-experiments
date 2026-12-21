@@ -3,6 +3,10 @@
 pub mod app;
 pub mod demo;
 pub mod gfx;
+mod layout;
 #[cfg(target_arch = "wasm32")]
 pub mod loader;
+pub mod map;
+mod map_view;
+mod minimap;
 mod room_view;

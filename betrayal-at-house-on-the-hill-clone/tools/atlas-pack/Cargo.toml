@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+json-serde.workspace = true
 atlas.workspace = true
 clap.workspace = true
 etagere.workspace = true

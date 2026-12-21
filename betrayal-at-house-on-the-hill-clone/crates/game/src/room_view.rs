@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use data::{Fill, Placement};
 use glam::{Vec2, vec2};
-use rooms::{Cell, ROOM_SIZE, RoomPlan};
+use rooms::{Cell, ROOM_SIZE, RoomPlan, Side};
 
 use crate::gfx::{Color, DrawList, Sprite, SpriteId, SpriteTable, TILE, WHITE};
 
@@ -20,6 +20,16 @@ const CEILING_LAYER: i32 = THING_LAYER + ROOM_SIZE as i32;
 const FLOOR_TINT: Color = [160, 160, 160, 255];
 /// The top of an inner wall, which shows no face.
 const WALL_TOP_TINT: Color = [70, 70, 70, 255];
+
+/// Turns something drawn for the north wall so that its foot is toward the room.
+fn wall_rotation(side: Side) -> f32 {
+    match side {
+        Side::North => 0.0,
+        Side::East => FRAC_PI_2,
+        Side::South => PI,
+        Side::West => -FRAC_PI_2,
+    }
+}
 
 /// A room with its sprites looked up.
 pub(crate) struct RoomView {
@@ -61,10 +71,6 @@ impl RoomView {
         }
     }
 
-    pub(crate) fn plan(&self) -> &RoomPlan {
-        &self.plan
-    }
-
     /// Whether the outer wall at this cell backs onto an inner wall, not onto the room.
     fn is_buried(&self, col: u32, row: u32) -> bool {
         let inward = |i: u32| i.clamp(1, ROOM_SIZE - 2);
@@ -87,13 +93,12 @@ impl RoomView {
                 }
             },
             Cell::Wall => {
-                // Turned so that the foot of the wall is toward the room.
                 let rotation = match (col, row) {
                     (c, r) if (c == 0 || c == last) && (r == 0 || r == last) => 0.0,
-                    (_, 0) => 0.0,
-                    (0, _) => -FRAC_PI_2,
-                    (c, _) if c == last => FRAC_PI_2,
-                    _ => PI,
+                    (_, 0) => wall_rotation(Side::North),
+                    (0, _) => wall_rotation(Side::West),
+                    (c, _) if c == last => wall_rotation(Side::East),
+                    _ => wall_rotation(Side::South),
                 };
                 let tint = if self.is_buried(col, row) {
                     WALL_TOP_TINT
@@ -105,10 +110,34 @@ impl RoomView {
         }
     }
 
-    /// `origin` is the room's top left.
-    pub(crate) fn draw(&self, list: &mut DrawList, origin: Vec2) {
+    /// `origin` is the room's top left. The doors on the `blocked` sides are drawn as
+    /// wall, boarded up with `boards`.
+    pub(crate) fn draw(
+        &self,
+        list: &mut DrawList,
+        origin: Vec2,
+        blocked: &[Side],
+        boards: SpriteId,
+    ) {
+        let shut: Vec<(u32, u32)> = blocked.iter().flat_map(|side| side.door_cells()).collect();
         for (col, row, cell) in self.plan.cells.iter() {
+            let cell = if shut.contains(&(col, row)) {
+                Cell::Wall
+            } else {
+                cell
+            };
             self.draw_cell(list, origin, col, row, cell);
+        }
+        for &side in blocked {
+            let [a, b] = side
+                .door_cells()
+                .map(|(col, row)| vec2(col as f32, row as f32));
+            let middle = origin + ((a + b) / 2.0 + Vec2::splat(0.5)) * TILE;
+            let mut sprite = Sprite::new(boards, middle);
+            sprite.origin = Vec2::splat(0.5);
+            sprite.rotation = wall_rotation(side);
+            sprite.layer = HUNG_LAYER;
+            list.sprite(sprite);
         }
         for (thing, &id) in self.plan.things.iter().zip(&self.things) {
             let [width, height] = thing.footprint.map(|side| side as f32);
@@ -151,13 +180,20 @@ mod tests {
         let cells: &Grid<Cell> = &plan.cells;
         assert!(cells.iter().any(|(_, _, c)| c == Cell::Door));
 
+        let doors = plan.doors.clone();
         let mut table = SpriteTable::default();
         // Unknown names draw as `missing`, so these two are all that is needed.
         table.install(&test_bundle(&["white", "missing"]));
         let view = RoomView::new(plan, &mut table);
+        let boards = table.resolve("things/blocked_door");
         let mut list = DrawList::new(&table);
-        view.draw(&mut list, Vec2::ZERO);
+        view.draw(&mut list, Vec2::ZERO, &[], boards);
         assert_eq!(list.finish().len(), expected);
+
+        // Each blocked door adds the boards, and its two cells are still drawn once.
+        let mut list = DrawList::new(&table);
+        view.draw(&mut list, Vec2::ZERO, &doors, boards);
+        assert_eq!(list.finish().len(), expected + doors.len());
         Ok(())
     }
 }

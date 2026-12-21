@@ -1,16 +1,13 @@
-//! A viewer for generated rooms: a loading screen, then one room at a time.
+//! A demo of building the house: a loading screen, then the map.
 
 use std::f32::consts::TAU;
 
 use data::GameData;
 use glam::{Vec2, vec2};
-use rooms::ROOM_SIZE;
 
-use crate::gfx::{DrawList, FontId, SpriteTable, TILE, WHITE};
-use crate::room_view::RoomView;
-
-/// Space around the room, in world pixels.
-const MARGIN: f32 = TILE;
+use crate::gfx::{Camera, DrawList, FontId, SpriteTable, WHITE};
+use crate::map::{Key, Map};
+use crate::map_view::{Screen, ui_scale};
 
 const UI_LAYER: i32 = 100;
 
@@ -20,9 +17,8 @@ pub struct Demo {
     font: FontId,
     rng: fastrand::Rng,
     data: GameData,
-    /// Index into `data.rooms` of the room type on show.
-    current: usize,
-    room: Option<RoomView>,
+    /// Missing while loading.
+    map: Option<Map>,
 }
 
 impl Demo {
@@ -31,58 +27,86 @@ impl Demo {
             font: table.resolve_font("gameboy"),
             rng: fastrand::Rng::with_seed(seed),
             data: GAME_DATA.parse()?,
-            current: 0,
-            room: None,
+            map: None,
         })
     }
 
-    /// The size of the area the demo draws in.
-    pub fn size() -> Vec2 {
-        Vec2::splat(ROOM_SIZE as f32 * TILE + 2.0 * MARGIN)
-    }
-
-    /// Shows a room of a random type; call once the sprites are there.
-    pub fn shuffle(&mut self, table: &mut SpriteTable) {
-        self.current = self.rng.usize(..self.data.rooms.len().max(1));
-        self.regenerate(table);
-    }
-
-    /// Shows the room type `by` places further along the list.
-    pub fn step(&mut self, table: &mut SpriteTable, by: isize) {
-        let count = self.data.rooms.len().max(1) as isize;
-        self.current = (self.current as isize + by).rem_euclid(count) as usize;
-        self.regenerate(table);
-    }
-
-    /// Makes a new instance of the current room type.
-    pub fn regenerate(&mut self, table: &mut SpriteTable) {
-        // Still loading.
-        if table.names_with_prefix("textures/").is_empty() {
-            return;
+    /// Builds the starting map; call once the sprites are there.
+    pub fn start(&mut self, table: &mut SpriteTable) {
+        match Map::new(&self.data, table, self.font, &mut self.rng) {
+            Ok(map) => self.map = Some(map),
+            Err(error) => tracing::error!(%error, "cannot start the map"),
         }
-        let Some(room) = self.data.rooms.get(self.current) else {
-            return;
+    }
+
+    pub fn update(&mut self, dt: f32, viewport: Vec2) {
+        if let Some(map) = &mut self.map {
+            map.update(dt, viewport);
+        }
+    }
+
+    pub fn cursor_moved(&mut self, to: Option<Vec2>, viewport: Vec2) {
+        if let Some(map) = &mut self.map {
+            map.cursor_moved(to, viewport);
+        }
+    }
+
+    /// The left button was pressed.
+    pub fn click(&mut self, table: &mut SpriteTable, viewport: Vec2) {
+        if let Some(map) = &mut self.map
+            && let Err(error) = map.click(&self.data, table, &mut self.rng, viewport)
+        {
+            tracing::error!(%error, "cannot place the room");
+        }
+    }
+
+    /// The right button was pressed or released.
+    pub fn set_dragging(&mut self, dragging: bool) {
+        if let Some(map) = &mut self.map {
+            map.set_dragging(dragging);
+        }
+    }
+
+    pub fn wheel(&mut self, notches: f32, viewport: Vec2) {
+        if let Some(map) = &mut self.map {
+            map.wheel(notches, viewport);
+        }
+    }
+
+    pub fn key(&mut self, key: Key, pressed: bool, repeat: bool, viewport: Vec2) {
+        if let Some(map) = &mut self.map {
+            map.key(key, pressed, repeat, viewport);
+        }
+    }
+
+    pub fn release_all(&mut self) {
+        if let Some(map) = &mut self.map {
+            map.release_all();
+        }
+    }
+
+    /// The cameras for the two lists of [`Self::draw`].
+    pub fn cameras(&self, viewport: Vec2) -> (Camera, Camera) {
+        let scale = ui_scale(viewport);
+        let ui = Camera {
+            center: viewport / (2.0 * scale),
+            zoom: scale,
         };
-        match rooms::generate(&self.data, &room.id, &mut self.rng) {
-            Ok(plan) => {
-                tracing::debug!(room = %plan.room, doors = ?plan.doors, "generated");
-                self.room = Some(RoomView::new(plan, table));
-            }
-            Err(error) => tracing::error!(%error, "cannot generate room"),
-        }
+        let world = self.map.as_ref().map_or(ui, Map::camera);
+        (world, ui)
     }
 
     /// `time` is in seconds.
-    pub fn draw(&self, list: &mut DrawList, time: f32) {
-        match &self.room {
-            Some(room) => self.draw_room(list, room),
-            None => self.draw_loading(list, time),
+    pub fn draw(&self, world: &mut DrawList, ui: &mut DrawList, viewport: Vec2, time: f32) {
+        match &self.map {
+            Some(map) => map.draw(world, ui, &Screen::new(map.camera(), viewport)),
+            None => self.draw_loading(ui, viewport, time),
         }
     }
 
-    fn draw_loading(&self, list: &mut DrawList, time: f32) {
+    fn draw_loading(&self, list: &mut DrawList, viewport: Vec2, time: f32) {
         const DOTS: u32 = 8;
-        let center = Self::size() / 2.0;
+        let center = (viewport / (2.0 * ui_scale(viewport))).round();
         let lead = (time * 1.2).fract() * DOTS as f32;
         for dot in 0..DOTS {
             let angle = dot as f32 / DOTS as f32 * TAU;
@@ -93,20 +117,5 @@ impl Demo {
         }
         let text_pos = center + vec2(-84.0, 100.0);
         list.text(self.font, "LOADING...", text_pos, 3.0, WHITE, UI_LAYER);
-    }
-
-    fn draw_room(&self, list: &mut DrawList, room: &RoomView) {
-        let origin = Vec2::splat(MARGIN);
-        room.draw(list, origin);
-
-        let plan = room.plan();
-        let below = origin.y + ROOM_SIZE as f32 * TILE;
-        // The font has no ampersand.
-        let name = plan.name.replace('&', "and");
-        let title = vec2(MARGIN, below + 6.0);
-        list.text(self.font, &name, title, 3.0, WHITE, UI_LAYER);
-        let help = format!("{}  R:random  arrows:type  space:again", plan.style);
-        let help_pos = vec2(MARGIN, below + 36.0);
-        list.text(self.font, &help, help_pos, 2.0, WHITE, UI_LAYER);
     }
 }

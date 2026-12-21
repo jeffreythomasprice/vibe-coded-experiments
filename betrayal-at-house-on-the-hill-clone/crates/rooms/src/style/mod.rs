@@ -22,6 +22,7 @@ const MAZE_THINGS: ThingRange = ThingRange([2, 4]);
 pub(crate) fn build(
     data: &GameData,
     room: &Room,
+    doors: &[Side],
     rng: &mut fastrand::Rng,
 ) -> Result<Option<RoomPlan>, GenError> {
     let floor = select::texture(data, room, Surface::Floor, rng)?;
@@ -29,24 +30,17 @@ pub(crate) fn build(
     let fill = select::fill(data, room)?;
     let signature = select::thing(data, room, &room.signature)?;
 
-    let count = rng.u32(room.doors.range());
-    let mut doors = match room.layout {
-        Layout::Hallway { .. } => hallway::door_sides(count, rng),
-        _ => any_sides(count, rng),
-    };
-    doors.sort_by_key(|&side| side as u8);
-
-    let mut cells = walls(&doors);
+    let mut cells = walls(doors);
     match &room.layout {
         Layout::Open { .. } | Layout::Grid { .. } => {}
         Layout::Hallway { widths, .. } => {
             let width = rng.choice(widths).map_or(2, |&width| width.into());
-            hallway::carve(&mut cells, &doors, width);
+            hallway::carve(&mut cells, doors, width);
         }
-        Layout::Maze { loops, .. } => maze::carve(&mut cells, &doors, *loops, rng),
+        Layout::Maze { loops, .. } => maze::carve(&mut cells, doors, *loops, rng),
     }
 
-    let mut canvas = Canvas::new(cells, &doors, fill.as_ref());
+    let mut canvas = Canvas::new(cells, doors, fill.as_ref());
     let placed = match &room.layout {
         Layout::Open { things } => open::furnish(
             &mut canvas,
@@ -99,10 +93,21 @@ pub(crate) fn build(
         floor,
         wall,
         fill,
-        doors,
+        doors: doors.to_vec(),
         cells: canvas.cells,
         things: canvas.things,
     }))
+}
+
+/// Which sides of a new room have doors, sorted.
+pub(crate) fn door_sides(room: &Room, rng: &mut fastrand::Rng) -> Vec<Side> {
+    let count = rng.u32(room.doors.range());
+    let mut doors = match room.layout {
+        Layout::Hallway { .. } => hallway::door_sides(count, rng),
+        _ => any_sides(count, rng),
+    };
+    doors.sort_by_key(|&side| side as u8);
+    doors
 }
 
 fn any_sides(count: u32, rng: &mut fastrand::Rng) -> Vec<Side> {

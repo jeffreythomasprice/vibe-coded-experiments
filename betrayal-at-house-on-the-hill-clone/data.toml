@@ -2198,6 +2198,17 @@ placement = "floor"
 size = [1, 1]
 footprint = [1, 1]
 
+# Not furniture: drawn over a door that leads into a wall. No room has its tag, so it is
+# never picked for one.
+[[things]]
+id = "blocked_door"
+name = "Boarded-up Doorway"
+description = "An old wooden door nailed shut with rough planks."
+tags = ["blocked_door"]
+placement = "wall"
+size = [2, 1]
+footprint = [2, 1]
+
 # Textures are the default floor and wall styles for rooms. They are not placeable things.
 # A room can use any texture of the right surface that shares at least one tag with it.
 

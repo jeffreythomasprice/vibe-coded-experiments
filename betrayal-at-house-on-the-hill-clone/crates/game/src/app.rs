@@ -2,23 +2,30 @@
 
 use std::sync::Arc;
 
+use glam::vec2;
 use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::web::WindowAttributesExtWebSys;
 use winit::window::{Window, WindowId};
 
 use crate::demo::Demo;
-use crate::gfx::{Camera, DrawList, LoadedBundle, Renderer, RendererError};
+use crate::gfx::{DrawList, LoadedBundle, Renderer, RendererError, Scene};
 use crate::loader::{LoadError, load_bundle};
+use crate::map::Key;
 
 const CANVAS_ID: &str = "canvas";
 /// The small bundle with what the loading screen needs.
 const BOOT_BUNDLE: &str = "boot";
 const MAIN_BUNDLE: &str = "main";
+/// A touchpad reports pixels; this many make one notch of a wheel.
+const PIXELS_PER_NOTCH: f64 = 100.0;
+/// The longest step taken at once, so a tab coming back does not jump.
+const MAX_STEP: f32 = 0.1;
 
 /// Events the app sends to itself.
 pub enum UserEvent {
@@ -85,19 +92,63 @@ fn now() -> f32 {
         .map_or(0.0, |performance| (performance.now() / 1000.0) as f32)
 }
 
+fn key(code: KeyCode) -> Option<Key> {
+    Some(match code {
+        KeyCode::ArrowLeft => Key::Left,
+        KeyCode::ArrowRight => Key::Right,
+        KeyCode::ArrowUp => Key::Up,
+        KeyCode::ArrowDown => Key::Down,
+        KeyCode::Equal | KeyCode::NumpadAdd => Key::ZoomIn,
+        KeyCode::Minus | KeyCode::NumpadSubtract => Key::ZoomOut,
+        KeyCode::KeyQ => Key::TurnLeft,
+        KeyCode::KeyE => Key::TurnRight,
+        _ => return None,
+    })
+}
+
+/// Keeps the browser's menu from opening on a right click, which drags the map.
+fn suppress_context_menu(canvas: &web_sys::HtmlCanvasElement) {
+    let cancel = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+        event.prevent_default();
+    });
+    match canvas.add_event_listener_with_callback("contextmenu", cancel.as_ref().unchecked_ref()) {
+        // The listener lives as long as the page.
+        Ok(()) => cancel.forget(),
+        Err(error) => tracing::warn!(?error, "could not suppress the context menu"),
+    }
+}
+
 struct Graphics {
     renderer: Renderer,
     demo: Demo,
+    /// When the last frame was drawn, in seconds.
+    last_frame: f32,
 }
 
 impl Graphics {
     /// Returns `false` if nothing could be drawn yet.
     fn draw(&mut self) -> bool {
-        let mut list = DrawList::new(self.renderer.sprites());
-        self.demo.draw(&mut list, now());
-        let quads = list.finish();
-        let camera = Camera::fit(Demo::size(), self.renderer.viewport());
-        self.renderer.render(&quads, &camera)
+        let time = now();
+        let viewport = self.renderer.viewport();
+        self.demo
+            .update((time - self.last_frame).min(MAX_STEP), viewport);
+        self.last_frame = time;
+
+        let mut world = DrawList::new(self.renderer.sprites());
+        let mut ui = DrawList::new(self.renderer.sprites());
+        self.demo.draw(&mut world, &mut ui, viewport, time);
+        let (world, ui) = (world.finish(), ui.finish());
+        let (world_camera, ui_camera) = self.demo.cameras(viewport);
+        self.renderer.render(&[
+            Scene {
+                quads: &world,
+                camera: world_camera,
+            },
+            Scene {
+                quads: &ui,
+                camera: ui_camera,
+            },
+        ])
     }
 }
 
@@ -128,6 +179,7 @@ impl App {
         if canvas.focus().is_err() {
             tracing::debug!("could not focus the canvas");
         }
+        suppress_context_menu(&canvas);
         // winit otherwise cancels every event on the canvas, which covers the page, so F12,
         // the context menu and browser shortcuts stop working. There is nothing to scroll.
         let attributes = Window::default_attributes()
@@ -152,6 +204,54 @@ impl App {
         });
     }
 
+    fn input(&mut self, event: WindowEvent) {
+        let Some(graphics) = &mut self.graphics else {
+            return;
+        };
+        let viewport = graphics.renderer.viewport();
+        match event {
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(code),
+                        state,
+                        repeat,
+                        ..
+                    },
+                ..
+            } => {
+                if let Some(key) = key(code) {
+                    let pressed = state == ElementState::Pressed;
+                    graphics.demo.key(key, pressed, repeat, viewport);
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let at = vec2(position.x as f32, position.y as f32);
+                graphics.demo.cursor_moved(Some(at), viewport);
+            }
+            WindowEvent::CursorLeft { .. } => graphics.demo.cursor_moved(None, viewport),
+            WindowEvent::MouseInput { state, button, .. } => match (button, state) {
+                (MouseButton::Left, ElementState::Pressed) => {
+                    let table = graphics.renderer.sprites_mut();
+                    graphics.demo.click(table, viewport);
+                }
+                (MouseButton::Right, state) => {
+                    graphics.demo.set_dragging(state == ElementState::Pressed);
+                }
+                _ => {}
+            },
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => lines,
+                    MouseScrollDelta::PixelDelta(pixels) => (pixels.y / PIXELS_PER_NOTCH) as f32,
+                };
+                graphics.demo.wheel(notches, viewport);
+            }
+            WindowEvent::Focused(false) => graphics.demo.release_all(),
+            _ => {}
+        }
+    }
+
     fn bundle_loaded(&mut self, name: &str, result: Result<LoadedBundle, LoadError>) {
         // The game can go on without boot, if only to report on the main bundle.
         if name == BOOT_BUNDLE {
@@ -173,7 +273,7 @@ impl App {
         }
         tracing::info!(name, "bundle ready");
         if name == MAIN_BUNDLE {
-            graphics.demo.shuffle(graphics.renderer.sprites_mut());
+            graphics.demo.start(graphics.renderer.sprites_mut());
         }
     }
 }
@@ -229,7 +329,11 @@ impl ApplicationHandler<UserEvent> for App {
                         return;
                     }
                 };
-                self.graphics = Some(Graphics { renderer, demo });
+                self.graphics = Some(Graphics {
+                    renderer,
+                    demo,
+                    last_frame: now(),
+                });
                 self.load(BOOT_BUNDLE, 0);
             }
             UserEvent::BundleLoaded { name, result } => self.bundle_loaded(name, result),
@@ -248,27 +352,6 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                 }
             }
-            WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        physical_key: PhysicalKey::Code(key),
-                        state: ElementState::Pressed,
-                        repeat: false,
-                        ..
-                    },
-                ..
-            } => {
-                if let Some(graphics) = &mut self.graphics {
-                    let table = graphics.renderer.sprites_mut();
-                    match key {
-                        KeyCode::KeyR => graphics.demo.shuffle(table),
-                        KeyCode::ArrowLeft => graphics.demo.step(table, -1),
-                        KeyCode::ArrowRight => graphics.demo.step(table, 1),
-                        KeyCode::Space => graphics.demo.regenerate(table),
-                        _ => {}
-                    }
-                }
-            }
             WindowEvent::RedrawRequested => {
                 if let (Some(graphics), Some(window)) = (&mut self.graphics, &self.window) {
                     if !graphics.draw() {
@@ -278,7 +361,7 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                 }
             }
-            _ => {}
+            event => self.input(event),
         }
     }
 }

@@ -82,14 +82,44 @@ struct CameraUniform {
     scale: [f32; 2],
 }
 
+/// A camera's place on the GPU.
+struct View {
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+fn view(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> View {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("camera"),
+        size: size_of::<CameraUniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("camera"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
+    });
+    View { buffer, bind_group }
+}
+
+/// Quads drawn with one camera.
+pub struct Scene<'a> {
+    pub quads: &'a [Quad],
+    pub camera: Camera,
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
-    camera_buffer: wgpu::Buffer,
-    camera_bind_group: wgpu::BindGroup,
+    /// One per scene.
+    views: [View; 2],
     page_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pages: Vec<wgpu::BindGroup>,
@@ -172,20 +202,7 @@ impl Renderer {
                 },
             ],
         });
-        let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera"),
-            size: size_of::<CameraUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("camera"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
-        });
+        let views = [view(&device, &camera_layout), view(&device, &camera_layout)];
         // Nearest: pixel art.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         let pipeline = sprite_pipeline(&device, config.format, &camera_layout, &page_layout);
@@ -198,8 +215,7 @@ impl Renderer {
             queue,
             config,
             pipeline,
-            camera_buffer,
-            camera_bind_group,
+            views,
             page_layout,
             sampler,
             pages: Vec::new(),
@@ -301,27 +317,33 @@ impl Renderer {
         self.surface.configure(&self.device, &self.config);
     }
 
-    /// Writes the camera and instances for this frame.
-    fn upload(&mut self, quads: &[Quad], camera: &Camera) {
+    /// Writes the cameras and instances for this frame.
+    fn upload(&mut self, scenes: &[Scene<'_>; 2]) {
         let viewport = self.viewport();
-        let uniform = CameraUniform {
-            top_left: camera.top_left(viewport).to_array(),
-            scale: (2.0 * camera.zoom / viewport).to_array(),
-        };
-        self.queue
-            .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+        for (scene, view) in scenes.iter().zip(&self.views) {
+            let uniform = CameraUniform {
+                top_left: scene.camera.top_left(viewport).to_array(),
+                scale: (2.0 * scene.camera.zoom / viewport).to_array(),
+            };
+            self.queue
+                .write_buffer(&view.buffer, 0, bytemuck::bytes_of(&uniform));
+        }
 
-        let instances: Vec<Instance> = quads.iter().map(Instance::from).collect();
+        let instances: Vec<Instance> = scenes
+            .iter()
+            .flat_map(|scene| scene.quads)
+            .map(Instance::from)
+            .collect();
         let bytes: &[u8] = bytemuck::cast_slice(&instances);
         if bytes.len() as u64 > self.instances.size() {
-            self.instances = instance_buffer(&self.device, quads.len().next_power_of_two());
+            self.instances = instance_buffer(&self.device, instances.len().next_power_of_two());
         }
         self.queue.write_buffer(&self.instances, 0, bytes);
     }
 
-    /// Draws `quads` in order. Returns `false` if the surface had to be reconfigured
-    /// and nothing was drawn.
-    pub fn render(&mut self, quads: &[Quad], camera: &Camera) -> bool {
+    /// Draws the scenes, each over the last, and their quads in order. Returns `false` if
+    /// the surface had to be reconfigured and nothing was drawn.
+    pub fn render(&mut self, scenes: &[Scene<'_>; 2]) -> bool {
         use wgpu::CurrentSurfaceTexture as Current;
 
         let frame = match self.surface.get_current_texture() {
@@ -341,7 +363,7 @@ impl Renderer {
             }
         };
 
-        self.upload(quads, camera);
+        self.upload(scenes);
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -363,13 +385,17 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.camera_bind_group, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
-            for (page, range) in batches(quads) {
-                if let Some(bind_group) = self.pages.get(page) {
-                    pass.set_bind_group(1, bind_group, &[]);
-                    pass.draw(0..6, range);
+            let mut first = 0;
+            for (scene, view) in scenes.iter().zip(&self.views) {
+                pass.set_bind_group(0, &view.bind_group, &[]);
+                for (page, range) in batches(scene.quads) {
+                    if let Some(bind_group) = self.pages.get(page) {
+                        pass.set_bind_group(1, bind_group, &[]);
+                        pass.draw(0..6, range.start + first..range.end + first);
+                    }
                 }
+                first += scene.quads.len() as u32;
             }
         }
         self.queue.submit([encoder.finish()]);

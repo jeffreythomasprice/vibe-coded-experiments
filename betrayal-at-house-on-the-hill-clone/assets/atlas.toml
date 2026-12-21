@@ -8,7 +8,7 @@ padding = 1        # edge pixels repeated around every region, against bleeding
 [[bundle]]
 name = "boot"
 builtin = ["white", "missing"]
-fonts = [{ name = "gameboy", file = "assets/fonts/Early GameBoy/Early GameBoy.ttf", px = 8, chars = " -~", pixel = true }]
+fonts = [{ name = "gameboy", file = "assets/fonts/Early GameBoy/Early GameBoy.ttf", px = 8, chars = " -~", pixel = true, fallback = { file = "assets/fonts/Intel One Mono/IntelOneMono-Regular.ttf", px = 10, replace = "()[]<>|~" } }]
 
 [[bundle]]
 name = "main"

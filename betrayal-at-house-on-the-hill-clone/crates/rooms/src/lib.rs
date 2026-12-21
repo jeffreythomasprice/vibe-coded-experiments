@@ -9,7 +9,7 @@ mod path;
 mod select;
 mod style;
 
-use data::{Fill, GameData, Placement, Surface};
+use data::{Fill, GameData, Placement, Room, Surface};
 
 pub use grid::{Grid, Side};
 pub use path::is_connected;
@@ -78,19 +78,45 @@ pub enum GenError {
     NoSpaceForSignature(String),
 }
 
+fn room<'a>(data: &'a GameData, room_id: &str) -> Result<&'a Room, GenError> {
+    data.rooms
+        .iter()
+        .find(|room| room.id == room_id)
+        .ok_or_else(|| GenError::UnknownRoom(room_id.to_owned()))
+}
+
+/// Chooses which sides of a new room of this type have doors, sorted clockwise from north.
+pub fn roll_doors(
+    data: &GameData,
+    room_id: &str,
+    rng: &mut fastrand::Rng,
+) -> Result<Vec<Side>, GenError> {
+    Ok(style::door_sides(room(data, room_id)?, rng))
+}
+
 /// Makes a new instance of the room with id `room_id`.
 pub fn generate(
     data: &GameData,
     room_id: &str,
     rng: &mut fastrand::Rng,
 ) -> Result<RoomPlan, GenError> {
-    let room = data
-        .rooms
-        .iter()
-        .find(|room| room.id == room_id)
-        .ok_or_else(|| GenError::UnknownRoom(room_id.to_owned()))?;
+    let doors = roll_doors(data, room_id, rng)?;
+    generate_with_doors(data, room_id, &doors, rng)
+}
+
+/// Makes a new instance of a room with doors on exactly these sides.
+pub fn generate_with_doors(
+    data: &GameData,
+    room_id: &str,
+    doors: &[Side],
+    rng: &mut fastrand::Rng,
+) -> Result<RoomPlan, GenError> {
+    let room = room(data, room_id)?;
+    let mut doors = doors.to_vec();
+    doors.sort_by_key(|&side| side as u8);
+    doors.dedup();
     for _ in 0..ATTEMPTS {
-        if let Some(plan) = style::build(data, room, rng)? {
+        if let Some(plan) = style::build(data, room, &doors, rng)? {
             return Ok(plan);
         }
     }

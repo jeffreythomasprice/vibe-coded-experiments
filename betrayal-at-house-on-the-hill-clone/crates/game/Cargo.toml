@@ -7,9 +7,11 @@ publish.workspace = true
 [dependencies]
 atlas.workspace = true
 bytemuck.workspace = true
+camera.workspace = true
 data.workspace = true
 fastrand.workspace = true
 glam.workspace = true
+house.workspace = true
 rooms.workspace = true
 thiserror.workspace = true
 toml.workspace = true
@@ -27,6 +29,8 @@ web-sys = { workspace = true, features = [
     "ColorSpaceConversion",
     "Document",
     "Element",
+    "Event",
+    "EventTarget",
     "HtmlCanvasElement",
     "HtmlElement",
     "ImageBitmap",

@@ -49,6 +49,25 @@ pub enum Side {
 impl Side {
     pub const ALL: [Self; 4] = [Self::North, Self::East, Self::South, Self::West];
 
+    pub fn opposite(self) -> Self {
+        self.turned(2)
+    }
+
+    /// This side after turning its room clockwise by quarter turns.
+    pub fn turned(self, quarter_turns: u8) -> Self {
+        Self::ALL[(self as usize + usize::from(quarter_turns % 4)) % 4]
+    }
+
+    /// The `(x, y)` step to the neighbour on this side, with y pointing down.
+    pub fn offset(self) -> (i32, i32) {
+        match self {
+            Self::North => (0, -1),
+            Self::East => (1, 0),
+            Self::South => (0, 1),
+            Self::West => (-1, 0),
+        }
+    }
+
     /// The `(col, row)` cells of the door in this side's wall.
     pub fn door_cells(self) -> [(u32, u32); 2] {
         self.middle(0, ROOM_SIZE - 1)

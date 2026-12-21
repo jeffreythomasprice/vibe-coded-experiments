@@ -93,7 +93,8 @@ fn pngs(dir: &Path) -> Result<Vec<PathBuf>, PackError> {
     Ok(paths)
 }
 
-fn up_to_date(config: &AtlasConfig, config_path: &Path, out: &Path) -> Result<bool, PackError> {
+/// Every file that the atlases are made from.
+fn inputs(config: &AtlasConfig, config_path: &Path) -> Result<Vec<PathBuf>, PackError> {
     let mut inputs = vec![config_path.to_owned()];
     // A rebuilt packer may pack differently.
     if let Ok(packer) = std::env::current_exe() {
@@ -105,10 +106,17 @@ fn up_to_date(config: &AtlasConfig, config_path: &Path, out: &Path) -> Result<bo
             inputs.push(PathBuf::from(&source.dir));
             inputs.extend(pngs(Path::new(&source.dir))?);
         }
-        inputs.extend(bundle.fonts.iter().map(|font| PathBuf::from(&font.file)));
+        for font in &bundle.fonts {
+            inputs.push(PathBuf::from(&font.file));
+            inputs.extend(font.fallback.iter().map(|f| PathBuf::from(&f.file)));
+        }
     }
+    Ok(inputs)
+}
+
+fn up_to_date(config: &AtlasConfig, config_path: &Path, out: &Path) -> Result<bool, PackError> {
     let mut newest = SystemTime::UNIX_EPOCH;
-    for input in &inputs {
+    for input in &inputs(config, config_path)? {
         newest = newest.max(modified(input)?);
     }
     Ok(config.bundle.iter().all(|bundle| {
@@ -217,4 +225,25 @@ fn remove_old_pages(out: &Path, bundle: &str) -> Result<(), PackError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fallback_font_is_an_input() -> Result<(), Box<dyn std::error::Error>> {
+        let config: AtlasConfig = toml::from_str(
+            r#"
+                page_size = 64
+                padding = 0
+                [[bundle]]
+                name = "boot"
+                fonts = [{ name = "a", file = "a.ttf", px = 8, chars = "a", fallback = { file = "b.ttf" } }]
+            "#,
+        )?;
+        let inputs = inputs(&config, Path::new("atlas.toml"))?;
+        assert!(inputs.contains(&PathBuf::from("b.ttf")));
+        Ok(())
+    }
 }

@@ -102,3 +102,31 @@ fn an_unknown_room_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(result, Err(GenError::UnknownRoom(_))));
     Ok(())
 }
+
+#[test]
+fn given_doors_are_kept_however_the_room_is_turned() -> Result<(), Box<dyn std::error::Error>> {
+    let data: GameData = include_str!("../../../data.toml").parse()?;
+    for room in &data.rooms {
+        let mut rng = fastrand::Rng::with_seed(7);
+        let doors = roll_doors(&data, &room.id, &mut rng)?;
+        for turns in 0..4 {
+            let mut turned: Vec<Side> = doors.iter().map(|side| side.turned(turns)).collect();
+            turned.sort_by_key(|&side| side as u8);
+            let plan = generate_with_doors(&data, &room.id, &turned, &mut rng)?;
+            assert_eq!(plan.doors, turned, "{}", room.id);
+            check(&data, &plan, &format!("{} turned {turns}", room.id));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sides_turn_clockwise() {
+    assert_eq!(Side::North.turned(1), Side::East);
+    assert_eq!(Side::West.turned(1), Side::North);
+    for side in Side::ALL {
+        assert_eq!(side.opposite().opposite(), side);
+        let (x, y) = side.offset();
+        assert_eq!(side.opposite().offset(), (-x, -y));
+    }
+}

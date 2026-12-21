@@ -83,6 +83,18 @@ impl Layout {
     }
 }
 
+impl Area {
+    /// The name shown to players.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Grounds => "Grounds",
+            Self::GroundFloor => "Ground Floor",
+            Self::SecondFloor => "Second Floor",
+            Self::Basement => "Basement",
+        }
+    }
+}
+
 impl Placement {
     /// The name used in `data.toml`.
     pub fn as_str(self) -> &'static str {

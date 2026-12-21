@@ -9,8 +9,10 @@ publish = false
 
 [workspace.dependencies]
 atlas = { path = "crates/atlas" }
+camera = { path = "crates/camera" }
 data = { path = "crates/data" }
 game = { path = "crates/game" }
+house = { path = "crates/house" }
 rooms = { path = "crates/rooms" }
 schema-gen = { path = "crates/schema-gen" }
 

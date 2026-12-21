@@ -175,6 +175,7 @@ dependencies = [
  "etagere",
  "fontdue",
  "image",
+ "json-serde",
  "schema-gen",
  "serde",
  "serde_json",
@@ -324,6 +325,13 @@ dependencies = [
  "rustix 0.38.44",
  "wayland-backend",
  "wayland-client",
+]
+
+[[package]]
+name = "camera"
+version = "0.1.0"
+dependencies = [
+ "glam",
 ]
 
 [[package]]
@@ -773,9 +781,11 @@ version = "0.1.0"
 dependencies = [
  "atlas",
  "bytemuck",
+ "camera",
  "data",
  "fastrand",
  "glam",
+ "house",
  "js-sys",
  "rooms",
  "serde_json",
@@ -937,6 +947,17 @@ name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
+
+[[package]]
+name = "house"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "fastrand",
+ "rooms",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "image"
