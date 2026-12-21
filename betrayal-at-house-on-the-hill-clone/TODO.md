@@ -10,5 +10,7 @@ make sure existing code uses these elements whenever relevant, e.g. the characte
 event and item cards
 
 
-Each 
-stats, like the board game
+stat checks
+
+
+combat

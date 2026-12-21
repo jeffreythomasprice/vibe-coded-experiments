@@ -16,6 +16,7 @@ house = { path = "crates/house" }
 mobs = { path = "crates/mobs" }
 rooms = { path = "crates/rooms" }
 schema-gen = { path = "crates/schema-gen" }
+stats = { path = "crates/stats" }
 
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }

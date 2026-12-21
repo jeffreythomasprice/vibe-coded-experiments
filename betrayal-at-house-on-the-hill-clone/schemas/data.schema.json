@@ -4,8 +4,10 @@
   "description": "The game content in `data.toml`, shared by the game and the tools.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["characters", "rooms", "things", "textures"],
+  "required": ["characters", "rooms", "things", "textures", "stats", "icons"],
   "properties": {
+    "stats": { "$ref": "#/definitions/StatRules" },
+    "icons": { "type": "array", "items": { "$ref": "#/definitions/Icon" } },
     "characters": { "type": "array", "items": { "$ref": "#/definitions/Character" } },
     "rooms": { "type": "array", "items": { "$ref": "#/definitions/Room" } },
     "things": { "type": "array", "items": { "$ref": "#/definitions/Thing" } },
@@ -16,7 +18,7 @@
       "description": "Someone a player can be.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "age", "description", "appearance"],
+      "required": ["id", "name", "age", "description", "appearance", "stats"],
       "properties": {
         "id": { "description": "Lower case words joined by `_`, used in file names.", "type": "string" },
         "name": { "type": "string" },
@@ -25,7 +27,54 @@
         "appearance": {
           "description": "What they look like, for the image prompts: build, face, hair, clothes, one held item and colors. No pink or purple, which the sprite cutter removes.",
           "type": "string"
-        }
+        },
+        "stats": { "$ref": "#/definitions/StatPreferences" }
+      }
+    },
+    "Quality": {
+      "description": "How high a character's stat track tends to run.",
+      "type": "string",
+      "enum": ["good", "average", "poor"]
+    },
+    "StatPreferences": {
+      "description": "Which quality of track a character gets for each stat.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["might", "speed", "sanity", "knowledge"],
+      "properties": {
+        "might": { "$ref": "#/definitions/Quality" },
+        "speed": { "$ref": "#/definitions/Quality" },
+        "sanity": { "$ref": "#/definitions/Quality" },
+        "knowledge": { "$ref": "#/definitions/Quality" }
+      }
+    },
+    "Bounds": {
+      "description": "A `[min, max]` that a stat value is drawn from.",
+      "type": "array",
+      "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "StatRange": {
+      "description": "Where the ends of a stat track fall.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lowest", "highest"],
+      "properties": {
+        "lowest": { "$ref": "#/definitions/Bounds" },
+        "highest": { "$ref": "#/definitions/Bounds" }
+      }
+    },
+    "StatRules": {
+      "description": "How stat tracks are rolled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["length", "good", "average", "poor"],
+      "properties": {
+        "length": { "description": "How many values a track has above death.", "type": "integer", "format": "uint32", "minimum": 2 },
+        "good": { "$ref": "#/definitions/StatRange" },
+        "average": { "$ref": "#/definitions/StatRange" },
+        "poor": { "$ref": "#/definitions/StatRange" }
       }
     },
     "Area": {
@@ -204,6 +253,17 @@
           "minItems": 2,
           "maxItems": 2
         }
+      }
+    },
+    "Icon": {
+      "description": "A symbol drawn in the interface, one tile square.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description"],
+      "properties": {
+        "id": { "description": "Lower case words joined by `_`, unlike any thing id.", "type": "string" },
+        "name": { "type": "string" },
+        "description": { "description": "What it looks like, for the image prompt.", "type": "string" }
       }
     },
     "Surface": {

@@ -45,6 +45,16 @@ pub enum Invalid {
     Doors { room: String, min: u32, max: u32 },
     #[error("{room}: things must have min <= max, not [{min}, {max}]")]
     Things { room: String, min: u32, max: u32 },
+    #[error("stats: {name} must be a [min, max], not [{min}, {max}]")]
+    StatBounds {
+        name: &'static str,
+        min: u32,
+        max: u32,
+    },
+    #[error("stats: the highest values of {0} tracks may be below the lowest")]
+    StatOrder(&'static str),
+    #[error("stats: a track needs at least 2 values, not {0}")]
+    StatLength(u32),
 }
 
 impl DoorCount {
@@ -125,6 +135,24 @@ impl GameData {
 
     /// Checks what deserializing does not.
     fn validate(&self) -> Result<(), Invalid> {
+        let stats = &self.stats;
+        if stats.length < 2 {
+            return Err(Invalid::StatLength(stats.length));
+        }
+        for (name, range) in [
+            ("good", &stats.good),
+            ("average", &stats.average),
+            ("poor", &stats.poor),
+        ] {
+            for &Bounds([min, max]) in [&range.lowest, &range.highest] {
+                if min > max {
+                    return Err(Invalid::StatBounds { name, min, max });
+                }
+            }
+            if range.highest.0[0] < range.lowest.0[1] {
+                return Err(Invalid::StatOrder(name));
+            }
+        }
         for room in &self.rooms {
             let (min, max) = room.doors.range().into_inner();
             if min < 1 || min > max || max > MAX_DOORS {
@@ -199,6 +227,25 @@ mod tests {
     }
 
     #[test]
+    fn icons_have_file_names_of_their_own() -> Result<(), ParseError> {
+        let data = real()?;
+        for (i, icon) in data.icons.iter().enumerate() {
+            let id = &icon.id;
+            assert!(
+                !id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{id}: bad id"
+            );
+            // Things and icons share the folder of raw sheets.
+            assert!(
+                data.icons[..i].iter().all(|other| &other.id != id)
+                    && data.things.iter().all(|thing| &thing.id != id),
+                "{id} is used twice"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rooms_only_name_what_exists() -> Result<(), ParseError> {
         let data = real()?;
         let texture = |id: &str, surfaces: &[Surface]| {
@@ -263,9 +310,12 @@ mod tests {
     fn door_counts() -> Result<(), ParseError> {
         let parse = |doors: &str| {
             format!(
-                "characters = []\nthings = []\ntextures = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
+                "characters = []\nthings = []\ntextures = []\nicons = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
                  areas = []\ndescription = \"\"\ntags = []\nsignature = \"\"\n\
-                 doors = {doors}\nlayout = {{ style = \"open\" }}\n"
+                 doors = {doors}\nlayout = {{ style = \"open\" }}\n[stats]\nlength = 8\n\
+                 good = {{ lowest = [2, 3], highest = [7, 8] }}\n\
+                 average = {{ lowest = [2, 3], highest = [5, 6] }}\n\
+                 poor = {{ lowest = [1, 2], highest = [4, 5] }}\n"
             )
             .parse::<GameData>()
             .map(|data| {

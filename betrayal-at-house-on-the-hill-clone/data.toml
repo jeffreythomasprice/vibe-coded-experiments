@@ -1,12 +1,32 @@
 #:schema ./schemas/data.schema.json
 
 # The cast. `appearance` is what the portrait and board sprites are drawn from.
+# How good, average and poor stat tracks are rolled. A track has `length` values above death;
+# its first and last are drawn from `lowest` and `highest`.
+[stats]
+length = 8
+good = { lowest = [2, 3], highest = [7, 8] }
+average = { lowest = [2, 3], highest = [5, 6] }
+poor = { lowest = [1, 2], highest = [4, 5] }
+
+# Symbols for the interface. The arrow is white so that the game can tint it.
+[[icons]]
+id = "skull"
+name = "Skull"
+description = "A small grinning human skull seen from the front, bone white with large black eye sockets and a row of teeth."
+
+[[icons]]
+id = "arrow"
+name = "Arrow"
+description = "A thick, simple arrow pointing straight down: a short wide shaft above a broad triangular head. Solid pure white all over, with no other color inside the outline."
+
 [[characters]]
 id = "tobias_wren"
 name = "Tobias Wren"
 age = 12
 description = "A patrol leader who came to the house to earn a badge for bravery."
 appearance = "A skinny, freckled twelve-year-old boy with messy brown hair and a wary, determined face. Olive green scout shirt with patches, a red neckerchief, brown shorts, tall socks and boots. Holds a heavy metal flashlight."
+stats = { might = "average", speed = "good", sanity = "average", knowledge = "poor" }
 
 [[characters]]
 id = "kenji_mori"
@@ -14,6 +34,7 @@ name = "Kenji Mori"
 age = 13
 description = "He collects specimens, and heard this house has insects nobody has named."
 appearance = "A small thirteen-year-old Japanese boy with a neat black bowl haircut and big round glasses, curious and unafraid. Mustard yellow sweater vest over a white collared shirt, grey trousers. Holds a glass jar with green beetles in it."
+stats = { might = "poor", speed = "average", sanity = "average", knowledge = "good" }
 
 [[characters]]
 id = "lottie_marchand"
@@ -21,6 +42,7 @@ name = "Lottie Marchand"
 age = 9
 description = "She followed her dog through a gap in the fence and has not found it yet."
 appearance = "A nine-year-old Black girl with two round pigtails tied with red ribbons and a bright, stubborn face. Faded yellow dress with a white collar, white socks and black buckle shoes. Holds a coiled skipping rope with wooden handles."
+stats = { might = "poor", speed = "good", sanity = "average", knowledge = "poor" }
 
 [[characters]]
 id = "elsa_lindqvist"
@@ -28,6 +50,7 @@ name = "Elsa Lindqvist"
 age = 8
 description = "Her doll told her the way here. It has been very quiet since."
 appearance = "A tiny eight-year-old girl with long, straight pale blonde hair, very pale skin and wide, hollow, unblinking eyes. Long off-white nightgown, dark blue cardigan, bare feet. Clutches a porcelain doll in a dark red dress to her chest."
+stats = { might = "poor", speed = "average", sanity = "good", knowledge = "poor" }
 
 [[characters]]
 id = "father_crane"
@@ -35,6 +58,7 @@ name = "Father Aldous Crane"
 age = 62
 description = "He was asked to bless the house. Nobody remembers who asked."
 appearance = "A tall, gaunt priest of sixty-two with thinning grey hair, heavy grey eyebrows, a lined, weary face and a grave mouth. Long black cassock, white clerical collar, black shoes. Holds up a tarnished brass crucifix."
+stats = { might = "average", speed = "poor", sanity = "good", knowledge = "average" }
 
 [[characters]]
 id = "edmund_hale"
@@ -42,6 +66,7 @@ name = "Prof. Edmund Hale"
 age = 57
 description = "A historian who has spent nine years on the family that built the house."
 appearance = "A portly professor of fifty-seven, bald on top with bushy grey side hair and a full grey moustache, small gold spectacles. Brown tweed jacket with leather elbow patches, dark green waistcoat, red bow tie. Holds a thick leather-bound book."
+stats = { might = "poor", speed = "average", sanity = "poor", knowledge = "good" }
 
 [[characters]]
 id = "bull_kowalski"
@@ -49,6 +74,7 @@ name = "\"Bull\" Kowalski"
 age = 26
 description = "A dock worker who took a bet that he could spend one night inside."
 appearance = "A huge, broad-shouldered man of twenty-six with a square jaw, a bent nose, dark stubble and a kind but guarded look. Grey flat cap, off-white shirt with rolled sleeves, dark red braces, brown work trousers and boots. Grips an iron crowbar."
+stats = { might = "good", speed = "average", sanity = "average", knowledge = "poor" }
 
 [[characters]]
 id = "dash_reed"
@@ -56,6 +82,7 @@ name = "Marcus \"Dash\" Reed"
 age = 20
 description = "The fastest man on the college team, which he expects to matter tonight."
 appearance = "A lean, athletic Black man of twenty with close-cropped hair and a confident half grin. Dark red letterman jacket with cream sleeves, grey track trousers, white sneakers. A steel stopwatch hangs from a cord in his hand."
+stats = { might = "good", speed = "good", sanity = "poor", knowledge = "average" }
 
 [[characters]]
 id = "madame_voss"
@@ -63,6 +90,7 @@ name = "Madame Esmeralda Voss"
 age = 40
 description = "A medium who has faked many seances and dreads that this one is real."
 appearance = "A woman of forty with olive skin, dark curly hair, heavily lined dark eyes and a knowing look. Deep green headscarf and fringed shawl, long dark red skirt, gold hoop earrings and bangles. Cradles a pale blue crystal ball."
+stats = { might = "poor", speed = "average", sanity = "poor", knowledge = "good" }
 
 [[characters]]
 id = "rosa_delgado"
@@ -70,6 +98,7 @@ name = "Rosa Delgado"
 age = 44
 description = "A bookseller returning a parcel of letters that should never have been opened."
 appearance = "A sturdy Latina woman of forty-four with greying black hair in a loose bun and a sharp, patient face, reading glasses on a chain round her neck. Rust orange knitted cardigan, cream blouse, long dark brown skirt, flat shoes. Holds up a lit iron lantern."
+stats = { might = "average", speed = "average", sanity = "good", knowledge = "average" }
 
 [[characters]]
 id = "victoria_ashcombe"
@@ -77,6 +106,7 @@ name = "Victoria Ashcombe"
 age = 18
 description = "The house is part of her inheritance, and she means to see what it is worth."
 appearance = "A poised young woman of eighteen with sleek auburn hair in finger waves, arched brows and a cool, haughty look. Deep crimson coat with a black fur collar, pearl necklace, black gloves and heeled shoes. Holds a small gold compact mirror."
+stats = { might = "average", speed = "good", sanity = "poor", knowledge = "average" }
 
 [[characters]]
 id = "nell_fairweather"
@@ -84,6 +114,7 @@ name = "Nell Fairweather"
 age = 21
 description = "She says she has never been here before, but she knows where the stairs are."
 appearance = "A slight young woman of twenty-one with a sharp black bob, pale face, dark shadowed eyes and a guarded expression. Long slate grey coat with the collar turned up, black boots. Cups a lit white candle on a brass holder."
+stats = { might = "poor", speed = "average", sanity = "average", knowledge = "good" }
 
 [[rooms]]
 id = "front_gate"

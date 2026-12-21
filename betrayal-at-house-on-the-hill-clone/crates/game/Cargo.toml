@@ -14,6 +14,7 @@ glam.workspace = true
 house.workspace = true
 mobs.workspace = true
 rooms.workspace = true
+stats.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true

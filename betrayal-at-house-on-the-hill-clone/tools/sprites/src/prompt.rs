@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use data::{Character, Placement, Surface, Texture, Thing};
+use data::{Character, Icon, Placement, Surface, Texture, Thing};
 
 use crate::palette::Style;
 
@@ -110,6 +110,49 @@ chunky pixels, a bold dark outline, simple readable shapes, very little detail, 
 Draw exactly {count} items, one per cell, never the same item twice.
 What to draw in each cell. These lines are instructions, not captions:
 the image must contain no writing of any kind and no lines between cells.
+{cells}"
+    )
+}
+
+/// Symbols for the interface, drawn flat rather than as objects in a room.
+pub(crate) fn icon_prompt(icons: &[&Icon], cols: u32, rows: u32, notes: &Notes) -> String {
+    let count = icons.len();
+    let cells: Vec<_> = icons
+        .iter()
+        .zip(0u32..)
+        .map(|(icon, i)| {
+            format!(
+                "- row {}, column {}: {}. {}",
+                i / cols + 1,
+                i % cols + 1,
+                icon.name.to_lowercase(),
+                notes.get(&icon.id).unwrap_or(&icon.description),
+            )
+        })
+        .collect();
+    let cells = cells.join("\n");
+    let layout = if count > 1 {
+        format!(
+            "Layout: {cols} columns by {rows} rows of equal cells, one symbol centered in each cell,\n\
+             with a wide empty margin so that symbols never touch each other or cross cells."
+        )
+    } else {
+        "Layout: exactly one symbol, large and centered, with a wide empty margin.".to_owned()
+    };
+    format!(
+        "Interface icons for a retro haunted-house video game, drawn as flat digital pixel art.
+
+{layout}
+The whole background is one perfectly flat pure magenta (#FF00FF) digital fill:
+no gradient, texture, lighting, cast shadow, grid lines, borders, frames, text or numbers.
+
+Art: each icon is {ART_PIXELS} by {ART_PIXELS} game pixels, drawn with large square chunky pixels, a bold
+black outline, a very simple shape that reads at a small size, no anti-aliasing.
+View: straight on and completely flat, with no perspective or depth.
+Never use pink, magenta or purple in any icon.
+
+Draw exactly {count} icons, one per cell, never the same icon twice.
+What to draw in each cell. These lines are instructions, not captions:
 {cells}"
     )
 }

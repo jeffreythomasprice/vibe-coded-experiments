@@ -9,6 +9,8 @@ use crate::map_view::ui_scale;
 /// The most of the window it takes, along each axis.
 const SHARE: f32 = 0.3;
 const MAX_WIDTH: f32 = 320.0;
+/// How far the minimap's backing reaches past it.
+pub(crate) const MINIMAP_PAD: f32 = 4.0;
 /// Space to the right of it and above it.
 const RIGHT: f32 = 8.0;
 const TOP: f32 = 8.0;

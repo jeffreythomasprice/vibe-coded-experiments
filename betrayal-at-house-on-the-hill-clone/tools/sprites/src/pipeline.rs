@@ -5,10 +5,10 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use data::{GameData, Texture, Thing};
+use data::{GameData, Icon, Texture, Thing};
 
 use crate::palette::Style;
-use crate::plan::{Sheet, plan};
+use crate::plan::{Sheet, plan, plan_icons};
 use crate::sheet::{Manifest, Reference, Request};
 use crate::{
     Paths, SpriteError, character, create_dir, files, io_error, pngs, review, slice, texture,
@@ -35,6 +35,30 @@ fn missing_things<'a>(paths: &Paths, data: &'a GameData) -> Result<Vec<&'a Thing
         .collect())
 }
 
+fn missing_icons<'a>(paths: &Paths, data: &'a GameData) -> Result<Vec<&'a Icon>, SpriteError> {
+    let covered = covered(paths)?;
+    Ok(data
+        .icons
+        .iter()
+        .filter(|icon| !covered.contains(&icon.id))
+        .collect())
+}
+
+fn icon_sheets(icons: &[&Icon], single: bool) -> Result<Vec<Sheet>, SpriteError> {
+    let ids: Vec<String> = icons.iter().map(|icon| icon.id.clone()).collect();
+    if single {
+        return Ok(ids
+            .into_iter()
+            .map(|id| Sheet {
+                size: [1, 1],
+                cols: 1,
+                ids: vec![id],
+            })
+            .collect());
+    }
+    plan_icons(&ids)
+}
+
 fn missing_textures<'a>(paths: &Paths, data: &'a GameData) -> Vec<&'a Texture> {
     data.textures
         .iter()
@@ -50,6 +74,9 @@ pub fn plan_text(paths: &Paths) -> Result<String, SpriteError> {
         let [w, h] = sheet.size;
         // Writing to a String cannot fail.
         let _ = writeln!(text, "{w}x{h} cols={}: {}", sheet.cols, sheet.ids.join(" "));
+    }
+    for sheet in icon_sheets(&missing_icons(paths, &data)?, false)? {
+        let _ = writeln!(text, "icons cols={}: {}", sheet.cols, sheet.ids.join(" "));
     }
     let _ = writeln!(text, "textures: {}", missing_textures(paths, &data).len());
     for work in character::missing(paths, &data.characters)? {
@@ -73,6 +100,10 @@ enum Job<'a> {
         sheet: Sheet,
         out: PathBuf,
     },
+    IconSheet {
+        sheet: Sheet,
+        out: PathBuf,
+    },
     Texture(&'a Texture),
 }
 
@@ -80,7 +111,7 @@ impl Job<'_> {
     fn label(&self) -> String {
         match self {
             Self::Character { work, .. } => work.character.id.clone(),
-            Self::Sheet { sheet, .. } => sheet.ids.join(" "),
+            Self::Sheet { sheet, .. } | Self::IconSheet { sheet, .. } => sheet.ids.join(" "),
             Self::Texture(t) => t.id.clone(),
         }
     }
@@ -99,6 +130,9 @@ impl Job<'_> {
                 )?
                 .generate(out, ATTEMPTS)?;
             }
+            Self::IconSheet { sheet, out } => {
+                Request::icons(paths, data, &sheet.ids, sheet.cols)?.generate(out, ATTEMPTS)?;
+            }
             Self::Texture(t) => {
                 texture::generate(paths, t, ATTEMPTS)?;
             }
@@ -116,17 +150,30 @@ fn next_number(folder: &Path) -> Result<u32, SpriteError> {
     Ok(used.map_or(1, |n: u32| n + 1))
 }
 
+/// What a build is to draw.
+#[derive(Default)]
+struct Wanted<'a> {
+    things: Vec<&'a Thing>,
+    textures: Vec<&'a Texture>,
+    icons: Vec<&'a Icon>,
+    characters: Vec<character::Work<'a>>,
+}
+
 /// Runs the model calls, `jobs` at a time. A failed call is logged, not fatal, so that
 /// the rest of the paid-for work still gets processed.
 fn generate_all(
     paths: &Paths,
     data: &GameData,
-    things: &[&Thing],
-    textures: &[&Texture],
-    characters: Vec<character::Work>,
+    wanted: Wanted,
     jobs: usize,
     single: bool,
 ) -> Result<(), SpriteError> {
+    let Wanted {
+        things,
+        textures,
+        icons,
+        characters,
+    } = wanted;
     let sheets = if single {
         things
             .iter()
@@ -137,15 +184,21 @@ fn generate_all(
             })
             .collect()
     } else {
-        plan(things)?
+        plan(&things)?
     };
-    let work: Vec<Job> = sheets
-        .into_iter()
+    let icon_sheets = icon_sheets(&icons, single)?;
+    let things_and_icons = (sheets.into_iter().map(|sheet| (sheet, false)))
+        .chain(icon_sheets.into_iter().map(|sheet| (sheet, true)));
+    let work: Vec<Job> = things_and_icons
         .zip(next_number(&paths.raw)?..)
-        .map(|(sheet, n)| {
+        .map(|((sheet, icons), n)| {
             let [w, h] = sheet.size;
             let out = paths.raw.join(format!("{n:04}-{w}x{h}"));
-            Job::Sheet { sheet, out }
+            if icons {
+                Job::IconSheet { sheet, out }
+            } else {
+                Job::Sheet { sheet, out }
+            }
         })
         .chain(textures.iter().map(|&t| Job::Texture(t)))
         .chain(
@@ -216,6 +269,8 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
             tracing::warn!(path = %sheet.display(), "skipping a sheet with no manifest");
         }
     }
+    let icons = cut.take(data.icons.iter().map(|icon| icon.id.as_str()));
+    icons.save(&paths.icons)?;
     cut.save(&paths.things)?;
     for t in &data.textures {
         if texture::raw_path(paths, t).exists() {
@@ -223,6 +278,7 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
         }
     }
     review_folder(paths, &paths.things, "things", 36)?;
+    review_folder(paths, &paths.icons, "icons", 36)?;
     review_folder(paths, &paths.textures.join("previews"), "textures", 12)?;
 
     let summary = |kind: &str, folder: &Path, ids: Vec<&String>| {
@@ -237,6 +293,11 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
             tracing::warn!(kind, %built, ?missing, "built");
         }
     };
+    summary(
+        "icons",
+        &paths.icons,
+        data.icons.iter().map(|icon| &icon.id).collect(),
+    );
     summary(
         "things",
         &paths.things,
@@ -254,10 +315,13 @@ pub fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
 pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
     let data = paths.data()?;
     create_dir(&paths.texture_raw)?;
-    let things = missing_things(paths, &data)?;
-    let textures = missing_textures(paths, &data);
-    let characters = character::missing(paths, &data.characters)?;
-    generate_all(paths, &data, &things, &textures, characters, jobs, false)?;
+    let wanted = Wanted {
+        things: missing_things(paths, &data)?,
+        textures: missing_textures(paths, &data),
+        icons: missing_icons(paths, &data)?,
+        characters: character::missing(paths, &data.characters)?,
+    };
+    generate_all(paths, &data, wanted, jobs, false)?;
     process(paths, &data)
 }
 
@@ -265,7 +329,11 @@ pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
 pub fn characters(paths: &Paths, ids: &[String], jobs: usize) -> Result<(), SpriteError> {
     let data = paths.data()?;
     let characters = character::missing(paths, character::find(&data, ids)?)?;
-    generate_all(paths, &data, &[], &[], characters, jobs, false)?;
+    let wanted = Wanted {
+        characters,
+        ..Wanted::default()
+    };
+    generate_all(paths, &data, wanted, jobs, false)?;
     process(paths, &data)
 }
 
@@ -317,6 +385,7 @@ pub fn redo(
         .iter()
         .filter(|t| ids.contains(&t.id))
         .collect();
+    let icons: Vec<_> = data.icons.iter().filter(|i| ids.contains(&i.id)).collect();
     let characters: Vec<_> = data
         .characters
         .iter()
@@ -332,6 +401,7 @@ pub fn redo(
         .filter(|id| {
             !things.iter().any(|t| &&t.id == id)
                 && !textures.iter().any(|t| &&t.id == id)
+                && !icons.iter().any(|i| &&i.id == id)
                 && !characters.iter().any(|c| &&c.character.id == id)
         })
         .cloned()
@@ -343,6 +413,12 @@ pub fn redo(
     for t in &textures {
         reject(paths, t)?;
     }
-    generate_all(paths, &data, &things, &textures, characters, jobs, single)?;
+    let wanted = Wanted {
+        things,
+        textures,
+        icons,
+        characters,
+    };
+    generate_all(paths, &data, wanted, jobs, single)?;
     process(paths, &data)
 }

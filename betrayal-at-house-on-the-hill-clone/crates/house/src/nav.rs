@@ -4,7 +4,8 @@
 //! cell (the top of a staircase, or the front door) can be walked onto but not stood on:
 //! it sends whoever does straight on to its other end.
 
-use std::collections::{HashMap, VecDeque, hash_map::Entry};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 
 use data::{Area, Placement};
 use rooms::{Cell, PlacedThing, ROOM_SIZE, Side};
@@ -62,6 +63,16 @@ impl Step {
     }
 }
 
+/// How a search got to a cell.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reached {
+    /// How many rooms were entered on the way.
+    rooms: u32,
+    steps: u32,
+    /// The cell before and the step from it; `None` where the search began.
+    via: Option<(Location, Step)>,
+}
+
 fn covers(thing: &PlacedThing, col: u32, row: u32) -> bool {
     let [width, height] = thing.footprint;
     (thing.col..thing.col + width).contains(&col) && (thing.row..thing.row + height).contains(&row)
@@ -78,13 +89,10 @@ fn is_bottom_row(thing: &PlacedThing, row: u32) -> bool {
 }
 
 /// The steps a search took to get to `to`, if it did.
-fn steps_to(
-    reached: &HashMap<Location, Option<(Location, Step)>>,
-    to: Location,
-) -> Option<Vec<Step>> {
+fn steps_to(reached: &HashMap<Location, Reached>, to: Location) -> Option<Vec<Step>> {
     let mut steps = Vec::new();
     let mut at = to;
-    while let Some((previous, step)) = *reached.get(&at)? {
+    while let Some((previous, step)) = reached.get(&at)?.via {
         steps.push(step);
         at = previous;
     }
@@ -227,23 +235,37 @@ impl House {
             .any(|side| self.walk(from, side, &portals) == Some(to))
     }
 
-    /// Every cell that can be got to from `from`, with the step that first reaches it and
-    /// the cell that step is from. Stops early at `goal`, and never leaves the room
-    /// `within`, if one is given.
+    /// Every cell that can be got to from `from`, by way of as few rooms as can be, and
+    /// then as few steps. Stops early at `goal`, and never leaves the room `within`, if
+    /// one is given.
     pub(crate) fn search(
         &self,
         from: Location,
         goal: Option<Location>,
         within: Option<(Area, Pos)>,
-    ) -> HashMap<Location, Option<(Location, Step)>> {
+    ) -> HashMap<Location, Reached> {
         let portals = self.portal_map();
-        let mut reached = HashMap::from([(from, None)]);
-        let mut queue = VecDeque::from([from]);
-        while let Some(here) = queue.pop_front() {
+        let start = Reached {
+            rooms: 0,
+            steps: 0,
+            via: None,
+        };
+        let mut reached = HashMap::from([(from, start)]);
+        // Cheapest first, and among equals the first found.
+        let mut queue = BinaryHeap::from([Reverse((0, 0, 0, from))]);
+        let mut found = 0;
+        while let Some(Reverse((rooms, steps, _, here))) = queue.pop() {
             if Some(here) == goal {
                 break;
             }
-            let steps: Vec<Step> = match portals.get(&here) {
+            // A cheaper way here has turned up since this was queued.
+            if reached
+                .get(&here)
+                .is_some_and(|best| (best.rooms, best.steps) < (rooms, steps))
+            {
+                continue;
+            }
+            let ways: Vec<Step> = match portals.get(&here) {
                 // There is no standing on a portal, so the only way is through.
                 Some(&to) => vec![Step::Teleport(to)],
                 None => Side::ALL
@@ -256,19 +278,47 @@ impl House {
                 let to = step.to();
                 within.is_none_or(|room| matches!(step, Step::Walk(_)) && (to.area, to.pos) == room)
             };
-            for step in steps.into_iter().filter(inside) {
-                if let Entry::Vacant(entry) = reached.entry(step.to()) {
-                    entry.insert(Some((here, step)));
-                    queue.push_back(step.to());
+            for step in ways.into_iter().filter(inside) {
+                let to = step.to();
+                let entered = u32::from((to.area, to.pos) != (here.area, here.pos));
+                let cost = (rooms + entered, steps + 1);
+                let better = reached
+                    .get(&to)
+                    .is_none_or(|best| cost < (best.rooms, best.steps));
+                if better {
+                    let via = Some((here, step));
+                    reached.insert(
+                        to,
+                        Reached {
+                            rooms: cost.0,
+                            steps: cost.1,
+                            via,
+                        },
+                    );
+                    found += 1;
+                    queue.push(Reverse((cost.0, cost.1, found, to)));
                 }
             }
         }
         reached
     }
 
-    /// The fewest steps from `from` to `to`, or `None` if there is no way.
+    /// The way from `from` to `to` through the fewest rooms, and then the fewest steps,
+    /// or `None` if there is no way.
     pub fn path(&self, from: Location, to: Location) -> Option<Vec<Step>> {
         steps_to(&self.search(from, Some(to), None), to)
+    }
+
+    /// The fewest rooms that have to be entered to get from `from` to each room that can
+    /// be got to. Going through a portal enters a room.
+    pub fn room_hops(&self, from: Location) -> HashMap<(Area, Pos), u32> {
+        let mut hops = HashMap::new();
+        for (at, reached) in self.search(from, None, None) {
+            hops.entry((at.area, at.pos))
+                .and_modify(|fewest: &mut u32| *fewest = (*fewest).min(reached.rooms))
+                .or_insert(reached.rooms);
+        }
+        hops
     }
 
     /// Like [`Self::path`], by a way that stays in the room `from` is in.

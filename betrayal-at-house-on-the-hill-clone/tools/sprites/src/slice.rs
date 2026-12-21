@@ -177,6 +177,18 @@ pub struct Cut {
 }
 
 impl Cut {
+    /// Removes the sprites with these ids, to be saved somewhere else.
+    pub fn take<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let sprites = ids
+            .into_iter()
+            .filter_map(|id| self.sprites.remove_entry(id))
+            .collect();
+        Self {
+            sprites,
+            incomplete: self.incomplete,
+        }
+    }
+
     /// Writes each sprite to `<out>/<id>.png`.
     pub fn save(self, out: &Path) -> Result<(), SpriteError> {
         for (thing, sprite) in self.sprites {
@@ -302,6 +314,21 @@ fn slice_image(img: &RgbImage, meta: &Manifest, tolerance: f64, tile: u32, cut: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_can_be_split_between_folders() -> Result<(), SpriteError> {
+        let out = std::env::temp_dir().join(format!("sprites-cut-{}", std::process::id()));
+        let mut cut = Cut::default();
+        for id in ["chair", "skull"] {
+            cut.sprites.insert(id.to_owned(), RgbaImage::new(2, 2));
+        }
+        let icons = cut.take(["skull", "never_cut"]);
+        icons.save(&out.join("icons"))?;
+        cut.save(&out.join("things"))?;
+        assert!(out.join("icons/skull.png").exists() && !out.join("icons/chair.png").exists());
+        assert!(out.join("things/chair.png").exists() && !out.join("things/skull.png").exists());
+        std::fs::remove_dir_all(&out).map_err(crate::io_error(&out))
+    }
 
     fn mask(rows: &[&str]) -> Plane<bool> {
         Plane {

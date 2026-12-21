@@ -85,6 +85,13 @@ impl Demo {
         }
     }
 
+    /// The left button was released.
+    pub fn release(&mut self) {
+        if let Some(map) = self.map() {
+            map.release();
+        }
+    }
+
     /// The right button was pressed or released.
     pub fn set_dragging(&mut self, dragging: bool) {
         if let Some(map) = self.map() {

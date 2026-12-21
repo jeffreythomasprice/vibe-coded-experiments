@@ -68,6 +68,25 @@ pub(crate) fn plan(things: &[&Thing]) -> Result<Vec<Sheet>, SpriteError> {
     Ok(sheets)
 }
 
+/// Icons are all one tile, and go on sheets of their own.
+pub(crate) fn plan_icons(ids: &[String]) -> Result<Vec<Sheet>, SpriteError> {
+    let size = [1, 1];
+    let mut rest = ids;
+    let sheets = split(ids.len(), grids(size)?)
+        .into_iter()
+        .map(|(cols, rows)| {
+            let (take, after) = rest.split_at(cols * rows);
+            rest = after;
+            Sheet {
+                size,
+                cols: cols as u32,
+                ids: take.to_vec(),
+            }
+        })
+        .collect();
+    Ok(sheets)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +101,18 @@ mod tests {
             10
         );
         assert!(split(10, square).iter().all(|(c, r)| c * r > 1));
+        Ok(())
+    }
+
+    #[test]
+    fn icons_fill_their_sheets() -> Result<(), SpriteError> {
+        let ids: Vec<String> = (0..11).map(|i| i.to_string()).collect();
+        let sheets = plan_icons(&ids)?;
+        let placed: Vec<&String> = sheets.iter().flat_map(|sheet| &sheet.ids).collect();
+        assert_eq!(placed, ids.iter().collect::<Vec<_>>());
+        for sheet in sheets {
+            assert_eq!(sheet.ids.len() % sheet.cols as usize, 0);
+        }
         Ok(())
     }
 

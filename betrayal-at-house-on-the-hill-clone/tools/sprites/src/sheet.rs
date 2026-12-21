@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use data::{GameData, Thing};
+use data::{GameData, Icon, Thing};
 use serde::{Deserialize, Serialize};
 
 use crate::config::ArtNotes;
@@ -114,6 +114,41 @@ impl Request {
             size,
             ids: ids.to_vec(),
             reference,
+        })
+    }
+
+    /// A sheet of the interface's icons. No style reference, which is of furniture.
+    pub(crate) fn icons(
+        paths: &Paths,
+        data: &GameData,
+        ids: &[String],
+        cols: u32,
+    ) -> Result<Self, SpriteError> {
+        let find = |id: &String| data.icons.iter().find(|icon| &icon.id == id);
+        let unknown: Vec<_> = ids
+            .iter()
+            .filter(|id| find(id).is_none())
+            .cloned()
+            .collect();
+        if !unknown.is_empty() {
+            return Err(SpriteError::UnknownIds(unknown));
+        }
+        let icons: Vec<&Icon> = ids.iter().filter_map(find).collect();
+        let count = icons.len() as u32;
+        let cols = cols.clamp(1, count.max(1));
+        if count == 0 || !count.is_multiple_of(cols) {
+            return Err(SpriteError::UnfilledGrid);
+        }
+        let rows = count / cols;
+        let notes: ArtNotes = read_toml(&paths.notes)?;
+        Ok(Self {
+            prompt: prompt::icon_prompt(&icons, cols, rows, &notes),
+            style: Style::Nes,
+            cols,
+            rows,
+            size: [1, 1],
+            ids: ids.to_vec(),
+            reference: None,
         })
     }
 

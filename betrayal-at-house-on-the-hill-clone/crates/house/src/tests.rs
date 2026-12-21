@@ -361,3 +361,45 @@ fn paths_within_a_room_never_leave_it() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn rooms_are_counted_on_the_way_and_paths_take_the_fewest() -> TestResult {
+    let data = data()?;
+    let house = play(&data, 1)?;
+    let cells = standable(&house);
+    for &from in cells.iter().step_by(97) {
+        let hops = house.room_hops(from);
+        assert_eq!(hops.get(&(from.area, from.pos)), Some(&0));
+        for &to in cells.iter().step_by(13) {
+            let path = house.path(from, to).ok_or("no path")?;
+            let mut at = (from.area, from.pos);
+            let mut entered = 0;
+            for step in path {
+                let next = (step.to().area, step.to().pos);
+                entered += u32::from(next != at);
+                at = next;
+            }
+            assert_eq!(hops.get(&at), Some(&entered), "{from:?} {to:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stairs_and_the_front_door_are_one_room_away() -> TestResult {
+    let data = data()?;
+    let house = House::new(&data, &mut rng())?;
+    let from = house
+        .standable_cells(Area::GroundFloor, Pos::ORIGIN)
+        .next()
+        .ok_or("no cell")?;
+    let hops = house.room_hops(from);
+    for (area, rooms) in [
+        (Area::GroundFloor, 0),
+        (Area::Grounds, 1),
+        (Area::SecondFloor, 1),
+    ] {
+        assert_eq!(hops.get(&(area, Pos::ORIGIN)), Some(&rooms), "{area:?}");
+    }
+    Ok(())
+}

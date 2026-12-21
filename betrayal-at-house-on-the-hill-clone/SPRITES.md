@@ -178,3 +178,13 @@ If a texture's shapes are good but a color is wrong, swap palette colors in
 - Textures with a distinctive detail (lettering, a tuft of straw) repeat visibly
   every tile.
 - Gemini batch mode (half price) is not used.
+
+## Icons
+
+Interface symbols are `icons` in `data.toml`, one tile each, written to
+`assets/sprites/icons/`. `run`, `plan` and `redo` handle them like things, but on sheets of
+their own, with their own prompt and no style reference. Their raw sheets are numbered with
+the things' in `assets/sprites/raw/`.
+
+On the first sheet the model drew 8 figures instead of 2, so use `redo ID --single` if a
+sheet is wrong. The `arrow` is drawn white so that the game can tint it.

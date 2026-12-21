@@ -102,6 +102,7 @@ fn key(code: KeyCode) -> Option<Key> {
         KeyCode::Minus | KeyCode::NumpadSubtract => Key::ZoomOut,
         KeyCode::KeyQ => Key::TurnLeft,
         KeyCode::KeyE => Key::TurnRight,
+        KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter => Key::EndTurn,
         _ => return None,
     })
 }
@@ -235,6 +236,7 @@ impl App {
                     let table = graphics.renderer.sprites_mut();
                     graphics.demo.click(table, viewport);
                 }
+                (MouseButton::Left, ElementState::Released) => graphics.demo.release(),
                 (MouseButton::Right, state) => {
                     graphics.demo.set_dragging(state == ElementState::Pressed);
                 }

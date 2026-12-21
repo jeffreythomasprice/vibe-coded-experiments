@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. Play has two phases. First the players are picked from a grid of the cast's portraits (at least one). Then they take turns in a random order, shown by the portraits along the top, the active one first. Their animated sprites walk between rooms, using stairs and the front door to change boards: clicking a placed room sends the active character to a random cell in it, and clicking an empty position places the next room, sends them into it and ends their turn. Characters left standing wander about their room, favouring things. `Q`/`E` turn the waiting room, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps. Each character has a color, used for their mark on the minimap, their portrait's edge and the outline that shows through anything hiding them (there is no outline otherwise); clicking a portrait centers on them. A Rust tool (`tools/sprites`) generates the art.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app builds the map: four boards (basement, ground floor, second floor, grounds) that rooms are placed on from a deck, with doors lining up. Play has two phases. First the players are picked from a grid of the cast's portraits (at least one). Then they take turns in a random order, shown by the portraits along the top, the active one first. Each character has four stats (Might, Speed, Sanity, Knowledge), tracks rolled at the start; only Speed matters so far: it is how many rooms they can enter in a turn. Their animated sprites walk between rooms, using stairs and the front door to change boards: clicking a placed room they can reach sends the active character to a random cell in it, and clicking an empty position that opens off a reachable room places the next room there, sends them into it and ends their turn. A turn also ends when speed runs out, or with Space/Enter or the End turn button. Hovering shows the distance and speed left, and hovering a portrait shows that character's stat tracks. Characters left standing wander about their room, favouring things. `Q`/`E` turn the waiting room, the wheel or `-`/`=` zoom, right-drag, WASD or the arrows pan, and clicking the minimap jumps (holding and dragging on it keeps moving the view). Each character has a color, used for their mark on the minimap, their portrait's edge and the outline that shows through anything hiding them (there is no outline otherwise); clicking a portrait centers on them. A Rust tool (`tools/sprites`) generates the art.
 
 **`TODO.md` is for humans only. Do not read it, and above all never write to it.** This includes indirect access, such as searches or diffs that would show its contents or bulk edits that would touch it.
 
@@ -40,6 +40,7 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 - `crates/mobs`: players and monsters, their cells, walking, idle wandering (`wander.rs`), facing and animation pose. Pure logic.
 - `crates/atlas`: the atlas manifest format, shared by the packer and the game.
 - `crates/data`: types and loader for `data.toml`, used by the sprite tool and the game. The types are generated (see Schemas).
+- `crates/stats`: a character's stat tracks, rolled from the data. Pure logic.
 - `crates/schema-gen`: turns a JSON Schema into Rust types, from a `build.rs`.
 - `crates/rooms`: generates a room (a `ROOM_SIZE` square grid, doors, things) from the game data. Pure logic; every walkable cell must stay reachable. A layout style is a `data::Layout` variant plus a module in `src/style/`.
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
@@ -51,7 +52,7 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 trunk serve --open        # run at http://localhost:8000
 trunk build --release     # output in dist/
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
-cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview -p schema-gen -p camera -p house -p mobs --all-targets -- -D warnings   # tools, on the host
+cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview -p schema-gen -p camera -p house -p mobs -p stats --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
 cargo test --workspace
 ```
@@ -64,7 +65,7 @@ Trunk watches only the directories listed in `Trunk.toml`. Add new source direct
 
 `assets/atlas.toml` lists the bundles. A Trunk `pre_build` hook packs them into `build/atlas/` (gitignored), which is served as `atlas/`. Nothing packed is committed.
 
-- `boot` loads first and holds what the loading screen needs: `white`, the `missing` placeholder and the font. `main` holds everything in `things/` and `textures/`, under `things/<id>` and `textures/<id>`.
+- `boot` loads first and holds what the loading screen needs: `white`, the `missing` placeholder and the font. `main` holds everything in `things/`, `textures/`, `mobs/`, `portraits/` and `icons/`, such as `things/<id>` and `icons/<id>`.
 - Sprites are referred to by `SpriteId`, from `SpriteTable::resolve(name)`. It can be resolved before its bundle arrives and draws as `missing` until then.
 - Each frame builds a `DrawList` (sprites with any scale or rotation, rectangles, lines, text). World units are pixels, y down, 64 per tile. Colors are sRGB with straight alpha, and no sRGB conversion happens anywhere.
 - To add a font, add it to a bundle's `fonts` with the `px` that matches its pixel grid (the packer warns otherwise). A font's `fallback` supplies the characters it lacks (`Early GameBoy` has no ``#$%&+/=@\^_`{}``; Intel One Mono fills them), at the size given or else matched on cap height. Its `replace` takes characters the primary has but draws as icons.
@@ -92,9 +93,11 @@ The flow is `data.toml` → `sheet.rs` (things, several per sheet, with a `.json
 
 The single source of content, read by the art pipeline and the game. Its shape is `schemas/data.schema.json`.
 
-- `characters`: who a player can be. `appearance` is what their portrait and sprites are drawn from (see `SPRITES.md`); the frame names are `data::Pose`.
+- `characters`: who a player can be. `appearance` is what their portrait and sprites are drawn from (see `SPRITES.md`); the frame names are `data::Pose`. `stats` says whether each of their stat tracks is rolled `good`, `average` or `poor`.
+- `stats`: the length of a stat track, and the ranges its ends are drawn from for each quality.
 - `rooms`: `areas` lists which parts of the house a room may appear in (`grounds`, `ground_floor`, `second_floor`, `basement`); `signature` is the id of its defining thing. `doors` is a count or `[min, max]` (1–4). `layout` picks the style (`open`, `grid`, `hallway`, `maze`) and its parameters. Optional `floor`/`wall` lists override the tag match.
 - `things`: `size` is the sprite in tiles (64 px each) and `footprint` is the space it reserves on its `placement` surface. They differ because of the angled top-down view. Only `floor` things block movement. The comment above the first thing defines each `placement`.
 - `textures`: floor and wall styles, not placeable objects. A room can use a texture of the right surface that shares at least one tag with it. `fill` textures (chasm, water) are named by a layout.
+- `icons`: one-tile symbols for the interface (the stat overlay's skull and arrow). Their ids must differ from thing ids.
 
 `tags` are how rooms are matched with things and textures.

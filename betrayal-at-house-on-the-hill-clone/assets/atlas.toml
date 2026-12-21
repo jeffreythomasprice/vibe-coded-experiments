@@ -17,4 +17,5 @@ sprites = [
     { dir = "assets/sprites/textures", prefix = "textures/" },
     { dir = "assets/sprites/mobs", prefix = "mobs/" },
     { dir = "assets/sprites/portraits", prefix = "portraits/" },
+    { dir = "assets/sprites/icons", prefix = "icons/" },
 ]
