@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## State of the project
 
-A haunted-house game in the style of Betrayal at House on the Hill. The main program will be written in Rust, but **no Rust code exists yet**. So far there is game content (`data.toml`) and a Python pipeline that generates its art. `TODO.md` holds the current goals.
+A haunted-house game in the style of Betrayal at House on the Hill, written in Rust as a wgpu + winit browser app (built with Trunk). So far the app only draws a placeholder triangle. There is also game content (`data.toml`) and a Python pipeline that generates its art. `TODO.md` holds the current goals.
 
 This directory is one project inside a larger git repository (`vibe-coded-experiments`), so scope git commands and searches to it.
 
@@ -14,7 +14,22 @@ This directory is one project inside a larger git repository (`vibe-coded-experi
 - Use explicit error types where possible (`thiserror` or similar).
 - Prefer structured logging with the `log` or `tracing` crates.
 
-Python remains acceptable for quick helper scripts. Once a Cargo project exists, add its build, lint and test commands here.
+Python remains acceptable for quick helper scripts.
+
+## Workspace
+
+- `crates/game`: shared library (`app.rs` for winit events, wasm only for now; `renderer.rs` for wgpu).
+- `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
+
+```bash
+trunk serve --open        # run at http://localhost:8000
+trunk build --release     # output in dist/
+cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
+cargo fmt --all
+cargo test --workspace
+```
+
+`app.rs` only compiles for wasm, so a plain host `cargo check` does not cover it.
 
 ## Sprite pipeline
 
