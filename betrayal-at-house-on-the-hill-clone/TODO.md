@@ -1,16 +1,6 @@
 in flight:
 
-
-
-todo:
-
 when walking to a room because you're trying to place an adjacent room, we should walk the mob to one of the door tiles on that border instead of to a random tile in the room
-
-
-the black ring causing -1 sanity loss per turn is too fatal because there's no way to get rid of it
-instead it should be a loss of 1 total sanity while held, to be restored if we ever add a way to get rid of cursed items and they can get rid of it
-similar cursed items that lower stats per turn should also be modified in the same way
-
 
 we should outline existing rooms that are reachable by the current character with their remaining speed
 i.e. I want to be able to easily see what places I could reach this turn
@@ -19,6 +9,8 @@ i.e. I want to be able to easily see what places I could reach this turn
 when a player is dead we currently draw a red X through their portraith
 instead, let's put the skull icon overlaid on top of their portrait
 
+
+todo:
 
 combat
 

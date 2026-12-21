@@ -3515,6 +3515,5 @@ name = "Black Ring"
 text = "You only meant to try it on."
 icon = "A heavy black ring set with a dark red gem."
 use = "passive"
-bonus = [{ stat = "knowledge", amount = 1 }]
-each_turn = [{ do = "lose", stat = "sanity", amount = 1 }]
+bonus = [{ stat = "knowledge", amount = 1 }, { stat = "sanity", amount = -1 }]
 cursed = true
