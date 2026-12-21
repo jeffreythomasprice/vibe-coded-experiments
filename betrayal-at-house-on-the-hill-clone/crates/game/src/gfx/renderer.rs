@@ -10,7 +10,7 @@ use web_sys::ImageBitmap;
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
 
-use super::{Camera, Color, Quad, SpriteTable};
+use super::{Camera, Color, Paint, Quad, SpriteTable};
 
 const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     r: 0.04,
@@ -60,11 +60,24 @@ struct Instance {
     uv_min: [f32; 2],
     uv_size: [f32; 2],
     color: Color,
+    cut: [f32; 2],
+    flags: u32,
 }
+
+/// Matching those in `sprite.wgsl`.
+const SILHOUETTE: u32 = 1;
+const HOLLOW: u32 = 2;
 
 impl From<&Quad> for Instance {
     fn from(quad: &Quad) -> Self {
+        let (flags, cut) = match quad.paint {
+            Paint::Image => (0, Vec2::ZERO),
+            Paint::Silhouette => (SILHOUETTE, Vec2::ZERO),
+            Paint::Rim(cut) => (SILHOUETTE | HOLLOW, cut),
+        };
         Self {
+            cut: cut.to_array(),
+            flags,
             x_axis: quad.transform.matrix2.x_axis.to_array(),
             y_axis: quad.transform.matrix2.y_axis.to_array(),
             translation: quad.transform.translation.to_array(),
@@ -442,6 +455,8 @@ fn sprite_pipeline(
         3 => Float32x2,
         4 => Float32x2,
         5 => Unorm8x4,
+        6 => Float32x2,
+        7 => Uint32,
     ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprite pipeline"),

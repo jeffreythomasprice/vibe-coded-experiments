@@ -6,16 +6,34 @@ use camera::{Camera, CameraController};
 use data::{Area, Facing, GameData, Pose};
 use glam::{Vec2, vec2};
 use house::{House, HouseError, Location, Placement, Pos};
-use mobs::{Mob, MobError, MobKind};
+use mobs::{Mob, MobError, MobKind, Motion};
 
-use crate::gfx::{FontId, SpriteId, SpriteTable};
+use crate::gfx::{Color, FontId, SpriteId, SpriteTable, TILE};
 use crate::layout::Layout;
+use crate::map_view::ui_scale;
 use crate::minimap::Minimap;
 use crate::room_view::RoomView;
 
 /// How much one press of a zoom key, or one notch of the wheel, zooms.
 const KEY_ZOOM: f32 = 1.25;
 const WHEEL_ZOOM: f32 = 1.15;
+
+/// What marks each of those playing, by their place in the turn order. There is one for
+/// every character in the data.
+const PLAYER_COLORS: [Color; 12] = [
+    [255, 215, 0, 255],
+    [0, 220, 255, 255],
+    [255, 80, 200, 255],
+    [110, 240, 80, 255],
+    [255, 140, 0, 255],
+    [170, 120, 255, 255],
+    [255, 70, 70, 255],
+    [70, 130, 255, 255],
+    [255, 255, 255, 255],
+    [0, 230, 160, 255],
+    [255, 170, 170, 255],
+    [210, 240, 40, 255],
+];
 
 /// The keys the map responds to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,6 +107,44 @@ impl PlayerCharacter {
 pub(crate) struct Member {
     pub(crate) character: PlayerCharacter,
     pub(crate) mob: Mob,
+    /// Their outline, their mark on the minimap and the edge of their portrait.
+    pub(crate) color: Color,
+}
+
+/// Where a member shows in the world.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Spot {
+    /// The top left of their sprite.
+    pub(crate) at: Vec2,
+    /// The cell they are leaving and the one they are stepping to; the same when still.
+    pub(crate) from: Location,
+    pub(crate) to: Location,
+    /// Whichever of those is on the nearer row.
+    pub(crate) near: Location,
+}
+
+impl Spot {
+    pub(crate) fn of(layout: &Layout, mob: &Mob) -> Option<Self> {
+        let (from, to, progress) = match mob.motion() {
+            Motion::At(at) => (at, at, 0.0),
+            Motion::Moving { from, to, progress } => (from, to, progress),
+        };
+        let place = |at: Location| {
+            let column = layout.column(at.area)?;
+            Some(column.origin(at.pos) + vec2(at.col as f32, at.row as f32) * TILE)
+        };
+        let (start, end) = place(from).zip(place(to))?;
+        Some(Self {
+            at: start.lerp(end, progress),
+            from,
+            to,
+            near: if end.y > start.y { to } else { from },
+        })
+    }
+
+    pub(crate) fn center(self) -> Vec2 {
+        self.at + Vec2::splat(TILE / 2.0)
+    }
 }
 
 pub(crate) struct Map {
@@ -140,11 +196,13 @@ impl Map {
         rng.shuffle(&mut free);
         let party = order
             .into_iter()
-            .map(|character| {
+            .zip(PLAYER_COLORS.into_iter().cycle())
+            .map(|(character, color)| {
                 let at = free.pop().ok_or(MobError::NowhereToStand)?;
                 Ok(Member {
                     character: PlayerCharacter::new(character, table),
                     mob: Mob::new(MobKind::Player, at),
+                    color,
                 })
             })
             .collect::<Result<Vec<_>, MobError>>()?;
@@ -227,10 +285,31 @@ impl Map {
         Minimap::new(Layout::new(&self.house).content(), viewport)
     }
 
-    /// The pointer, unless it is over the minimap rather than the map.
+    /// The pointer, unless it is over the minimap or a portrait rather than the map.
     pub(crate) fn pointer_on_map(&self, viewport: Vec2) -> Option<Vec2> {
         let minimap = self.minimap(viewport);
-        self.cursor.filter(|&cursor| !minimap.contains(cursor))
+        self.cursor.filter(|&cursor| {
+            !minimap.contains(cursor) && self.portrait_at(cursor, viewport).is_none()
+        })
+    }
+
+    /// Whose portrait is at a point in device pixels, as a place in `party`.
+    fn portrait_at(&self, cursor: Vec2, viewport: Vec2) -> Option<usize> {
+        let at = cursor / ui_scale(viewport);
+        let portraits = self.portraits(viewport);
+        portraits
+            .into_iter()
+            .find(|&(_, min, size)| at.cmpge(min).all() && at.cmple(min + size).all())
+            .map(|(index, ..)| index)
+    }
+
+    /// Centers the view on the member at `index` in `party`.
+    fn look_at(&mut self, index: usize, viewport: Vec2) {
+        let layout = Layout::new(&self.house);
+        let member = self.party.get(index);
+        if let Some(spot) = member.and_then(|member| Spot::of(&layout, &member.mob)) {
+            self.camera.center_on(spot.center(), viewport);
+        }
     }
 
     pub fn cursor_moved(&mut self, to: Option<Vec2>, viewport: Vec2) {
@@ -314,9 +393,10 @@ impl Map {
         }
     }
 
-    /// Jumps to the place clicked on the minimap, or sends whoever's turn it is to the
-    /// room clicked, or else places the waiting room under the pointer, if it can go there.
-    /// Placing a room takes them into it and ends their turn.
+    /// Jumps to whoever's portrait was clicked, or to the place clicked on the minimap, or
+    /// sends whoever's turn it is to the room clicked, or else places the waiting room under
+    /// the pointer, if it can go there. Placing a room takes them into it and ends their
+    /// turn.
     pub fn click(
         &mut self,
         data: &GameData,
@@ -327,6 +407,10 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
+        if let Some(index) = self.portrait_at(cursor, viewport) {
+            self.look_at(index, viewport);
+            return Ok(());
+        }
         let minimap = self.minimap(viewport);
         if minimap.contains(cursor) {
             self.camera.center_on(minimap.world_at(cursor), viewport);
@@ -402,6 +486,36 @@ mod tests {
         // Pulled in from the corner that was clicked.
         assert!(after.cmpgt(minimap.world_at(corner)).all(), "{after}");
         assert_eq!(map.views.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn clicking_a_portrait_looks_at_its_character() -> Result<(), Box<dyn std::error::Error>> {
+        let data: GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        table.install(&test_bundle(&["white", "missing"]));
+        let font = table.resolve_font("gameboy");
+        let mut rng = fastrand::Rng::with_seed(5);
+        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
+        map.update(0.0, VIEWPORT, &mut rng);
+
+        let portraits = map.portraits(VIEWPORT);
+        assert_eq!(portraits.len(), 3);
+        for (index, min, size) in portraits {
+            // Zoomed in, so the camera can get to anyone.
+            map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
+            let on_screen = (min + Vec2::splat(size / 2.0)) * ui_scale(VIEWPORT);
+            map.cursor_moved(Some(on_screen), VIEWPORT);
+            assert_eq!(map.pointer_on_map(VIEWPORT), None);
+            map.click(&data, &mut table, &mut rng, VIEWPORT)?;
+
+            let member = map.party.get(index).ok_or("no such member")?;
+            let spot = Spot::of(&Layout::new(&map.house), &member.mob).ok_or("off the map")?;
+            let center = map.camera().center;
+            assert!(center.abs_diff_eq(spot.center(), 1.0), "{center}");
+            assert_eq!(map.active, 0);
+            assert_eq!(map.views.len(), 4);
+        }
         Ok(())
     }
 

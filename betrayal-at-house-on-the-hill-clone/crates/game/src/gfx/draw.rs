@@ -15,6 +15,20 @@ pub type Color = [u8; 4];
 
 pub const WHITE: Color = [255; 4];
 
+/// How a sprite's pixels are colored.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Paint {
+    /// Its own colors, times the tint.
+    #[default]
+    Image,
+    /// Its shape, filled with the tint.
+    Silhouette,
+    /// The silhouette, less wherever the sprite would show this much further on; the
+    /// offset is in parts of the sprite's size. A copy moved by some distance and cut by
+    /// that distance leaves only what sticks out from behind the original.
+    Rim(Vec2),
+}
+
 /// A sprite to draw. By default unscaled, with its top left at `pos`.
 #[derive(Debug, Clone, Copy)]
 pub struct Sprite {
@@ -29,6 +43,7 @@ pub struct Sprite {
     pub tint: Color,
     /// Higher layers are drawn over lower ones.
     pub layer: i32,
+    pub paint: Paint,
 }
 
 impl Sprite {
@@ -41,6 +56,7 @@ impl Sprite {
             origin: Vec2::ZERO,
             tint: WHITE,
             layer: 0,
+            paint: Paint::Image,
         }
     }
 
@@ -66,6 +82,7 @@ pub struct Quad {
     pub uv_size: Vec2,
     pub color: Color,
     pub layer: i32,
+    pub paint: Paint,
 }
 
 /// Builds a frame's quads. Within a layer, later ones are drawn on top.
@@ -90,13 +107,22 @@ impl<'a> DrawList<'a> {
             uv_size: info.uv_size,
             color,
             layer,
+            paint: Paint::Image,
         });
     }
 
     pub fn sprite(&mut self, sprite: Sprite) {
         if let Some(info) = self.table.get(sprite.id) {
             self.push(info, sprite.transform(info.size), sprite.tint, sprite.layer);
+            if let Some(quad) = self.quads.last_mut() {
+                quad.paint = sprite.paint;
+            }
         }
+    }
+
+    /// The size in pixels that the sprite is drawn at, unscaled.
+    pub fn sprite_size(&self, id: SpriteId) -> Option<Vec2> {
+        self.table.get(id).map(|info| info.size)
     }
 
     pub fn rect(&mut self, min: Vec2, size: Vec2, color: Color, layer: i32) {
@@ -199,6 +225,19 @@ mod tests {
         assert!(center.abs_diff_eq(vec2(100.0, 100.0), 1e-4), "{center}");
         // A quarter turn clockwise takes the top left to the top right.
         assert!(top_left.abs_diff_eq(vec2(116.0, 84.0), 1e-4), "{top_left}");
+    }
+
+    #[test]
+    fn sprites_keep_their_paint() {
+        let mut table = table();
+        let id = table.resolve("tile");
+        let mut list = DrawList::new(&table);
+        let mut sprite = Sprite::new(id, Vec2::ZERO);
+        sprite.paint = Paint::Silhouette;
+        list.sprite(sprite);
+        list.rect(Vec2::ZERO, Vec2::ONE, WHITE, 0);
+        let paints: Vec<Paint> = list.finish().iter().map(|quad| quad.paint).collect();
+        assert_eq!(paints, [Paint::Silhouette, Paint::Image]);
     }
 
     #[test]

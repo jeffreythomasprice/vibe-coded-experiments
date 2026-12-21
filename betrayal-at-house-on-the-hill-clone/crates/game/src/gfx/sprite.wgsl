@@ -17,12 +17,24 @@ struct Instance {
     @location(3) uv_min: vec2f,
     @location(4) uv_size: vec2f,
     @location(5) color: vec4f,
+    @location(6) cut: vec2f,
+    @location(7) flags: u32,
 }
+
+// Matching the flags of `Instance` in `renderer.rs`.
+const SILHOUETTE: u32 = 1u;
+const HOLLOW: u32 = 2u;
 
 struct VertexOutput {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
+    // Where in the sprite this is, from (0, 0) to (1, 1).
+    @location(2) local: vec2f,
+    @location(3) @interpolate(flat) uv_min: vec2f,
+    @location(4) @interpolate(flat) uv_size: vec2f,
+    @location(5) @interpolate(flat) cut: vec2f,
+    @location(6) @interpolate(flat) flags: u32,
 }
 
 @vertex
@@ -38,10 +50,32 @@ fn vs_main(@builtin(vertex_index) index: u32, instance: Instance) -> VertexOutpu
         vec4f(clip, 0.0, 1.0),
         instance.uv_min + corner * instance.uv_size,
         instance.color,
+        corner,
+        instance.uv_min,
+        instance.uv_size,
+        instance.cut,
+        instance.flags,
     );
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4f {
-    return textureSample(page, page_sampler, input.uv) * input.color;
+    let texel = textureSample(page, page_sampler, input.uv);
+    // The same sprite, `cut` away from here. Sampled always, as WGSL wants sampling in
+    // uniform control flow.
+    let other = input.local + input.cut;
+    let inside = all(other >= vec2f(0.0)) && all(other <= vec2f(1.0));
+    let covering = textureSample(
+        page,
+        page_sampler,
+        input.uv_min + clamp(other, vec2f(0.0), vec2f(1.0)) * input.uv_size,
+    ).a;
+    if (input.flags & SILHOUETTE) == 0u {
+        return texel * input.color;
+    }
+    var alpha = texel.a * input.color.a;
+    if (input.flags & HOLLOW) != 0u && inside {
+        alpha *= 1.0 - covering;
+    }
+    return vec4f(input.color.rgb, alpha);
 }

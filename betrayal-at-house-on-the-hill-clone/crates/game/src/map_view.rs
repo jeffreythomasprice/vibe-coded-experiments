@@ -3,14 +3,13 @@
 
 use camera::Camera;
 use glam::{Vec2, vec2};
-use house::{Link, Location, Placement, Pos, Tile};
-use mobs::Motion;
+use house::{Link, Placement, Pos, Tile};
 use rooms::Side;
 
-use crate::gfx::{Color, DrawList, FontId, Sprite, TILE, WHITE};
+use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
-use crate::map::{Map, Member};
-use crate::room_view::THING_LAYER;
+use crate::map::{Map, Member, Spot};
+use crate::room_view::{THING_LAYER, XRAY_LAYER};
 
 /// Over what hangs on the walls, and under the floor things.
 const EXIT_LAYER: i32 = THING_LAYER - 1;
@@ -35,12 +34,26 @@ const PORTRAIT_EDGE: Color = [170, 160, 140, 255];
 /// How much smaller the portraits of those waiting their turn are.
 const WAITING: f32 = 0.5;
 const PORTRAIT_GAP: f32 = 8.0;
+const MARK_EDGE: Color = [0, 0, 0, 255];
+/// The eight ways an outline's copies are moved.
+const OUTLINE: [(f32, f32); 8] = [
+    (-1.0, -1.0),
+    (0.0, -1.0),
+    (1.0, -1.0),
+    (-1.0, 0.0),
+    (1.0, 0.0),
+    (-1.0, 1.0),
+    (0.0, 1.0),
+    (1.0, 1.0),
+];
+/// How solid a hidden character's shape is over what hides them.
+const XRAY_ALPHA: u8 = 90;
 
 /// Rooms narrower than this on screen go without their names.
 const NAMED_FROM: f32 = 40.0;
 
 const HELP: &str = "Click a room: move there  Click a space: place room  Q/E: turn  \
-    Wheel or -/=: zoom  Right-drag/arrows: pan";
+    Wheel or -/=: zoom  Right-drag/arrows: pan  Click a portrait: find them";
 
 /// Screen space, in units of `scale` device pixels.
 pub(crate) struct Screen {
@@ -149,8 +162,8 @@ impl Map {
     pub(crate) fn draw(&self, world: &mut DrawList, ui: &mut DrawList, screen: &Screen) {
         let layout = Layout::new(&self.house);
         self.draw_boards(world, ui, screen, &layout);
-        for member in &self.party {
-            self.draw_member(world, &layout, member);
+        for (index, member) in self.party.iter().enumerate() {
+            self.draw_member(world, screen, &layout, member, index == self.active);
         }
         self.draw_current(world, ui, screen, &layout);
         self.draw_status(ui, screen);
@@ -210,25 +223,60 @@ impl Map {
         }
     }
 
-    fn draw_member(&self, world: &mut DrawList, layout: &Layout, member: &Member) {
-        let (from, to, progress) = match member.mob.motion() {
-            Motion::At(at) => (at, at, 0.0),
-            Motion::Moving { from, to, progress } => (from, to, progress),
-        };
-        let place = |at: Location| {
-            let column = layout.column(at.area)?;
-            Some(column.origin(at.pos) + vec2(at.col as f32, at.row as f32) * TILE)
-        };
-        let Some((start, end)) = place(from).zip(place(to)) else {
+    /// Draws a character. While something in front hides them, their outline and a tint
+    /// of their shape, in their color, show through it.
+    fn draw_member(
+        &self,
+        world: &mut DrawList,
+        screen: &Screen,
+        layout: &Layout,
+        member: &Member,
+        active: bool,
+    ) {
+        let Some(spot) = Spot::of(layout, &member.mob) else {
             return;
         };
+        let Some(id) = member.character.frame(member.mob.pose()) else {
+            return;
+        };
+        let Some(size) = world.sprite_size(id) else {
+            return;
+        };
+        let mut sprite = Sprite::new(id, spot.at);
         // In front of whatever is on the nearer of the two rows.
-        let near = if end.y > start.y { to } else { from };
-        if let Some(id) = member.character.frame(member.mob.pose()) {
-            let mut sprite = Sprite::new(id, start.lerp(end, progress));
-            sprite.layer = THING_LAYER + near.row as i32;
-            world.sprite(sprite);
+        sprite.layer = THING_LAYER + spot.near.row as i32;
+
+        world.sprite(sprite);
+
+        // The middle of the sprite, where the body is.
+        let min = spot.at + vec2(size.x * 0.2, 0.0);
+        let max = spot.at + vec2(size.x * 0.8, size.y);
+        let hidden = [spot.from, spot.to].iter().any(|at| {
+            let view = self.views.get(&(at.area, at.pos));
+            let column = layout.column(at.area);
+            view.zip(column).is_some_and(|(view, column)| {
+                view.covers(world, column.origin(at.pos), min, max, sprite.layer)
+            })
+        });
+        if !hidden {
+            return;
         }
+        let mut shade = sprite;
+        shade.layer = XRAY_LAYER;
+        shade.tint = member.color;
+        // Some device pixels wide, and never thinner than the art's own.
+        let (pixels, least) = if active { (3.0, 2.0) } else { (2.0, 1.0) };
+        let width = (pixels / screen.camera.zoom).max(least);
+        // Over what hides them, the outline has to leave the inside clear.
+        for offset in OUTLINE.map(|(x, y)| vec2(x, y) * width) {
+            let mut edge = shade;
+            edge.pos += offset;
+            edge.paint = Paint::Rim(offset / size);
+            world.sprite(edge);
+        }
+        shade.tint[3] = XRAY_ALPHA;
+        shade.paint = Paint::Silhouette;
+        world.sprite(shade);
     }
 
     fn draw_current(
@@ -348,6 +396,23 @@ impl Map {
                 }
             }
         }
+        // The active one last, so their mark is on top.
+        let order = self.party.iter().cycle().skip(self.active + 1);
+        for (turn, member) in order.take(self.party.len()).enumerate() {
+            let Some(spot) = Spot::of(layout, &member.mob) else {
+                continue;
+            };
+            let side = if turn + 1 == self.party.len() {
+                5.0
+            } else {
+                3.0
+            };
+            let min = (minimap.to_map(spot.center()) - side / 2.0).round();
+            let edge = Vec2::ONE;
+            let framed = Vec2::splat(side) + 2.0 * edge;
+            ui.rect(min - edge, framed, MARK_EDGE, UI_LAYER);
+            ui.rect(min, Vec2::splat(side), member.color, UI_LAYER);
+        }
         let view = minimap.view(screen.camera, screen.viewport);
         let [a, b] = [view.min, view.max];
         let corners = [a, vec2(b.x, a.y), b, vec2(a.x, b.y)];
@@ -356,26 +421,32 @@ impl Map {
         }
     }
 
-    /// Where each portrait goes, and how large, with those playing in turn order from the
-    /// left: the active one full size, then the others, wrapping short of `right`.
-    fn layout_portraits(&self, right: f32) -> Vec<(&Member, Vec2, f32)> {
+    /// How far right the status at the top may reach: short of the minimap and its panel.
+    fn status_width(&self, viewport: Vec2) -> f32 {
+        self.minimap(viewport).rect.min.x - MINIMAP_PAD - 8.0
+    }
+
+    /// Whose portrait goes where, as a place in `party`, and how large, in UI units. Those
+    /// playing are in turn order from the left: the active one full size, then the others.
+    pub(crate) fn portraits(&self, viewport: Vec2) -> Vec<(usize, Vec2, f32)> {
+        let right = self.status_width(viewport);
         let small = PORTRAIT * WAITING;
         let start = 8.0 + PORTRAIT + 10.0;
         let mut at = vec2(start, 8.0);
-        let order = self.party.iter().cycle().skip(self.active);
+        let order = (0..self.party.len()).cycle().skip(self.active);
         order
             .take(self.party.len())
             .enumerate()
-            .map(|(turn, member)| {
+            .map(|(turn, index)| {
                 if turn == 0 {
-                    return (member, Vec2::splat(8.0), PORTRAIT);
+                    return (index, Vec2::splat(8.0), PORTRAIT);
                 }
                 if at.x + small > right - 8.0 && at.x > start {
                     at = vec2(start, at.y + small + PORTRAIT_GAP);
                 }
                 let min = at;
                 at.x += small + PORTRAIT_GAP;
-                (member, min, small)
+                (index, min, small)
             })
             .collect()
     }
@@ -397,7 +468,7 @@ impl Map {
         );
         // Everything up here stays to the left of the minimap and its panel. The portraits
         // come first, in turn order, with the text under them.
-        let room = self.minimap(screen.viewport).rect.min.x - MINIMAP_PAD - 8.0;
+        let room = self.status_width(screen.viewport);
         let width = room - 16.0;
         // The large font, unless that takes more than two lines or splits no further.
         let large = wrap(ui, self.font, &status, 2.0, width);
@@ -411,7 +482,7 @@ impl Map {
             (1.0, wrap(ui, self.font, &status, 1.0, width))
         };
         let counts = wrap(ui, self.font, &counts, 1.0, width);
-        let portraits = self.layout_portraits(room);
+        let portraits = self.portraits(screen.viewport);
         // The active one's name goes beside their portrait, under any waiting their turn.
         let left = 8.0 + PORTRAIT + 10.0;
         let name_top = portraits
@@ -436,12 +507,15 @@ impl Map {
         let height = text + 10.0 * counts.len() as f32 + 6.0;
         ui.rect(Vec2::ZERO, vec2(room, height), BACKING, UI_LAYER);
 
-        for &(member, min, size) in &portraits {
-            let edge = Vec2::ONE;
+        for &(index, min, size) in &portraits {
+            let Some(member) = self.party.get(index) else {
+                continue;
+            };
+            let edge = Vec2::splat(2.0);
             ui.rect(
                 min - edge,
                 Vec2::splat(size) + 2.0 * edge,
-                PORTRAIT_EDGE,
+                member.color,
                 UI_LAYER,
             );
             let mut portrait = Sprite::new(member.character.portrait, min);

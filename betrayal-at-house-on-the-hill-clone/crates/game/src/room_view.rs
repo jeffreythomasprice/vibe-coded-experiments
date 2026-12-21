@@ -15,6 +15,10 @@ const HUNG_LAYER: i32 = 3;
 /// Floor things add their row to this, so nearer ones overlap farther ones.
 pub(crate) const THING_LAYER: i32 = 10;
 const CEILING_LAYER: i32 = THING_LAYER + ROOM_SIZE as i32;
+/// Over everything in a room, for what must show through it.
+pub(crate) const XRAY_LAYER: i32 = CEILING_LAYER + 1;
+/// How much of a box a thing has to be over to count as hiding it.
+const HIDING: f32 = 0.25;
 
 // Dimmed, so the things stand out.
 const FLOOR_TINT: Color = [160, 160, 160, 255];
@@ -139,29 +143,65 @@ impl RoomView {
             sprite.layer = HUNG_LAYER;
             list.sprite(sprite);
         }
-        for (thing, &id) in self.plan.things.iter().zip(&self.things) {
-            let [width, height] = thing.footprint.map(|side| side as f32);
-            let top_left = origin + vec2(thing.col as f32, thing.row as f32) * TILE;
-            let bottom = top_left + vec2(width / 2.0, height) * TILE;
-            // The sprite can be larger than the footprint, so anchor it by one edge.
-            let (pos, anchor, layer) = match thing.placement {
-                Placement::Floor => {
-                    let row = (thing.row + thing.footprint[1]) as i32 - 1;
-                    (bottom, vec2(0.5, 1.0), THING_LAYER + row)
-                }
-                Placement::FloorDecal => (top_left, Vec2::ZERO, DECAL_LAYER),
-                Placement::Wall | Placement::WallDecal => (
-                    top_left + vec2(width / 2.0 * TILE, 0.0),
-                    vec2(0.5, 0.0),
-                    HUNG_LAYER,
-                ),
-                Placement::Ceiling => (bottom, vec2(0.5, 1.0), CEILING_LAYER),
-            };
-            let mut sprite = Sprite::new(id, pos);
-            sprite.origin = anchor;
-            sprite.layer = layer;
+        for (_, sprite) in self.thing_sprites(origin) {
             list.sprite(sprite);
         }
+    }
+
+    /// Whether something drawn over `layer` in this room hides a fair part of the box
+    /// from `min` to `max`.
+    pub(crate) fn covers(
+        &self,
+        list: &DrawList,
+        origin: Vec2,
+        min: Vec2,
+        max: Vec2,
+        layer: i32,
+    ) -> bool {
+        let area = (max - min).element_product();
+        self.thing_sprites(origin)
+            .filter(|&(placement, sprite)| match placement {
+                Placement::Floor => sprite.layer > layer,
+                Placement::Ceiling => true,
+                Placement::FloorDecal | Placement::Wall | Placement::WallDecal => false,
+            })
+            .filter_map(|(_, sprite)| Some((sprite, list.sprite_size(sprite.id)?)))
+            .any(|(sprite, size)| {
+                let top_left = sprite.pos - sprite.origin * size;
+                let overlap = (max.min(top_left + size) - min.max(top_left)).max(Vec2::ZERO);
+                overlap.element_product() >= HIDING * area
+            })
+    }
+
+    /// The things of the room at `origin`, placed.
+    fn thing_sprites(&self, origin: Vec2) -> impl Iterator<Item = (Placement, Sprite)> {
+        self.plan
+            .things
+            .iter()
+            .zip(&self.things)
+            .map(move |(thing, &id)| {
+                let [width, height] = thing.footprint.map(|side| side as f32);
+                let top_left = origin + vec2(thing.col as f32, thing.row as f32) * TILE;
+                let bottom = top_left + vec2(width / 2.0, height) * TILE;
+                // The sprite can be larger than the footprint, so anchor it by one edge.
+                let (pos, anchor, layer) = match thing.placement {
+                    Placement::Floor => {
+                        let row = (thing.row + thing.footprint[1]) as i32 - 1;
+                        (bottom, vec2(0.5, 1.0), THING_LAYER + row)
+                    }
+                    Placement::FloorDecal => (top_left, Vec2::ZERO, DECAL_LAYER),
+                    Placement::Wall | Placement::WallDecal => (
+                        top_left + vec2(width / 2.0 * TILE, 0.0),
+                        vec2(0.5, 0.0),
+                        HUNG_LAYER,
+                    ),
+                    Placement::Ceiling => (bottom, vec2(0.5, 1.0), CEILING_LAYER),
+                };
+                let mut sprite = Sprite::new(id, pos);
+                sprite.origin = anchor;
+                sprite.layer = layer;
+                (thing.placement, sprite)
+            })
     }
 }
 
@@ -194,6 +234,31 @@ mod tests {
         let mut list = DrawList::new(&table);
         view.draw(&mut list, Vec2::ZERO, &doors, boards);
         assert_eq!(list.finish().len(), expected + doors.len());
+        Ok(())
+    }
+
+    #[test]
+    fn things_hide_what_is_behind_them() -> Result<(), Box<dyn std::error::Error>> {
+        let data: data::GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        // Every thing draws as `missing`, a tile or so in size.
+        table.install(&test_bundle(&["white", "missing"]));
+        let plan = rooms::generate(&data, "foyer", &mut fastrand::Rng::with_seed(1))?;
+        let view = RoomView::new(plan, &mut table);
+        let list = DrawList::new(&table);
+        let (_, thing) = view
+            .thing_sprites(Vec2::ZERO)
+            .find(|&(placement, _)| placement == Placement::Floor)
+            .ok_or("no floor thing")?;
+        let size = list.sprite_size(thing.id).ok_or("not loaded")?;
+        let min = thing.pos - thing.origin * size;
+        let max = min + size;
+
+        assert!(view.covers(&list, Vec2::ZERO, min, max, thing.layer - 1));
+        // Level with it or in front of it, nothing is hidden by it.
+        assert!(!view.covers(&list, Vec2::ZERO, min, max, XRAY_LAYER));
+        let away = Vec2::splat(TILE * ROOM_SIZE as f32 * 2.0);
+        assert!(!view.covers(&list, Vec2::ZERO, min + away, max + away, 0));
         Ok(())
     }
 }
