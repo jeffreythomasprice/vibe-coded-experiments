@@ -47,13 +47,14 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
 - `tools/atlas-pack`: the offline texture packer.
 - `tools/room-preview`: prints generated rooms as text (`cargo run -p room-preview -- [ROOM_ID…] --count 3`).
+- `tools/scan-crop`: finds and cuts pieces out of the scanned PDFs in `assets/scans/raw/`; `assets/scans/ocr/` holds the hand transcriptions (TOML) and their cropped images. Not yet part of `data.toml`.
 - `tools/sprites`: the art pipeline (see below).
 
 ```bash
 trunk serve --open        # run at http://localhost:8000
 trunk build --release     # output in dist/
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
-cargo clippy -p sprites -p atlas-pack -p data -p rooms -p room-preview -p schema-gen -p camera -p house -p mobs -p stats -p cards --all-targets -- -D warnings   # tools, on the host
+cargo clippy -p sprites -p scan-crop -p atlas-pack -p data -p rooms -p room-preview -p schema-gen -p camera -p house -p mobs -p stats -p cards --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
 cargo test --workspace
 ```

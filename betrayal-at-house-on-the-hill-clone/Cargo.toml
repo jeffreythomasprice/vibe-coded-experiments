@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/atlas-pack", "tools/room-preview", "tools/sprites"]
+members = ["crates/*", "tools/atlas-pack", "tools/room-preview", "tools/scan-crop", "tools/sprites"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,6 +30,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 js-sys = "0.3"
 jsonschema = { version = "0.67", default-features = false }
 json-serde = "1.1.1"
+lopdf = { version = "0.48", default-features = false }
 prettyplease = "0.2"
 schemars = "0.8"
 serde = { version = "1", features = ["derive"] }
