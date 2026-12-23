@@ -117,278 +117,158 @@ appearance = "A slight young woman of twenty-one with a sharp black bob, pale fa
 stats = { might = "poor", speed = "average", sanity = "average", knowledge = "good" }
 
 [[rooms]]
-id = "front_gate"
-name = "Front Gate & Drive"
-card = "event"
-areas = ["grounds"]
-description = "A long gravel drive winds from a rusted gate up to the house, lined with leafless oaks."
-tags = ["outdoor", "entry", "grounds"]
-signature = "iron_gate"
-doors = [2, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "garden"
-name = "Overgrown Garden"
-card = "event"
-areas = ["grounds"]
-description = "Formal flower beds gone wild, choked with thorns around a fountain that no longer runs."
-tags = ["outdoor", "garden", "grounds"]
-signature = "dry_fountain"
-doors = [2, 4]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "birdbath", "sundial"] }], things = [1, 3] }
-
-[[rooms]]
-id = "hedge_maze"
-name = "Hedge Maze"
-card = "event"
-areas = ["grounds"]
-description = "Towering, untrimmed hedges form narrow paths that never seem to lead the same way twice."
-tags = ["outdoor", "garden", "maze"]
-signature = "maze_statue"
-doors = [2, 4]
-layout = { style = "maze", fill = "hedge_wall", loops = 2 }
-
-[[rooms]]
-id = "graveyard"
-name = "Family Graveyard"
-card = "event"
-areas = ["grounds"]
-description = "Generations of the family lie beneath tilted stones inside a sagging iron fence."
-tags = ["outdoor", "graveyard", "death"]
-signature = "headstone"
-doors = [1, 2]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["headstone", "headstone", "weeping_angel"] }], things = [1, 3] }
-
-[[rooms]]
-id = "greenhouse"
-name = "Greenhouse"
-card = "item"
-areas = ["grounds"]
-description = "A humid glass house where something has kept growing long after the gardener stopped coming."
-tags = ["greenhouse", "garden", "grounds"]
-signature = "carnivorous_plant"
-doors = [1, 2]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "carnivorous_plant"] }], things = [1, 3] }
-
-[[rooms]]
-id = "carriage_house"
-name = "Carriage House & Stables"
-card = "item"
-areas = ["grounds"]
-description = "Empty stalls and a dim coach bay that still smells of hay and old leather."
-tags = ["stable", "grounds", "workshop"]
-signature = "hearse"
-doors = [1, 2]
+id = "grand_staircase"
+name = "Grand Staircase"
+areas = ["ground_floor"]
+description = "The great stair rises into shadow, its banister polished by hands that are not there."
+text = "Leads to the Upper Landing."
+tags = ["indoor", "living", "decay", "entry", "formal"]
+signature = "grandfather_clock"
+doors = ["south"]
+start = [0, -2]
+stairs = { thing = "grand_staircase", to = "upper_landing" }
 layout = { style = "open" }
 
 [[rooms]]
 id = "foyer"
 name = "Foyer"
-card = "event"
 areas = ["ground_floor"]
 description = "A two-story entrance hall where the front door has a habit of slamming shut."
 tags = ["indoor", "living", "decay", "entry", "formal"]
 signature = "hall_console"
-doors = [3, 4]
+doors = ["north", "east", "south", "west"]
+start = [0, -1]
 layout = { style = "open" }
 
 [[rooms]]
-id = "parlor"
-name = "Parlor"
-card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "A once-cozy sitting room where the family received guests, both living and otherwise."
-tags = ["indoor", "living", "decay", "social", "occult"]
-signature = "seance_table"
-doors = [2, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "dining_room"
-name = "Dining Room"
-card = "event"
+id = "entrance_hall"
+name = "Entrance Hall"
 areas = ["ground_floor"]
-description = "A feast was laid here and abandoned mid-course."
-tags = ["indoor", "living", "decay", "dining", "formal"]
-signature = "banquet_table"
-doors = [2, 3]
-layout = { style = "grid", pitch = [6, 4], motif = [{ at = [0, 0], things = ["chair"] }, { at = [1, 0], things = ["chair"] }, { at = [2, 0], things = ["chair"] }, { at = [3, 0], things = ["chair"] }, { at = [4, 0], things = ["chair"] }, { at = [5, 0], things = ["chair"] }, { at = [0, 1], things = ["banquet_table"] }, { at = [3, 1], things = ["banquet_table"] }, { at = [0, 2], things = ["chair"] }, { at = [1, 2], things = ["chair"] }, { at = [2, 2], things = ["chair"] }, { at = [3, 2], things = ["chair"] }, { at = [4, 2], things = ["chair"] }, { at = [5, 2], things = ["chair"] }], things = [1, 2] }
-
-[[rooms]]
-id = "kitchen"
-name = "Kitchen"
-card = "event"
-areas = ["ground_floor", "basement"]
-description = "A soot-blackened workroom of iron and copper, with a fire that never quite goes out."
-tags = ["indoor", "decay", "cooking"]
-signature = "iron_stove"
-doors = [1, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "pantry"
-name = "Pantry"
-card = "item"
-areas = ["ground_floor", "basement"]
-description = "Cramped shelving stocked with provisions of doubtful age and origin."
-tags = ["indoor", "decay", "storage", "cooking"]
-signature = "unlabeled_jars"
-doors = [1, 2]
-layout = { style = "open" }
-
-[[rooms]]
-id = "library"
-name = "Library"
-card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "Floor-to-ceiling books, many of them on subjects no respectable family should study."
-tags = ["indoor", "living", "decay", "study", "books"]
-signature = "bookshelves"
-doors = [1, 3]
-layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["bookshelves", "bookshelves", "hidden_bookcase"] }], things = [1, 3] }
-
-[[rooms]]
-id = "ballroom"
-name = "Ballroom"
-card = "event"
-areas = ["ground_floor"]
-description = "A vast polished floor where faint waltz music can be heard after midnight."
-tags = ["indoor", "living", "decay", "formal", "social", "music"]
-signature = "player_piano"
-doors = [2, 4]
-layout = { style = "open", things = [2, 3] }
-
-[[rooms]]
-id = "trophy_room"
-name = "Trophy Room"
-card = "item"
-areas = ["ground_floor", "second_floor"]
-description = "Glass eyes follow visitors from every wall of this hunter's den."
-tags = ["indoor", "living", "decay", "trophy", "social"]
-signature = "beast_head"
-doors = [2, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "music_room"
-name = "Music Room"
-card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "A bright-windowed salon full of instruments that are not quite silent."
-tags = ["indoor", "living", "decay", "music"]
-signature = "harp"
-doors = [1, 3]
+description = "A cold hall of black and white marble, lit by one window that faces the wrong way."
+tags = ["indoor", "living", "decay", "entry", "formal"]
+signature = "coat_stand"
+doors = ["north", "east", "south", "west"]
+start = [0, 0]
+front_door = "south"
 layout = { style = "open" }
 
 [[rooms]]
 id = "master_bedroom"
 name = "Master Bedroom"
-card = "event"
+card = "omen"
 areas = ["second_floor"]
 description = "The lord and lady's chamber, preserved exactly as it was on their last night."
 tags = ["indoor", "living", "decay", "sleeping", "dressing", "master"]
 signature = "four_poster_bed"
-doors = [1, 2]
+doors = ["north", "west"]
 layout = { style = "open" }
 
 [[rooms]]
-id = "bedroom"
-name = "Bedroom"
-card = "item"
-areas = ["ground_floor", "second_floor"]
-description = "A modest room for a guest or a lesser relative, with the bed still unmade."
-tags = ["indoor", "living", "decay", "sleeping", "dressing"]
-signature = "narrow_bed"
-doors = [1, 2]
-layout = { style = "open" }
-
-[[rooms]]
-id = "closet"
-name = "Closet"
-card = "item"
-areas = ["ground_floor", "second_floor", "basement"]
-description = "A tight, dark space just big enough to hide in, if you are the only one hiding."
-tags = ["indoor", "decay", "storage", "closet"]
-signature = "clothes_rail"
-doors = 1
-layout = { style = "open" }
-
-[[rooms]]
-id = "nursery"
-name = "Nursery"
+id = "underground_lake"
+name = "Underground Lake"
 card = "event"
+areas = ["basement"]
+description = "Black water fills a cavern, and something small keeps rippling the surface."
+tags = ["decay", "underground", "cistern", "lake"]
+signature = "rowboat"
+doors = ["north", "east"]
+layout = { style = "hallway", widths = [2, 4], fill = "dark_water", things = [0, 2] }
+
+[[rooms]]
+id = "abandoned_room"
+name = "Abandoned Room"
+card = "omen"
+areas = ["ground_floor", "basement"]
+description = "Furniture under grey sheets, left as if its owners meant to come back."
+tags = ["indoor", "living", "decay"]
+signature = "dust_sheet"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "balcony"
+name = "Balcony"
+card = "omen"
 areas = ["second_floor"]
-description = "A pale little room where a lullaby starts up on its own."
-tags = ["indoor", "living", "decay", "childhood", "sleeping"]
-signature = "cradle"
-doors = [1, 2]
-layout = { style = "open" }
+description = "A narrow stone balcony over the dark garden, with nothing between you and the long drop."
+tags = ["outdoor", "balcony"]
+signature = "stone_balustrade"
+doors = ["north", "south"]
+layout = { style = "open", things = [1, 3] }
 
 [[rooms]]
-id = "playroom"
-name = "Children's Playroom"
-card = "item"
-areas = ["ground_floor", "second_floor"]
-description = "Toys are scattered as if their owners only just ran off to hide."
-tags = ["indoor", "living", "decay", "childhood", "play"]
-signature = "dollhouse"
-doors = [1, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "bathroom"
-name = "Bathroom"
+id = "operating_laboratory"
+name = "Operating Laboratory"
 card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "Cold tile, rusted fixtures, and a tub that fills when nobody is looking."
-tags = ["indoor", "decay", "bathing", "plumbing"]
-signature = "clawfoot_tub"
-doors = 1
+areas = ["second_floor", "basement"]
+description = "Someone in the family pursued science well past the point of decency."
+tags = ["indoor", "decay", "underground", "science", "machinery"]
+signature = "operating_slab"
+doors = ["east", "south"]
 layout = { style = "open" }
 
 [[rooms]]
-id = "study"
-name = "Study"
+id = "coal_chute"
+name = "Coal Chute"
+areas = ["ground_floor"]
+description = "A soot-black room under a hatch. The iron chute in the corner is polished from use, and only goes down."
+text = "One-way slide to Basement Landing"
+tags = ["indoor", "decay", "machinery"]
+signature = "coal_pile"
+doors = ["north"]
+stairs = { thing = "coal_chute", to = "basement_landing", one_way = true }
+layout = { style = "open" }
+
+[[rooms]]
+id = "larder"
+name = "Larder"
 card = "item"
-areas = ["ground_floor", "second_floor"]
-description = "The master's private office, full of correspondence and secrets."
-tags = ["indoor", "living", "decay", "study"]
-signature = "writing_desk"
-doors = [1, 2]
+areas = ["basement"]
+description = "Cold shelves of provisions, some of which look recently disturbed."
+text = "Once per game, if you end your turn here, gain 1 Might."
+tags = ["indoor", "decay", "underground", "storage", "cooking"]
+signature = "unlabeled_jars"
+doors = ["north", "south"]
 layout = { style = "open" }
+rules = [
+  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "might", amount = 1 }] },
+]
 
 [[rooms]]
-id = "portrait_gallery"
-name = "Portrait Gallery"
-card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "A long hall where every ancestor has an opinion about intruders."
-tags = ["indoor", "living", "decay", "gallery", "formal"]
-signature = "ancestor_portrait"
-doors = [2, 4]
-layout = { style = "hallway", widths = [4, 6], fill = "wall" }
-
-[[rooms]]
-id = "sewing_room"
-name = "Sewing Room"
-card = "item"
-areas = ["ground_floor", "second_floor"]
-description = "Headless dress forms stand in a huddle among half-finished garments."
-tags = ["indoor", "living", "decay", "crafting", "dressing"]
-signature = "dress_form"
-doors = [1, 2]
+id = "furnace_room"
+name = "Furnace Room"
+card = "omen"
+areas = ["basement"]
+description = "A clanking, hissing tangle of pipes around a furnace with a mouth like a beast."
+text = "If you end your turn here, take 1 point of physical damage."
+tags = ["indoor", "decay", "underground", "machinery", "plumbing"]
+signature = "furnace"
+doors = ["north", "west", "south"]
 layout = { style = "open" }
+rules = [
+  { trigger = "end_turn", effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+]
 
 [[rooms]]
-id = "observatory"
-name = "Observatory Tower"
+id = "dining_room"
+name = "Dining Room"
+card = "omen"
+areas = ["ground_floor"]
+description = "A feast was laid here and abandoned mid-course."
+tags = ["indoor", "living", "decay", "dining", "formal"]
+signature = "banquet_table"
+doors = ["north", "east"]
+layout = { style = "grid", pitch = [6, 4], motif = [{ at = [0, 0], things = ["chair"] }, { at = [1, 0], things = ["chair"] }, { at = [2, 0], things = ["chair"] }, { at = [3, 0], things = ["chair"] }, { at = [4, 0], things = ["chair"] }, { at = [5, 0], things = ["chair"] }, { at = [0, 1], things = ["banquet_table"] }, { at = [3, 1], things = ["banquet_table"] }, { at = [0, 2], things = ["chair"] }, { at = [1, 2], things = ["chair"] }, { at = [2, 2], things = ["chair"] }, { at = [3, 2], things = ["chair"] }, { at = [4, 2], things = ["chair"] }, { at = [5, 2], things = ["chair"] }], things = [1, 2] }
+
+[[rooms]]
+id = "patio"
+name = "Patio"
 card = "event"
-areas = ["second_floor"]
-description = "A domed tower room open to the night sky, reached by a tight spiral stair."
-tags = ["indoor", "decay", "astronomy", "study"]
-signature = "telescope"
-doors = [1, 2]
+areas = ["ground_floor"]
+description = "A flagged terrace with a table laid for tea, the cups still steaming."
+tags = ["outdoor", "social"]
+signature = "tea_set"
+doors = ["north", "west", "south"]
 layout = { style = "open" }
 
 [[rooms]]
@@ -399,30 +279,23 @@ areas = ["basement"]
 description = "Cool brick vaults of racked bottles, with one wall that sounds hollow."
 tags = ["indoor", "decay", "underground", "cellar", "storage"]
 signature = "barrel_rack"
-doors = [1, 2]
+doors = ["north", "south"]
 layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["barrel_rack"] }], things = [1, 3] }
 
 [[rooms]]
-id = "boiler_room"
-name = "Boiler Room"
-card = "event"
-areas = ["basement"]
-description = "A clanking, hissing tangle of pipes around a furnace with a mouth like a beast."
-tags = ["indoor", "decay", "underground", "machinery", "plumbing"]
-signature = "furnace"
-doors = [1, 3]
-layout = { style = "open" }
-
-[[rooms]]
-id = "laboratory"
-name = "Laboratory"
-card = "item"
-areas = ["basement"]
-description = "Someone in the family pursued science well past the point of decency."
-tags = ["indoor", "decay", "underground", "science", "machinery"]
-signature = "operating_slab"
-doors = [1, 2]
-layout = { style = "open" }
+id = "gallery"
+name = "Gallery"
+card = "omen"
+areas = ["second_floor"]
+description = "A long balcony hall where every ancestor has an opinion about intruders."
+text = "You can choose to fall to the Ballroom if it's in the house. If you do, take 1 die of physical damage."
+tags = ["indoor", "living", "decay", "gallery", "formal"]
+signature = "ancestor_portrait"
+doors = ["north", "south"]
+layout = { style = "hallway", widths = [4, 6], fill = "wall" }
+rules = [
+  { trigger = "use", requires = "ballroom", prompt = "Jump down to the Ballroom", effects = [{ do = "move_to_room", room = "ballroom" }, { do = "damage", kind = "physical", dice = 1 }] },
+]
 
 [[rooms]]
 id = "crypt"
@@ -430,66 +303,413 @@ name = "Crypt"
 card = "event"
 areas = ["basement"]
 description = "A vaulted burial chamber for those the family would not put in the graveyard."
+text = "If you end your turn here, take 1 point of mental damage."
 tags = ["indoor", "decay", "underground", "death", "tomb"]
 signature = "sarcophagus"
-doors = [1, 3]
+doors = ["north"]
 layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["sarcophagus", "coffin"] }], things = [1, 3] }
+rules = [
+  { trigger = "end_turn", effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+]
 
 [[rooms]]
-id = "dungeon"
-name = "Dungeon"
-card = "item"
-areas = ["basement"]
-description = "Damp stone cells that the house plans do not mention."
-tags = ["indoor", "decay", "underground", "prison"]
-signature = "iron_cage"
-doors = [1, 3]
+id = "organ_room"
+name = "Organ Room"
+card = "event"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "A great organ whose pipes breathe out a note nobody played."
+tags = ["indoor", "living", "decay", "music", "occult"]
+signature = "pipe_organ"
+doors = ["west", "south"]
 layout = { style = "open" }
 
 [[rooms]]
-id = "ritual_chamber"
-name = "Ritual Chamber"
+id = "junk_room"
+name = "Junk Room"
+card = "omen"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "Broken furniture heaped to the ceiling, ready to topple on whoever disturbs it."
+text = "When exiting, you must attempt a Might roll of 3+. If you fail, lose 1 Speed (but continue moving)."
+tags = ["indoor", "living", "decay", "storage", "junk"]
+signature = "junk_pile"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open", things = [4, 7] }
+rules = [
+  { trigger = "exit", check = "might", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "lose", stat = "speed", amount = 1 }] }] },
+]
+
+[[rooms]]
+id = "conservatory"
+name = "Conservatory"
 card = "event"
+areas = ["second_floor", "ground_floor"]
+description = "A glass room full of plants that have kept growing long after the gardener stopped coming."
+tags = ["indoor", "garden", "greenhouse"]
+signature = "carnivorous_plant"
+doors = ["north"]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "carnivorous_plant"] }], things = [1, 3] }
+
+[[rooms]]
+id = "servants_quarters"
+name = "Servants' Quarters"
+card = "omen"
+areas = ["second_floor", "basement"]
+description = "Narrow beds in rows, each with a neatly folded uniform on it."
+tags = ["indoor", "decay", "sleeping", "storage", "closet"]
+signature = "narrow_bed"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "chapel"
+name = "Chapel"
+card = "event"
+areas = ["second_floor", "ground_floor"]
+description = "A small private chapel where the candles light themselves."
+text = "Once per game, if you end your turn here, gain 1 Sanity."
+tags = ["indoor", "decay", "formal", "occult"]
+signature = "altar"
+doors = ["north"]
+layout = { style = "open" }
+rules = [
+  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+]
+
+[[rooms]]
+id = "bloody_room"
+name = "Bloody Room"
+card = "item"
+areas = ["second_floor", "ground_floor"]
+description = "Someone scrubbed this floor for years, and the stain came back every night."
+tags = ["indoor", "living", "decay", "death"]
+signature = "blood_pool"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "chasm"
+name = "Chasm"
 areas = ["basement"]
-description = "A round room where the source of the haunting may have been invited in."
+description = "A sheer drop with a plank bridge across it. The planks look newer than the rest."
+text = "You can attempt a Speed roll of 3+ to cross. If you fail, you stop moving."
+tags = ["decay", "underground", "bridge"]
+signature = "bridge_post"
+doors = ["west", "east"]
+floor = ["bridge_planks"]
+layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
+rules = [
+  { trigger = "cross", check = "speed", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+]
+
+[[rooms]]
+id = "kitchen"
+name = "Kitchen"
+card = "omen"
+areas = ["ground_floor", "basement"]
+description = "A soot-blackened workroom of iron and copper, with a fire that never quite goes out."
+tags = ["indoor", "decay", "cooking"]
+signature = "iron_stove"
+doors = ["north", "east"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "tower"
+name = "Tower"
+card = "event"
+areas = ["second_floor"]
+description = "A round stone room with a narrow plank across it, high above the stairwell."
+text = "You can attempt a Might roll of 3+ to cross. If you fail, you stop moving."
+tags = ["indoor", "decay", "astronomy", "study"]
+signature = "telescope"
+doors = ["west", "east"]
+layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 1] }
+rules = [
+  { trigger = "cross", check = "might", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+]
+
+[[rooms]]
+id = "attic"
+name = "Attic"
+card = "event"
+areas = ["second_floor"]
+description = "Rafters, trunks and a low floor of loose boards that groan underfoot."
+text = "When exiting, you must attempt a Speed roll of 3+. If you fail, lose 1 Might (but continue moving)."
+tags = ["indoor", "decay", "storage", "closet", "sleeping"]
+signature = "rocking_horse"
+doors = ["south"]
+layout = { style = "open" }
+rules = [
+  { trigger = "exit", check = "speed", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }] }] },
+]
+
+[[rooms]]
+id = "charred_room"
+name = "Charred Room"
+card = "omen"
+areas = ["second_floor", "ground_floor"]
+description = "Everything here is burnt black, except the one candle that is still lit."
+tags = ["indoor", "living", "decay"]
+signature = "candle_fire"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "pentagram_chamber"
+name = "Pentagram Chamber"
+card = "omen"
+areas = ["basement"]
+description = "A bare room with a pentagram cut deep into the floor, and one way out."
+text = "When exiting, you must attempt a Knowledge roll of 4+. If you fail lose 1 Sanity (but continue moving)."
 tags = ["indoor", "decay", "underground", "occult", "ritual"]
 signature = "summoning_circle"
-doors = [1, 2]
+doors = ["east"]
+layout = { style = "open" }
+rules = [
+  { trigger = "exit", check = "knowledge", outcomes = [{ at_least = 4 }, { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] }] },
+]
+
+[[rooms]]
+id = "gardens"
+name = "Gardens"
+card = "event"
+areas = ["ground_floor"]
+description = "Formal flower beds gone wild, choked with thorns around a fountain that no longer runs."
+tags = ["outdoor", "garden"]
+signature = "dry_fountain"
+doors = ["north", "south"]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "birdbath", "sundial"] }], things = [1, 3] }
+
+[[rooms]]
+id = "ballroom"
+name = "Ballroom"
+card = "event"
+areas = ["ground_floor"]
+description = "A vast polished floor where faint waltz music can be heard after midnight."
+tags = ["indoor", "living", "decay", "formal", "social", "music"]
+signature = "player_piano"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open", things = [2, 3] }
+
+[[rooms]]
+id = "graveyard"
+name = "Graveyard"
+card = "event"
+areas = ["ground_floor"]
+description = "Generations of the family lie beneath tilted stones inside a sagging iron fence."
+text = "When exiting, you must attempt a Sanity roll of 4+. If you fail, lose 1 Knowledge (but continue moving)."
+tags = ["outdoor", "graveyard", "death"]
+signature = "headstone"
+doors = ["south"]
+layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["headstone", "headstone", "weeping_angel"] }], things = [1, 3] }
+rules = [
+  { trigger = "exit", check = "sanity", outcomes = [{ at_least = 4 }, { at_least = 0, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] }] },
+]
+
+[[rooms]]
+id = "stairs_from_basement"
+name = "Stairs From Basement"
+areas = ["basement"]
+description = "A narrow cellar room with a spiral stair up into the house."
+text = "Leads to and from Foyer"
+tags = ["indoor", "decay", "underground"]
+signature = "lantern"
+doors = ["south"]
+stairs = { thing = "spiral_stair", to = "foyer" }
 layout = { style = "open" }
 
 [[rooms]]
-id = "corridor"
-name = "Candlelit Corridor"
+id = "basement_landing"
+name = "Basement Landing"
+areas = ["basement"]
+description = "A bare stone landing deep underground, cut off from the house above."
+tags = ["indoor", "decay", "underground"]
+signature = "rat_nest"
+doors = ["north", "west", "east", "south"]
+start = [0, 0]
+layout = { style = "open" }
+
+[[rooms]]
+id = "mystic_elevator"
+name = "Mystic Elevator"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "A brass cage in the dark that goes wherever it likes, and takes you with it."
+text = "Once per turn, roll 2 dice and move this room next to any open door on:\n4 Any floor\n3 Upper floor\n2 Ground floor\n1 Basement\n0 Basement, then take 1 die of physical damage"
+tags = ["indoor", "decay", "machinery"]
+signature = "elevator_cage"
+doors = ["north"]
+layout = { style = "open" }
+rules = [
+  { trigger = "use", prompt = "Ride the elevator", roll = 2, outcomes = [
+    { at_least = 4, effects = [{ do = "move_room", areas = ["basement", "ground_floor", "second_floor"] }] },
+    { at_least = 3, effects = [{ do = "move_room", areas = ["second_floor"] }] },
+    { at_least = 2, effects = [{ do = "move_room", areas = ["ground_floor"] }] },
+    { at_least = 1, effects = [{ do = "move_room", areas = ["basement"] }] },
+    { at_least = 0, effects = [{ do = "move_room", areas = ["basement"] }, { do = "damage", kind = "physical", dice = 1 }] },
+  ] },
+]
+
+[[rooms]]
+id = "vault"
+name = "Vault"
 card = "event"
-areas = ["ground_floor", "second_floor"]
-description = "A narrow passage where the candles gutter as if someone just walked past."
+areas = ["second_floor", "basement"]
+description = "A steel strongroom whose door is shut, and whose lock is still warm."
+text = "You can attempt a Knowledge roll of 6+ to open and empty the vault."
+tags = ["indoor", "decay", "storage", "machinery"]
+signature = "vault_door"
+doors = ["north"]
+layout = { style = "open" }
+rules = [
+  { trigger = "use", check = "knowledge", prompt = "Open the vault", outcomes = [
+    { at_least = 6, effects = [{ do = "draw", card = "item" }, { do = "draw", card = "item" }, { do = "remove_fixture" }] },
+    { at_least = 0, text = "The lock holds." },
+  ] },
+]
+
+[[rooms]]
+id = "bedroom"
+name = "Bedroom"
+card = "event"
+areas = ["second_floor"]
+description = "A modest room for a guest or a lesser relative, with the bed still unmade."
+tags = ["indoor", "living", "decay", "sleeping", "dressing"]
+signature = "narrow_bed"
+doors = ["west", "east"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "creaky_hallway"
+name = "Creaky Hallway"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "Every board in this passage has a note of its own, and all of them are loud."
 tags = ["indoor", "living", "decay", "hall"]
 signature = "wall_sconce"
-doors = [2, 4]
+doors = ["north", "west", "east", "south"]
 layout = { style = "hallway", widths = [2], fill = "wall", things = [0, 1] }
 
 [[rooms]]
-id = "plank_bridge"
-name = "Plank Bridge"
-card = "event"
-areas = ["basement"]
-description = "Creaking boards strung across a drop with no bottom that anyone has found."
-tags = ["decay", "underground", "bridge"]
-signature = "bridge_post"
-doors = 2
-floor = ["bridge_planks"]
-layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
+id = "upper_landing"
+name = "Upper Landing"
+areas = ["second_floor"]
+description = "A wide landing at the top of the stairs, where every door seems to be watching."
+tags = ["indoor", "living", "decay", "entry"]
+signature = "suit_of_armor"
+doors = ["north", "west", "east", "south"]
+start = [0, 0]
+layout = { style = "open" }
 
 [[rooms]]
-id = "flooded_cistern"
-name = "Flooded Cistern"
+id = "gymnasium"
+name = "Gymnasium"
+card = "omen"
+areas = ["second_floor", "basement"]
+description = "Mats, rings and ropes, all swaying a little though the air is still."
+text = "Once per game, if you end your turn here, gain 1 Speed."
+tags = ["indoor", "decay", "play"]
+signature = "pommel_horse"
+doors = ["east", "south"]
+layout = { style = "open" }
+rules = [
+  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "speed", amount = 1 }] },
+]
+
+[[rooms]]
+id = "storeroom"
+name = "Storeroom"
+card = "item"
+areas = ["second_floor", "basement"]
+description = "Shelves of crates, labelled in a hand that has since gone wrong."
+tags = ["indoor", "decay", "storage", "closet"]
+signature = "chest"
+doors = ["north"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "dusty_hallway"
+name = "Dusty Hallway"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "A hall where the dust lies thick and unbroken, except for one set of footprints."
+tags = ["indoor", "living", "decay", "hall"]
+signature = "rug"
+doors = ["north", "west", "east", "south"]
+layout = { style = "hallway", widths = [4], fill = "wall", things = [0, 1] }
+
+[[rooms]]
+id = "library"
+name = "Library"
 card = "event"
+areas = ["second_floor", "ground_floor"]
+description = "Floor-to-ceiling books, many of them on subjects no respectable family should study."
+text = "Once per game, if you end your turn here, gain 1 Knowledge."
+tags = ["indoor", "living", "decay", "study", "books"]
+signature = "bookshelves"
+doors = ["west", "south"]
+layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["bookshelves", "bookshelves", "hidden_bookcase"] }], things = [1, 3] }
+rules = [
+  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+]
+
+[[rooms]]
+id = "research_laboratory"
+name = "Research Laboratory"
+card = "event"
+areas = ["second_floor", "basement"]
+description = "Notes pinned to every surface, and a machine in the middle that is still warm."
+tags = ["indoor", "decay", "science", "machinery"]
+signature = "tesla_coil"
+doors = ["north", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "game_room"
+name = "Game Room"
+card = "event"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "A billiard table with a game left half played, the balls still rolling."
+tags = ["indoor", "living", "decay", "play", "social"]
+signature = "billiard_table"
+doors = ["north", "east", "south"]
+layout = { style = "open" }
+
+[[rooms]]
+id = "collapsed_room"
+name = "Collapsed Room"
+areas = ["second_floor", "ground_floor"]
+description = "The floor has gone soft and dark, and the boards give a little more with each step."
+text = "You must attempt a Speed roll of 5+ to avoid falling. If you fail the roll, draw a basement tile and put it in play. You fall there and take 1 die of physical damage."
+tags = ["indoor", "living", "decay"]
+signature = "sinkhole"
+doors = ["north", "west", "east", "south"]
+layout = { style = "open" }
+rules = [
+  { trigger = "enter", check = "speed", outcomes = [{ at_least = 5 }, { at_least = 0, effects = [{ do = "fall", area = "basement" }, { do = "damage", kind = "physical", dice = 1 }] }] },
+]
+
+[[rooms]]
+id = "statuary_corridor"
+name = "Statuary Corridor"
+card = "event"
+areas = ["second_floor", "ground_floor", "basement"]
+description = "Marble figures line the walls, and they are never quite where you left them."
+tags = ["indoor", "living", "decay", "gallery"]
+signature = "statue"
+doors = ["north", "south"]
+layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 2] }
+
+[[rooms]]
+id = "catacombs"
+name = "Catacombs"
+card = "omen"
 areas = ["basement"]
-description = "Stone walkways cross black water that now and then ripples from underneath."
-tags = ["decay", "underground", "cistern"]
-signature = "rusted_pump"
-doors = [2, 4]
-layout = { style = "hallway", widths = [2, 4], fill = "dark_water", things = [0, 2] }
+description = "Bones in the walls, in the floor, and in the way."
+text = "You can attempt a Sanity roll of 6+ to cross. If you fail, you stop moving."
+tags = ["indoor", "decay", "underground", "death", "tomb"]
+signature = "skeleton"
+doors = ["north", "south"]
+layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 2] }
+rules = [
+  { trigger = "cross", check = "sanity", outcomes = [{ at_least = 6 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+]
 
 # What each field means, `placement`, `size` and `footprint` included, is described in
 # schemas/data.schema.json.
@@ -1962,6 +2182,96 @@ size = [2, 2]
 footprint = [2, 2]
 
 [[things]]
+id = "coal_chute"
+name = "Coal Chute"
+description = "An iron chute that drops away into the dark, its lip worn smooth by years of sliding coal."
+tags = []
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "pipe_organ"
+name = "Pipe Organ"
+description = "A tall church organ with a black keyboard and pipes that seem to breathe."
+tags = ["organ"]
+placement = "floor"
+size = [3, 2]
+footprint = [3, 1]
+
+[[things]]
+id = "elevator_cage"
+name = "Elevator Cage"
+description = "A brass cage on a rusting chain, with a folding gate and a single dim lamp."
+tags = ["elevator"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
+id = "pommel_horse"
+name = "Pommel Horse"
+description = "A padded leather horse with two worn handles, rocking just slightly."
+tags = ["gymnasium"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "vault_door"
+name = "Vault Door"
+description = "A round steel vault door with a spoked wheel and a dial, set into the wall."
+tags = ["vault"]
+placement = "wall"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "junk_pile"
+name = "Junk Pile"
+description = "A swaying heap of broken chairs, crates and picture frames."
+tags = ["junk"]
+placement = "floor"
+size = [2, 2]
+footprint = [2, 1]
+
+[[things]]
+id = "billiard_table"
+name = "Billiard Table"
+description = "A green baize table with a rack of balls and two cues laid across it."
+tags = ["billiards"]
+placement = "floor"
+size = [3, 2]
+footprint = [3, 1]
+
+[[things]]
+id = "rowboat"
+name = "Rowboat"
+description = "A small wooden rowboat drawn up on a shingle shore, with a single oar."
+tags = ["lake"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "stone_balustrade"
+name = "Stone Balustrade"
+description = "A weathered stone railing of squat pillars, with a missing section."
+tags = ["balcony"]
+placement = "floor"
+size = [2, 1]
+footprint = [2, 1]
+
+[[things]]
+id = "blood_pool"
+name = "Blood Pool"
+description = "A dark red stain spread across the floor, with drag marks at its edge."
+tags = ["blood"]
+placement = "floor_decal"
+size = [2, 2]
+footprint = [2, 2]
+
+[[things]]
 id = "weathervane_control"
 name = "Weathervane Crank"
 description = "A geared crank that turns the vane on the roof, and perhaps the wind."
@@ -3179,7 +3489,7 @@ icon = "Swirling grey fog around a single green leaf."
 check = ["knowledge"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "move", to = "grounds" }], text = "You wander out to somewhere in the grounds." },
+  { at_least = 0, effects = [{ do = "move", to = "random_room" }], text = "You wander off to somewhere else on this floor." },
 ]
 
 [[cards]]

@@ -36,17 +36,19 @@ impl Decks {
         }
     }
 
-    fn pile(&mut self, kind: CardKind) -> &mut Pile {
+    /// The pile of a kind of card. There is none for omens, which are not dealt yet.
+    fn pile(&mut self, kind: CardKind) -> Option<&mut Pile> {
         match kind {
-            CardKind::Event => &mut self.events,
-            CardKind::Item => &mut self.items,
+            CardKind::Event => Some(&mut self.events),
+            CardKind::Item => Some(&mut self.items),
+            CardKind::Omen => None,
         }
     }
 
     /// The next card, shuffling the discards back in if the pile has run out. `None` if
     /// every card of this kind is in play.
     pub fn draw(&mut self, kind: CardKind, rng: &mut fastrand::Rng) -> Option<Card> {
-        let pile = self.pile(kind);
+        let pile = self.pile(kind)?;
         if pile.draw.is_empty() {
             pile.draw.append(&mut pile.discard);
             rng.shuffle(&mut pile.draw);
@@ -64,7 +66,9 @@ impl Decks {
             Card::Event { .. } => CardKind::Event,
             Card::Item { .. } => CardKind::Item,
         };
-        self.pile(kind).discard.push(index);
+        if let Some(pile) = self.pile(kind) {
+            pile.discard.push(index);
+        }
     }
 
     /// Puts this card on top of its pile, to be drawn next. For tests.
@@ -86,6 +90,7 @@ impl Decks {
         match kind {
             CardKind::Event => self.events.draw.len(),
             CardKind::Item => self.items.draw.len(),
+            CardKind::Omen => 0,
         }
     }
 }

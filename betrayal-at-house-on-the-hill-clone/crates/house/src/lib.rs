@@ -7,30 +7,26 @@ mod board;
 mod nav;
 
 use data::{Area, GameData};
-use rooms::{GRAND_STAIRCASE, GenError, SPIRAL_STAIR, Side};
+use rooms::{GenError, Side};
 
 pub use board::{Board, Link, PlacedRoom, Pos};
 pub use nav::{Location, Portal, Step};
 
 /// The boards, in the order they are shown.
-pub const AREAS: [Area; 4] = [
-    Area::Basement,
-    Area::GroundFloor,
-    Area::SecondFloor,
-    Area::Grounds,
-];
+pub const AREAS: [Area; 3] = [Area::Basement, Area::GroundFloor, Area::SecondFloor];
 
-/// The floors joined by each staircase, which is in both of their starting rooms.
-const STAIR_LINKS: [(Area, Area, &str); 2] = [
-    (Area::GroundFloor, Area::SecondFloor, GRAND_STAIRCASE),
-    (Area::GroundFloor, Area::Basement, SPIRAL_STAIR),
-];
-
-/// The boards joined by the front door: one door of each starting room.
-const FRONT_DOOR: [Area; 2] = [Area::GroundFloor, Area::Grounds];
-
-/// So that a starting room has somewhere to build from besides the front door.
-const START_DOORS: usize = 2;
+/// A staircase from one room to another, read from the data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StairLink {
+    /// The id of the room with the stairs.
+    pub from: String,
+    /// The id of the room they lead to.
+    pub to: String,
+    /// The id of the thing that is the stairs.
+    pub thing: String,
+    /// Whether the room they lead to has no way back.
+    pub one_way: bool,
+}
 
 /// A room card: its doors are fixed, but it may be turned before it is placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,14 +65,22 @@ pub struct Placement {
     pub turns: u8,
 }
 
+/// A room put down by [`House::place_anywhere`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fell {
+    pub pos: Pos,
+    /// The other rooms that were made again, for stairs to it.
+    pub changed: Vec<(Area, Pos)>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum HouseError {
     #[error("no room will ever fit there")]
     NeverFits,
     #[error("the room cannot go there")]
     Illegal(Placement),
-    #[error("there is no room to start the {} with", .0.title())]
-    NoStart(Area),
+    #[error("there is no room `{0}`")]
+    UnknownRoom(String),
     #[error("there is no blocked door to open there")]
     NotBlocked,
     #[error(transparent)]
@@ -85,7 +89,8 @@ pub enum HouseError {
 
 #[derive(Debug, Clone)]
 pub struct House {
-    boards: [Board; 4],
+    boards: [Board; 3],
+    links: Vec<StairLink>,
     /// Drawn from the end.
     deck: Vec<Tile>,
     /// Tiles that did not fit the place they were drawn for.
@@ -93,29 +98,123 @@ pub struct House {
 }
 
 impl House {
-    /// Starts each board with a random room.
+    /// Puts down the starting rooms where the data says, and shuffles the rest.
     pub fn new(data: &GameData, rng: &mut fastrand::Rng) -> Result<Self, HouseError> {
+        let links: Vec<StairLink> = data
+            .rooms
+            .iter()
+            .filter_map(|room| {
+                let stairs = room.stairs.as_ref()?;
+                Some(StairLink {
+                    from: room.id.clone(),
+                    to: stairs.to.clone(),
+                    thing: stairs.thing.clone(),
+                    one_way: stairs.one_way,
+                })
+            })
+            .collect();
         let mut deck = Vec::with_capacity(data.rooms.len());
+        let mut starts = Vec::new();
         for room in &data.rooms {
-            deck.push(Tile {
+            let tile = Tile {
                 room: room.id.clone(),
                 name: room.name.clone(),
                 areas: room.areas.clone(),
-                doors: rooms::roll_doors(data, &room.id, rng)?,
-            });
+                doors: rooms::room_doors(data, &room.id)?,
+            };
+            match room.start {
+                Some([x, y]) => starts.push((tile, Pos { x, y }, room.front_door)),
+                None => deck.push(tile),
+            }
         }
         rng.shuffle(&mut deck);
 
-        let mut boards = AREAS.map(Board::new);
-        for board in &mut boards {
-            start(board, &mut deck, data, rng)?;
-        }
-
-        Ok(Self {
-            boards,
+        let mut house = Self {
+            boards: AREAS.map(Board::new),
+            links,
             deck,
             discard: Vec::new(),
+        };
+        let at_start: Vec<String> = starts.iter().map(|(tile, ..)| tile.room.clone()).collect();
+        for (tile, pos, front_door) in starts {
+            let Some(&area) = tile.areas.first() else {
+                continue;
+            };
+            let stairs = house.stairs_for(&tile.room, &|id| at_start.iter().any(|r| r == id));
+            let board = house
+                .board_mut(area)
+                .ok_or(HouseError::UnknownRoom(tile.room.clone()))?;
+            if let Some(side) = front_door {
+                board.set_exit(Some(side.into()));
+            }
+            board.insert(data, pos, tile, &stairs, rng)?;
+        }
+        Ok(house)
+    }
+
+    fn board_mut(&mut self, area: Area) -> Option<&mut Board> {
+        self.boards.iter_mut().find(|board| board.area() == area)
+    }
+
+    /// The staircases between rooms.
+    pub fn links(&self) -> &[StairLink] {
+        &self.links
+    }
+
+    /// Where the room with this id is in the house, if it has been put down.
+    pub fn find(&self, room: &str) -> Option<(Area, Pos)> {
+        self.boards.iter().find_map(|board| {
+            board
+                .rooms()
+                .find(|(_, placed)| placed.tile.room == room)
+                .map(|(pos, _)| (board.area(), pos))
         })
+    }
+
+    /// The things that are stairs in a room: its own, and those of rooms already placed
+    /// (as `placed` says) whose stairs lead to it and can be gone back up.
+    fn stairs_for(&self, room: &str, placed: &dyn Fn(&str) -> bool) -> Vec<String> {
+        let mut things: Vec<String> = Vec::new();
+        for link in &self.links {
+            let own = link.from == room;
+            let arrives = link.to == room && !link.one_way && placed(&link.from);
+            if (own || arrives) && !things.contains(&link.thing) {
+                things.push(link.thing.clone());
+            }
+        }
+        things
+    }
+
+    /// Makes the inside of any placed room again that lacks stairs it should have, now
+    /// that others have been put down. Returns the rooms that were changed.
+    fn link_stairs(&mut self, data: &GameData, rng: &mut fastrand::Rng) -> Vec<(Area, Pos)> {
+        let placed = |id: &str| self.find(id).is_some();
+        let mut wanted: Vec<(Area, Pos, Vec<String>)> = Vec::new();
+        for board in &self.boards {
+            for (pos, room) in board.rooms() {
+                let stairs = self.stairs_for(&room.tile.room, &placed);
+                let has = |id: &String| {
+                    room.plan
+                        .things
+                        .iter()
+                        .any(|thing| thing.walkable && &thing.id == id)
+                };
+                if !stairs.iter().all(has) {
+                    wanted.push((board.area(), pos, stairs));
+                }
+            }
+        }
+        let mut changed = Vec::new();
+        for (area, pos, stairs) in wanted {
+            let Some(board) = self.board_mut(area) else {
+                continue;
+            };
+            match board.regenerate(data, pos, &stairs, rng) {
+                Ok(()) => changed.push((area, pos)),
+                Err(error) => tracing::warn!(%error, ?area, ?pos, "cannot add the stairs"),
+            }
+        }
+        changed
     }
 
     pub fn boards(&self) -> &[Board] {
@@ -196,7 +295,8 @@ impl House {
     }
 
     /// Puts a drawn `tile` down, turned, generating the room's inside. `entry` is the
-    /// side it is to be entered through.
+    /// side it is to be entered through. Returns the other rooms that had to be made
+    /// again, for stairs to this one.
     pub fn place(
         &mut self,
         data: &GameData,
@@ -204,7 +304,7 @@ impl House {
         placement: Placement,
         entry: Side,
         rng: &mut fastrand::Rng,
-    ) -> Result<(), HouseError> {
+    ) -> Result<Vec<(Area, Pos)>, HouseError> {
         let Placement { area, pos, turns } = placement;
         if !self
             .turns_for(tile, area, pos, entry)
@@ -212,13 +312,135 @@ impl House {
         {
             return Err(HouseError::Illegal(placement));
         }
-        let board = self
-            .boards
-            .iter_mut()
-            .find(|board| board.area() == area)
-            .ok_or(HouseError::Illegal(placement))?;
-        board.insert(data, pos, tile.turned(turns), &[], rng)?;
-        Ok(())
+        self.put(data, tile.turned(turns), area, pos, rng)
+    }
+
+    /// Generates the inside of a turned tile and puts it at `pos`, then the stairs.
+    fn put(
+        &mut self,
+        data: &GameData,
+        tile: Tile,
+        area: Area,
+        pos: Pos,
+        rng: &mut fastrand::Rng,
+    ) -> Result<Vec<(Area, Pos)>, HouseError> {
+        let id = tile.room.clone();
+        let stairs = self.stairs_for(&id, &|other| other == id || self.find(other).is_some());
+        let board = self.board_mut(area).ok_or(HouseError::NeverFits)?;
+        board.insert(data, pos, tile, &stairs, rng)?;
+        let mut changed = self.link_stairs(data, rng);
+        changed.retain(|&at| at != (area, pos));
+        Ok(changed)
+    }
+
+    /// The places in `area` where `tile` could go, each with a way of turning it: next to
+    /// a placed room, with a door meeting that room's.
+    pub fn spots_in(&self, tile: &Tile, area: Area) -> Vec<(Pos, u8)> {
+        let Some(board) = self.board(area) else {
+            return Vec::new();
+        };
+        if !tile.areas.contains(&area) {
+            return Vec::new();
+        }
+        board
+            .openings()
+            .into_iter()
+            .filter_map(|pos| {
+                let turns = (0..4).find(|&turns| board.accepts(pos, &tile.turned(turns)))?;
+                Some((pos, turns))
+            })
+            .collect()
+    }
+
+    /// Draws rooms until one fits somewhere on the board of `area`, discarding the rest,
+    /// and puts it down at a random such place. `None` if no room left fits anywhere.
+    /// Also returns the other rooms that were made again.
+    pub fn place_anywhere(
+        &mut self,
+        data: &GameData,
+        area: Area,
+        rng: &mut fastrand::Rng,
+    ) -> Result<Option<Fell>, HouseError> {
+        loop {
+            let tile = if let Some(tile) = self.deck.pop() {
+                tile
+            } else if self
+                .discard
+                .iter()
+                .any(|tile| !self.spots_in(tile, area).is_empty())
+            {
+                self.deck.append(&mut self.discard);
+                rng.shuffle(&mut self.deck);
+                continue;
+            } else {
+                return Ok(None);
+            };
+            let spots = self.spots_in(&tile, area);
+            let Some(&(pos, turns)) = rng.choice(&spots) else {
+                self.discard.push(tile);
+                continue;
+            };
+            let changed = self.put(data, tile.turned(turns), area, pos, rng)?;
+            return Ok(Some(Fell { pos, changed }));
+        }
+    }
+
+    /// Gives back a drawn tile that was not used, to be drawn again some time.
+    pub fn return_tile(&mut self, tile: Tile) {
+        self.discard.push(tile);
+    }
+
+    /// Where the room at `from` could be moved to on these boards: each place with a way
+    /// of turning it. It would be taken out of where it is first.
+    pub fn spots_for(&self, from: (Area, Pos), areas: &[Area]) -> Vec<(Area, Pos, u8)> {
+        let Some(tile) = self
+            .board(from.0)
+            .and_then(|board| board.room(from.1))
+            .map(|room| room.tile.clone())
+        else {
+            return Vec::new();
+        };
+        let mut without = self.clone();
+        if let Some(board) = without.board_mut(from.0) {
+            board.take(from.1);
+        }
+        let mut spots = Vec::new();
+        for &area in areas {
+            let here = without.spots_in(
+                &Tile {
+                    areas: vec![area],
+                    ..tile.clone()
+                },
+                area,
+            );
+            spots.extend(
+                here.into_iter()
+                    .filter(|&(pos, _)| (area, pos) != from)
+                    .map(|(pos, turns)| (area, pos, turns)),
+            );
+        }
+        spots
+    }
+
+    /// Moves the room at `from` to `to`, turned, making its inside again. Returns the
+    /// other rooms that were made again.
+    pub fn move_room(
+        &mut self,
+        data: &GameData,
+        from: (Area, Pos),
+        to: (Area, Pos, u8),
+        rng: &mut fastrand::Rng,
+    ) -> Result<Vec<(Area, Pos)>, HouseError> {
+        if !self.spots_for(from, &[to.0]).contains(&to) {
+            return Err(HouseError::Illegal(Placement {
+                area: to.0,
+                pos: to.1,
+                turns: to.2,
+            }));
+        }
+        let board = self.board_mut(from.0).ok_or(HouseError::NeverFits)?;
+        let room = board.take(from.1).ok_or(HouseError::NeverFits)?;
+        self.put(data, room.tile.turned(to.2), to.0, to.1, rng)
     }
 
     /// The sides of the room at `pos` whose doors face a neighbour's wall, which
@@ -246,63 +468,14 @@ impl House {
             return Err(HouseError::NotBlocked);
         }
         let neighbor = pos.neighbor(side);
-        let stairs = if neighbor == Pos::ORIGIN {
-            stairs_of(area)
-        } else {
-            Vec::new()
+        let stairs = match self.board(area).and_then(|board| board.room(neighbor)) {
+            Some(room) => self.stairs_for(&room.tile.room, &|id| self.find(id).is_some()),
+            None => Vec::new(),
         };
-        let board = self
-            .boards
-            .iter_mut()
-            .find(|board| board.area() == area)
-            .ok_or(HouseError::NotBlocked)?;
+        let board = self.board_mut(area).ok_or(HouseError::NotBlocked)?;
         board.add_door(data, neighbor, side.opposite(), &stairs, rng)?;
         Ok(neighbor)
     }
-}
-
-/// The staircases in the starting room of `area`.
-fn stairs_of(area: Area) -> Vec<&'static str> {
-    STAIR_LINKS
-        .iter()
-        .filter(|&&(a, b, _)| a == area || b == area)
-        .map(|&(_, _, id)| id)
-        .collect()
-}
-
-/// Puts the first room of the deck that will do on `board`.
-fn start(
-    board: &mut Board,
-    deck: &mut Vec<Tile>,
-    data: &GameData,
-    rng: &mut fastrand::Rng,
-) -> Result<(), HouseError> {
-    let area = board.area();
-    let stairs = stairs_of(area);
-    for index in 0..deck.len() {
-        let tile = &deck[index];
-        if !tile.areas.contains(&area) || tile.doors.len() < START_DOORS {
-            continue;
-        }
-        let tile = tile.turned(rng.u8(0..4));
-        let exit = if FRONT_DOOR.contains(&area) {
-            rng.choice(&tile.doors).copied()
-        } else {
-            None
-        };
-        match board.insert(data, Pos::ORIGIN, tile, &stairs, rng) {
-            Ok(()) => {
-                board.set_exit(exit);
-                deck.remove(index);
-                return Ok(());
-            }
-            Err(GenError::NoSpaceForStairs(room)) => {
-                tracing::debug!(%room, "no space for the stairs; drawing again");
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(HouseError::NoStart(area))
 }
 
 #[cfg(test)]

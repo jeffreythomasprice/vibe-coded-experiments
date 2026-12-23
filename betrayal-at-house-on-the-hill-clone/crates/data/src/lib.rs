@@ -3,7 +3,6 @@
 //! The types are generated from `schemas/data.schema.json`, so change their shape there.
 //! This module adds loading, the checks a schema cannot express, and helpers.
 
-use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -15,9 +14,6 @@ pub use generated::*;
 mod cards;
 mod pose;
 pub use pose::{Action, Facing, Frame, Pose};
-
-/// The most doors a room can have: one per side.
-pub const MAX_DOORS: u32 = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DataError {
@@ -42,8 +38,12 @@ pub enum ParseError {
 /// Data of the right shape with impossible values.
 #[derive(Debug, thiserror::Error)]
 pub enum Invalid {
-    #[error("{room}: doors must be within 1..={MAX_DOORS} with min <= max, not [{min}, {max}]")]
-    Doors { room: String, min: u32, max: u32 },
+    #[error("{room}: a room has 1 to 4 doors, each on a side of its own")]
+    Doors { room: String },
+    #[error("{room}: {problem}")]
+    Room { room: String, problem: String },
+    #[error("there is no starting room for the {}", .0.title())]
+    NoStart(Area),
     #[error("{room}: things must have min <= max, not [{min}, {max}]")]
     Things { room: String, min: u32, max: u32 },
     #[error("stats: {name} must be a [min, max], not [{min}, {max}]")]
@@ -58,16 +58,6 @@ pub enum Invalid {
     StatLength(u32),
     #[error("card {card}: {problem}")]
     Card { card: String, problem: &'static str },
-}
-
-impl DoorCount {
-    /// How many doors a room may have.
-    pub fn range(self) -> RangeInclusive<u32> {
-        match self {
-            Self::Exactly(n) => n..=n,
-            Self::Between([min, max]) => min..=max,
-        }
-    }
 }
 
 impl Fill {
@@ -103,7 +93,6 @@ impl Area {
     /// The name shown to players.
     pub fn title(self) -> &'static str {
         match self {
-            Self::Grounds => "Grounds",
             Self::GroundFloor => "Ground Floor",
             Self::SecondFloor => "Second Floor",
             Self::Basement => "Basement",
@@ -157,10 +146,12 @@ impl GameData {
             }
         }
         for room in &self.rooms {
-            let (min, max) = room.doors.range().into_inner();
-            if min < 1 || min > max || max > MAX_DOORS {
+            let mut sides = room.doors.clone();
+            sides.sort_by_key(|&side| side as u8);
+            sides.dedup();
+            if sides.len() != room.doors.len() || !(1..=4).contains(&sides.len()) {
                 let room = room.id.clone();
-                return Err(Invalid::Doors { room, min, max });
+                return Err(Invalid::Doors { room });
             }
             if let Some(ThingRange([min, max])) = room.layout.things()
                 && min > max
@@ -169,7 +160,75 @@ impl GameData {
                 return Err(Invalid::Things { room, min, max });
             }
         }
+        self.validate_rooms()?;
         self.validate_cards()
+    }
+
+    /// Checks how the rooms refer to each other, and the starting layout.
+    fn validate_rooms(&self) -> Result<(), Invalid> {
+        let known = |id: &str| self.rooms.iter().any(|room| room.id == id);
+        let bad = |room: &Room, problem: String| Invalid::Room {
+            room: room.id.clone(),
+            problem,
+        };
+        let mut starts: Vec<(Area, [i32; 2])> = Vec::new();
+        for room in &self.rooms {
+            if let Some(stairs) = &room.stairs {
+                if !known(&stairs.to) {
+                    return Err(bad(
+                        room,
+                        format!("stairs lead to unknown room {}", stairs.to),
+                    ));
+                }
+                if !self.things.iter().any(|thing| thing.id == stairs.thing) {
+                    return Err(bad(room, format!("unknown stairs thing {}", stairs.thing)));
+                }
+            }
+            for rule in &room.rules {
+                if let Some(other) = &rule.requires
+                    && !known(other)
+                {
+                    return Err(bad(room, format!("a rule needs unknown room {other}")));
+                }
+                let effects = rule
+                    .effects
+                    .iter()
+                    .chain(rule.outcomes.iter().flat_map(|outcome| &outcome.effects));
+                for effect in effects {
+                    if let Effect::MoveToRoom { room: other } = effect
+                        && !known(other)
+                    {
+                        return Err(bad(room, format!("a rule moves to unknown room {other}")));
+                    }
+                }
+            }
+            if let Some(side) = room.front_door
+                && (room.start != Some([0, 0]) || !room.doors.contains(&side))
+            {
+                return Err(bad(
+                    room,
+                    "the front door is on a door of the room at [0, 0]".to_owned(),
+                ));
+            }
+            if let Some(at) = room.start {
+                let [area] = room.areas[..] else {
+                    return Err(bad(room, "a starting room is on one board".to_owned()));
+                };
+                if starts.contains(&(area, at)) {
+                    return Err(bad(room, format!("another room starts at {at:?}")));
+                }
+                starts.push((area, at));
+            }
+        }
+        for area in [Area::Basement, Area::GroundFloor, Area::SecondFloor] {
+            if !starts
+                .iter()
+                .any(|&(other, at)| other == area && at == [0, 0])
+            {
+                return Err(Invalid::NoStart(area));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -302,11 +361,7 @@ mod tests {
                     None
                 }
                 Layout::Hallway { widths, fill, .. } => {
-                    assert!(
-                        *room.doors.range().start() >= 2,
-                        "{}: hallways need 2 doors",
-                        room.id
-                    );
+                    assert!(room.doors.len() >= 2, "{}: hallways need 2 doors", room.id);
                     assert!(!widths.is_empty(), "{}: no widths", room.id);
                     Some(fill)
                 }
@@ -324,29 +379,35 @@ mod tests {
     }
 
     #[test]
-    fn door_counts() -> Result<(), ParseError> {
-        let parse = |doors: &str| {
-            format!(
-                "characters = []\nthings = []\ntextures = []\nicons = []\ncards = []\n[[rooms]]\nid = \"a\"\nname = \"A\"\n\
-                 areas = []\ncard = \"event\"\ndescription = \"\"\ntags = []\nsignature = \"\"\n\
-                 doors = {doors}\nlayout = {{ style = \"open\" }}\n[stats]\nlength = 8\n\
-                 good = {{ lowest = [2, 3], highest = [7, 8] }}\n\
-                 average = {{ lowest = [2, 3], highest = [5, 6] }}\n\
-                 poor = {{ lowest = [1, 2], highest = [4, 5] }}\n"
-            )
-            .parse::<GameData>()
-            .map(|data| {
-                data.rooms
-                    .iter()
-                    .map(|r| r.doors.range().into_inner())
-                    .collect::<Vec<_>>()
-            })
-        };
-        assert_eq!(parse("2")?, [(2, 2)]);
-        assert_eq!(parse("[1, 3]")?, [(1, 3)]);
-        for bad in ["0", "5", "[3, 2]"] {
-            assert!(parse(bad).is_err(), "{bad}");
+    fn rooms_that_refer_to_each_other_must_exist() {
+        let text = include_str!("../../../data.toml");
+        let bad = [
+            text.replace("to = \"upper_landing\"", "to = \"nowhere\""),
+            text.replace("requires = \"ballroom\"", "requires = \"nowhere\""),
+            text.replace("start = [0, -2]", "start = [0, -1]"),
+            // Stairs made of something that does not exist.
+            text.replace(
+                "front_door = \"south\"",
+                "front_door = \"south\"\nstairs = { thing = \"nothing\", to = \"foyer\" }",
+            ),
+        ];
+        for text in bad {
+            assert!(text.parse::<GameData>().is_err());
         }
+        assert!(text.parse::<GameData>().is_ok());
+    }
+
+    #[test]
+    fn every_board_has_a_landing_and_every_room_is_on_one() -> Result<(), ParseError> {
+        let data = real()?;
+        for area in [Area::Basement, Area::GroundFloor, Area::SecondFloor] {
+            let starts = data
+                .rooms
+                .iter()
+                .filter(|room| room.start == Some([0, 0]) && room.areas == [area]);
+            assert_eq!(starts.count(), 1, "{area:?}");
+        }
+        assert!(data.rooms.iter().all(|room| !room.areas.is_empty()));
         Ok(())
     }
 }

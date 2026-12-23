@@ -1,36 +1,37 @@
 in flight:
 
 
+
 todo:
 
-assets/scans/ocr/rooms.toml
-replace or augment our existing
-flag existing with a type = "custom" and ignore them for now
+I'd like to replace all of our characters with assets/scans/ocr/characters.toml
+
+We need to make sure that we acomodate the original game's fixed stat tracks in our system. Our characters should use the original stat tracks instead of randomizing. We can keep our existing randomization code for future expansion, but no data will use.
+
+This means we should regenerate all portrait and sprite images for these characters. Use the existing image gen pipelines, e.g. to get good idle and walk animations and the preserve the style. The existing reference images can be kept and re-used. We can throw out old portraits and sprites that won't be used any more. Deleting some files as part of this task is fine.
 
 
-assets/scans/ocr/characters.toml
-replace or augment our existing
-flag existing with a type = "custom" and ignore them for now
-generate new portraits and sprites for all characters
-make sure our stat tracks are sufficiently flexible to accomodate the fixed stat tracks used by all the base game characters
+I'd like to replace all the existing events in data.toml with assets/scans/ocr/cards-event.toml
+this means generating new images for any new graphics needed
+we can throw out any old data, or any images that are no longer used
 
 
-assets/scans/ocr/cards-event.toml
-replace or augment our existing
-flag existing with a type = "custom" and ignore them for now
-
-assets/scans/ocr/cards-item.toml
-replace or augment our existing
-flag existing with a type = "custom" and ignore them for now
-we need to support combat and weapons here
+I'd like to replace all the existing items in data.toml with assets/scans/ocr/cards-item.toml
+this means generating new images for any new graphics needed
+we can throw out any old data, or any images that are no longer used
+we need to support combat and weapons here so the weapon cards make sense
 
 
 assets/scans/ocr/cards-omen.toml
 implement the haunt, add omen cards
 
 
-scan the books
-OCR the books
+scan rule book
+OCR rule book
+scan secrets of survival
+OCR secrets of survival
+scan traitor's tome
+OCR traitor's tome
 
 
 event log
@@ -39,15 +40,9 @@ if a person gained or lost stats the previouis, delta, and new values should all
 if a person died that's an event too
 
 
-combat
+debug mode that lets you force any particular option on a dice roll
 
 
-weapons and combat cards
-this means we probably have more item cards than the original game, because we generated a bunch and then added weapons on top
-if there are now very similar items we can merge or de-duplicate
-
-
-several event cards should move somebody to the basement
-we can ignore the basement at the start and only put it's first room down when a card is drawn the teleports the user to the basement
-some of this events leave a stair or secret passage behind that connects the two rooms, some are one-way teleports
-some cards leave the one-way teleport behind in the other room, some are one-time use
+need the ability to re-read room text, or previous event card text
+e.g. click on a room and see all the cards that came from it, events, items, or omens, and review them
+for items or omens show what character got those things, and where they are now

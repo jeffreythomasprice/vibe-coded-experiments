@@ -13,7 +13,7 @@ fn grids(size: [u32; 2]) -> Result<&'static [(usize, usize)], SpriteError> {
         [1, 2] => &[(3, 1), (2, 1), (1, 1)],
         [2, 1] => &[(2, 3), (2, 2), (1, 2), (1, 1)],
         [2, 2] => &[(2, 2), (2, 1), (1, 1)],
-        [3, 1] => &[(1, 1)],
+        [3, 1] | [3, 2] => &[(1, 1)],
         [w, h] => return Err(SpriteError::UnsupportedSize(w, h)),
     })
 }

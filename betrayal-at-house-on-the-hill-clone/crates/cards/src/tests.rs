@@ -245,6 +245,74 @@ fn moving_is_left_to_the_caller() -> TestResult {
     Ok(())
 }
 
+/// A fixture's chart as a face, with a fixed roll of dice or none.
+fn rule_face(data: &GameData, room: &str) -> Result<Face, String> {
+    let room = data.rooms.iter().find(|r| r.id == room);
+    let rule = room.and_then(|room| room.rules.first()).ok_or("no rule")?;
+    Ok(fixture_face("Room", "", rule))
+}
+
+#[test]
+fn what_a_room_prints_that_moves_people_is_left_to_the_caller() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut party = party(&data, 1, &mut rng);
+    // A check nobody can pass, so the chart's last row is the one that is read.
+    let mut face = rule_face(&data, "chasm")?;
+    face.outcomes[0].at_least = 99;
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    let commands = resolution.answer(Answer::Roll, &mut party, &mut rng);
+    let stop = Command {
+        member: 0,
+        kind: CommandKind::StopMoving,
+    };
+    assert_eq!(commands, [stop]);
+
+    let mut face = rule_face(&data, "collapsed_room")?;
+    face.outcomes[0].at_least = 99;
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    let commands = resolution.answer(Answer::Roll, &mut party, &mut rng);
+    let fall = CommandKind::Fall(data::Area::Basement);
+    assert_eq!(commands.first().map(|c| c.kind.clone()), Some(fall));
+    // And then the damage, which is split as the player likes.
+    assert!(matches!(resolution.step(), Step::Split { .. }));
+
+    let face = rule_face(&data, "gallery")?;
+    let (resolution, commands) = Resolution::new(face, [0], &mut party, &mut rng);
+    let to = CommandKind::MoveToRoom("ballroom".to_owned());
+    assert_eq!(commands.first().map(|c| c.kind.clone()), Some(to));
+    assert!(matches!(resolution.step(), Step::Split { .. }));
+    Ok(())
+}
+
+#[test]
+fn moving_a_room_asks_where_and_then_goes_on() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut party = party(&data, 1, &mut rng);
+    let mut face = rule_face(&data, "mystic_elevator")?;
+    // Whatever is rolled, a move to the basement and then damage.
+    face.outcomes.retain(|row| row.at_least == 0);
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    assert_eq!(resolution.face().roll, Some(2));
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
+    let basement = Target::Spot(vec![data::Area::Basement]);
+    assert_eq!(*resolution.step(), Step::Target(basement));
+    resolution.answer(Answer::Targeted, &mut party, &mut rng);
+    assert!(matches!(resolution.step(), Step::Split { .. }));
+    Ok(())
+}
+
+#[test]
+fn omens_are_not_dealt_yet() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut decks = Decks::new(&data, &mut rng);
+    assert!(decks.draw(CardKind::Omen, &mut rng).is_none());
+    assert_eq!(decks.len(CardKind::Omen), 0);
+    Ok(())
+}
+
 #[test]
 fn the_discards_come_back_when_a_pile_runs_out() -> TestResult {
     let data = data()?;

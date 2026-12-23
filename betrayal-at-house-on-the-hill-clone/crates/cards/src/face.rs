@@ -146,6 +146,7 @@ impl Face {
 pub fn fixture_face(name: &str, text: &str, fixture: &Fixture) -> Face {
     Face {
         check: fixture.check.into_iter().collect(),
+        roll: fixture.roll,
         outcomes: fixture.outcomes.clone(),
         effects: fixture.effects.clone(),
         ..Face::blank(Banner::Fixture, name, text)

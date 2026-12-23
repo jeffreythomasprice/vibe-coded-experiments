@@ -69,7 +69,7 @@ Grids that worked:
 | 2x1 | 6 | 2 |
 | 2x2 | 4 | 2 |
 
-A 3x1 thing is generated alone. Grids larger than 3x3 are untested.
+A 3x1 or 3x2 thing is generated alone. Grids larger than 3x3 are untested.
 
 ## 2. Cut it up
 

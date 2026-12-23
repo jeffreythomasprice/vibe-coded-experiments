@@ -409,5 +409,6 @@ pub(crate) fn target_prompt(target: Target) -> &'static str {
     match target {
         Target::Room => "Click a room on this floor to go there (Esc: cancel)",
         Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)",
+        Target::Spot(_) => "Click a lit place for the room to move to (Esc: cancel)",
     }
 }

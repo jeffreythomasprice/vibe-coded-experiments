@@ -2,19 +2,6 @@
 
 use crate::{Cell, Grid, ROOM_SIZE, Side};
 
-/// Two doors are always opposite each other.
-pub(super) fn door_sides(count: u32, rng: &mut fastrand::Rng) -> Vec<Side> {
-    if count <= 2 {
-        if rng.bool() {
-            vec![Side::North, Side::South]
-        } else {
-            vec![Side::East, Side::West]
-        }
-    } else {
-        super::any_sides(count, rng)
-    }
-}
-
 pub(super) fn carve(cells: &mut Grid<Cell>, doors: &[Side], width: u32) {
     let width = width.min(ROOM_SIZE - 2);
     let start = (ROOM_SIZE - width) / 2;
@@ -45,15 +32,6 @@ pub(super) fn carve(cells: &mut Grid<Cell>, doors: &[Side], width: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn two_doors_are_opposite() {
-        let mut rng = fastrand::Rng::with_seed(1);
-        for _ in 0..50 {
-            let sides = door_sides(2, &mut rng);
-            assert!(sides == [Side::North, Side::South] || sides == [Side::East, Side::West]);
-        }
-    }
 
     #[test]
     fn carves_a_straight_path() {

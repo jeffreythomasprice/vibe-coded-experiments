@@ -10,9 +10,9 @@ use data::{
     Area, CardKind, Destination, Effect, Fixture, GameData, Hindrance, ItemUse, Trigger, Who,
 };
 use glam::{Vec2, vec2};
-use house::{Location, Pos};
+use house::{Fell, Location, Pos};
 
-use super::{Map, Member};
+use super::{Map, Member, Reveal};
 use crate::gfx::{SpriteTable, TILE};
 use crate::layout::Layout;
 use crate::ui::dice::DiceRoll;
@@ -27,6 +27,9 @@ pub(crate) struct Lasting<T> {
     pub text: String,
     /// The id of the card that left it, whose picture it goes by.
     pub icon: Option<String>,
+    /// Whether it is printed on its room, rather than left by a card. Those have no
+    /// picture of their own.
+    pub printed: bool,
     pub rule: T,
 }
 
@@ -115,7 +118,7 @@ impl Table for Party<'_> {
 impl Map {
     /// Whether nothing is waiting to be dealt with.
     pub(crate) fn idle(&self) -> bool {
-        self.card.is_none() && self.queue.is_empty() && self.reveal.is_none()
+        self.card.is_none() && self.queue.is_empty() && self.reveal.is_none() && self.walk.is_none()
     }
 
     pub(crate) fn everyone_dead(&self) -> bool {
@@ -125,7 +128,7 @@ impl Map {
     /// What the open card wants picked on the map, if anything.
     pub(crate) fn targeting(&self) -> Option<Target> {
         match self.card.as_ref()?.resolution.step() {
-            &Step::Target(target) => Some(target),
+            Step::Target(target) => Some(target.clone()),
             _ => None,
         }
     }
@@ -152,7 +155,16 @@ impl Map {
             } else if (self.turn_over || self.lingering && !self.can_use_here())
                 && !self.everyone_dead()
                 && self.reveal.is_none()
+                && self.walk.is_none()
             {
+                // What the room does to those who end their turn in it comes first.
+                if !std::mem::replace(&mut self.end_rules_done, true) {
+                    let sources = self.end_turn_sources();
+                    if !sources.is_empty() {
+                        self.queue.extend(sources);
+                        continue;
+                    }
+                }
                 self.next_turn();
             } else {
                 break;
@@ -168,6 +180,7 @@ impl Map {
                 fixtures.iter().any(|fixture| {
                     fixture.rule.trigger == Some(Trigger::Use)
                         && !self.used_fixtures.contains(&fixture.id)
+                        && self.in_force(fixture, self.active)
                 })
             })
     }
@@ -192,6 +205,7 @@ impl Map {
     /// them is checked before they are given their speed.
     pub(super) fn begin_turn(&mut self) {
         self.used_fixtures.clear();
+        self.end_rules_done = false;
         self.moves_left = 0;
         self.grant_due = true;
         let active = self.active;
@@ -276,6 +290,13 @@ impl Map {
 
     fn open(&mut self, source: Source, rng: &mut fastrand::Rng) {
         let (face, member, origin) = match source {
+            Source::Draw {
+                kind: CardKind::Omen,
+                member,
+            } => {
+                self.draw_omen(member);
+                return;
+            }
             Source::Draw { kind, member } => {
                 let Some(card) = self.decks.draw(kind, rng) else {
                     tracing::warn!(?kind, "no cards left to draw");
@@ -306,6 +327,20 @@ impl Map {
             thrown: 0,
         });
         self.follow_up(member, commands, rng);
+    }
+
+    /// Draws an omen card for the member. Omens are not in the game yet, so this only says
+    /// that one was drawn; it is where they will go.
+    fn draw_omen(&mut self, member: usize) {
+        let name = self
+            .party
+            .get(member)
+            .map(|member| member.character.name.as_str())
+            .unwrap_or_default();
+        tracing::info!(
+            name,
+            "omen drawn; omens and the haunt are not implemented yet"
+        );
     }
 
     /// Shows any new dice, carries out what the card asked for, and buries the dead.
@@ -381,6 +416,7 @@ impl Map {
             name,
             text,
             icon,
+            printed: false,
             rule,
         })
     }
@@ -430,6 +466,13 @@ impl Map {
                 }
             }
             CommandKind::Discard(id) => self.decks.discard(&id),
+            CommandKind::StopMoving => {
+                if member == self.active {
+                    self.stop_moving();
+                }
+            }
+            CommandKind::MoveToRoom(room) => self.move_to_room(member, &room, rng),
+            CommandKind::Fall(area) => self.fall(member, area, rng),
         }
     }
 
@@ -463,7 +506,6 @@ impl Map {
         };
         let area = match to {
             Destination::Basement => Area::Basement,
-            Destination::Grounds => Area::Grounds,
             Destination::RandomRoom | Destination::Choose => here.0,
         };
         let rooms: Vec<Pos> = self
@@ -512,23 +554,89 @@ impl Map {
         if index == self.active {
             self.refresh_reach();
         }
-        let Some(fixtures) = self.fixtures.get(&(area, pos)) else {
+        let cards = self.sources_at((area, pos), index, |trigger| {
+            trigger == Some(Trigger::Enter)
+        });
+        self.queue.extend(cards);
+    }
+
+    /// Uses up the rest of the active character's moving this turn, and any walk.
+    fn stop_moving(&mut self) {
+        self.moves_left = 0;
+        self.lingering = true;
+        self.walk = None;
+        // A room that was being discovered is given up on.
+        match self.reveal.take() {
+            Some(Reveal::Turning(_, tile) | Reveal::Entering { tile, .. }) => {
+                self.house.return_tile(tile);
+            }
+            Some(Reveal::Approach(_)) | None => {}
+            inside @ Some(Reveal::Inside { .. }) => self.reveal = inside,
+        }
+        self.refresh_reach();
+    }
+
+    /// Takes the member to the room with this id, if it is in the house.
+    fn move_to_room(&mut self, member: usize, room: &str, rng: &mut fastrand::Rng) {
+        let Some((area, pos)) = self.house.find(room) else {
             return;
         };
-        let entering = fixtures
-            .iter()
-            .filter(|fixture| fixture.rule.trigger == Some(Trigger::Enter));
-        let cards: Vec<Source> = entering
-            .map(|fixture| Source::Face {
-                face: Box::new(fixture_face(&fixture.name, &fixture.text, &fixture.rule)),
-                member: index,
-                origin: Origin::Fixture {
-                    at: (area, pos),
-                    id: fixture.id,
-                },
-            })
-            .collect();
-        self.queue.extend(cards);
+        self.drop_into(member, area, pos, rng);
+    }
+
+    /// Puts the member in a random cell of the room at once.
+    fn drop_into(&mut self, member: usize, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
+        if let Some(target) = self.cell_in(member, area, pos, rng)
+            && let Some(who) = self.party.get_mut(member)
+        {
+            who.mob.teleport(target);
+            who.entered_by = None;
+            self.look = Some(member);
+            self.arrive(member, area, pos);
+        }
+    }
+
+    /// The member falls into a new room, drawn onto the board of `area` where it fits.
+    /// With nowhere for one to go, they land in a room that is there.
+    pub(super) fn fall(&mut self, member: usize, area: Area, rng: &mut fastrand::Rng) {
+        match self.house.place_anywhere(&self.data, area, rng) {
+            Ok(Some(Fell { pos, changed })) => {
+                self.made_again(area, &changed, rng);
+                self.add_rules(area, pos);
+                self.drop_into(member, area, pos, rng);
+                self.discover(member, area, pos);
+                if member == self.active && self.room_has_card(&self.room_name(area, pos)) {
+                    self.moves_left = 0;
+                    self.lingering = true;
+                }
+            }
+            Ok(None) => self.move_member(member, Destination::Basement, rng),
+            Err(error) => tracing::warn!(%error, "cannot fall to a new room"),
+        }
+    }
+
+    /// The id of the room at a place, or nothing.
+    pub(super) fn room_name(&self, area: Area, pos: Pos) -> String {
+        self.house
+            .board(area)
+            .and_then(|board| board.room(pos))
+            .map(|room| room.tile.room.clone())
+            .unwrap_or_default()
+    }
+
+    /// Forgets the pictures of rooms that were made again, and stands anyone in them
+    /// where there is room.
+    pub(super) fn made_again(
+        &mut self,
+        area: Area,
+        changed: &[(Area, Pos)],
+        rng: &mut fastrand::Rng,
+    ) {
+        let _ = area;
+        for &room in changed {
+            self.views.remove(&room);
+            self.resettle(room, rng);
+        }
     }
 
     /// What entering a room costs beyond the one, from what has been left in it.
@@ -555,12 +663,17 @@ impl Map {
             .iter()
             .filter(|fixture| fixture.rule.trigger == Some(Trigger::Use))
             .filter(|fixture| !self.used_fixtures.contains(&fixture.id))
+            .filter(|fixture| self.in_force(fixture, self.active))
             .enumerate()
             .map(|(i, fixture)| {
                 let width = 140.0;
                 let min = vec2(above.max.x - width, above.max.y + 6.0 + i as f32 * 22.0);
                 let rect = layout::rect(min, vec2(width, 18.0));
-                (fixture.id, format!("Use: {}", fixture.name), rect)
+                let label = match &fixture.rule.prompt {
+                    Some(prompt) => prompt.clone(),
+                    None => format!("Use: {}", fixture.name),
+                };
+                (fixture.id, label, rect)
             })
             .collect()
     }
@@ -579,7 +692,8 @@ impl Map {
             let Some(origin) = board.column(area).map(|column| column.origin(pos)) else {
                 continue;
             };
-            markers.extend(fixtures.iter().enumerate().map(|(i, fixture)| {
+            let pictured = fixtures.iter().filter(|fixture| !fixture.printed);
+            markers.extend(pictured.enumerate().map(|(i, fixture)| {
                 let (col, row) = MARKER_CELLS[i % MARKER_CELLS.len()];
                 let middle = origin + vec2(col as f32 + 0.5, row as f32 + 0.5) * TILE;
                 let middle = camera.world_to_screen(middle, viewport) / scale;
@@ -634,7 +748,13 @@ impl Map {
         let Some(fixture) = fixture else {
             return;
         };
+        if !self.in_force(fixture, self.active) {
+            return;
+        }
         let face = fixture_face(&fixture.name, &fixture.text, &fixture.rule);
+        if fixture.rule.limit.is_some() {
+            self.spent.insert((id, self.active));
+        }
         self.used_fixtures.insert(id);
         self.queue.push_back(Source::Face {
             face: Box::new(face),
@@ -741,6 +861,25 @@ impl Map {
                     }
                 }
             }
+            Some(Target::Spot(areas)) => {
+                let from = self.spot_source(here);
+                let spots = self.house.spots_for(from, &areas);
+                let picked = layout.pick(world);
+                let Some(&(area, pos, turns)) = spots
+                    .iter()
+                    .find(|&&(area, pos, _)| picked == Some((area, pos)))
+                else {
+                    return;
+                };
+                match self.house.move_room(data, from, (area, pos, turns), rng) {
+                    Ok(changed) => self.moved_room(from, (area, pos), &changed, rng),
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot move the room");
+                        self.answer(Answer::Cancel, rng);
+                        return;
+                    }
+                }
+            }
             None => return,
         }
         self.answer(Answer::Targeted, rng);
@@ -767,6 +906,51 @@ impl Map {
                 (side, layout::grow(rect, TILE))
             })
             .collect()
+    }
+
+    /// The room that the open card is about moving: the one with the fixture being used,
+    /// or else the room `here`.
+    pub(crate) fn spot_source(&self, here: (Area, Pos)) -> (Area, Pos) {
+        match self.card.as_ref().map(|card| &card.origin) {
+            Some(Origin::Fixture { at, .. }) => *at,
+            _ => here,
+        }
+    }
+
+    /// What follows a room being moved from one place to another: what is in it goes
+    /// with it, and so does everyone in it.
+    fn moved_room(
+        &mut self,
+        from: (Area, Pos),
+        to: (Area, Pos),
+        changed: &[(Area, Pos)],
+        rng: &mut fastrand::Rng,
+    ) {
+        self.views.remove(&from);
+        self.views.remove(&to);
+        if let Some(fixtures) = self.fixtures.remove(&from) {
+            self.fixtures.entry(to).or_default().extend(fixtures);
+        }
+        if let Some(card) = &mut self.card
+            && let Origin::Fixture { at, .. } = &mut card.origin
+            && *at == from
+        {
+            *at = to;
+        }
+        for index in 0..self.party.len() {
+            let there = self.party.get(index).map(|member| member.mob.destination());
+            if there.is_none_or(|at| (at.area, at.pos) != from) {
+                continue;
+            }
+            if let Some(target) = self.cell_in(index, to.0, to.1, rng)
+                && let Some(member) = self.party.get_mut(index)
+            {
+                member.mob.teleport(target);
+                member.entered_by = None;
+            }
+        }
+        self.made_again(to.0, changed, rng);
+        self.refresh_reach();
     }
 
     /// Stands anyone left inside a wall or a thing, after a room has been made again.

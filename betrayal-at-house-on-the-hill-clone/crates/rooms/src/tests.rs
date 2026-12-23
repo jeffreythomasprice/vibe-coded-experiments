@@ -13,18 +13,7 @@ fn check(data: &GameData, plan: &RoomPlan, context: &str) {
     let Some(room) = room else {
         panic!("{context}: unknown room");
     };
-    let doors = plan.doors.len() as u32;
-    assert!(
-        room.doors.range().contains(&doors),
-        "{context}: {doors} doors"
-    );
-    if plan.style == "hallway" && doors == 2 {
-        assert!(
-            plan.doors == [Side::North, Side::South] || plan.doors == [Side::East, Side::West],
-            "{context}: {:?}",
-            plan.doors
-        );
-    }
+    assert_eq!(plan.doors.len(), room.doors.len(), "{context}: doors");
 
     let door_cells: HashSet<_> = plan.doors.iter().flat_map(|s| s.door_cells()).collect();
     for (col, row, cell) in plan.cells.iter() {
@@ -82,6 +71,19 @@ fn check(data: &GameData, plan: &RoomPlan, context: &str) {
     );
 }
 
+/// The ids of the things that rooms say have stairs.
+fn stair_things(data: &GameData) -> Vec<&str> {
+    let mut things: Vec<&str> = data
+        .rooms
+        .iter()
+        .filter_map(|room| room.stairs.as_ref())
+        .map(|stairs| stairs.thing.as_str())
+        .collect();
+    things.sort_unstable();
+    things.dedup();
+    things
+}
+
 #[test]
 fn every_room_keeps_the_rules() -> Result<(), Box<dyn std::error::Error>> {
     let data: GameData = include_str!("../../../data.toml").parse()?;
@@ -98,7 +100,7 @@ fn every_room_keeps_the_rules() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn an_unknown_room_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
     let data: GameData = include_str!("../../../data.toml").parse()?;
-    let result = generate(&data, "attic", &mut fastrand::Rng::with_seed(1));
+    let result = generate(&data, "no_such_room", &mut fastrand::Rng::with_seed(1));
     assert!(matches!(result, Err(GenError::UnknownRoom(_))));
     Ok(())
 }
@@ -108,7 +110,7 @@ fn given_doors_are_kept_however_the_room_is_turned() -> Result<(), Box<dyn std::
     let data: GameData = include_str!("../../../data.toml").parse()?;
     for room in &data.rooms {
         let mut rng = fastrand::Rng::with_seed(7);
-        let doors = roll_doors(&data, &room.id, &mut rng)?;
+        let doors = room_doors(&data, &room.id)?;
         for turns in 0..4 {
             let mut turned: Vec<Side> = doors.iter().map(|side| side.turned(turns)).collect();
             turned.sort_by_key(|&side| side as u8);
@@ -134,10 +136,16 @@ fn sides_turn_clockwise() {
 #[test]
 fn stairs_are_walkable_with_clear_floor_below() -> Result<(), Box<dyn std::error::Error>> {
     let data: GameData = include_str!("../../../data.toml").parse()?;
-    let stairs = [GRAND_STAIRCASE, SPIRAL_STAIR];
+    // The two staircases that can be in one room, the foyer.
+    let stairs = ["grand_staircase", "spiral_stair"];
+    assert!(
+        stair_things(&data)
+            .iter()
+            .all(|id| *id == "coal_chute" || stairs.contains(id))
+    );
     for seed in 0..SEEDS {
         let mut rng = fastrand::Rng::with_seed(seed);
-        let doors = roll_doors(&data, "foyer", &mut rng)?;
+        let doors = Side::ALL;
         let plan = generate_with_stairs(&data, "foyer", &doors, &stairs, &mut rng)?;
         check(&data, &plan, &format!("stairs seed {seed}"));
         for id in stairs {
@@ -165,12 +173,12 @@ fn stairs_are_walkable_with_clear_floor_below() -> Result<(), Box<dyn std::error
 #[test]
 fn stairs_are_never_random_things() -> Result<(), Box<dyn std::error::Error>> {
     let data: GameData = include_str!("../../../data.toml").parse()?;
-    let stairs = [GRAND_STAIRCASE, SPIRAL_STAIR];
-    for id in stairs {
-        let thing = data.things.iter().find(|t| t.id == id).ok_or("no stair")?;
+    let stairs = stair_things(&data);
+    for id in &stairs {
+        let thing = data.things.iter().find(|t| t.id == *id).ok_or("no stair")?;
         // A tag would let it be scattered about as furniture.
         assert!(thing.tags.is_empty(), "{id}");
-        assert!(data.rooms.iter().all(|r| r.signature != id), "{id}");
+        assert!(data.rooms.iter().all(|r| r.signature != *id), "{id}");
     }
     for room in &data.rooms {
         for seed in 0..50 {

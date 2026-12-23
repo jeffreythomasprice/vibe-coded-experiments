@@ -21,9 +21,9 @@
       "enum": ["might", "speed", "sanity", "knowledge"]
     },
     "CardKind": {
-      "description": "Which of the two card decks.",
+      "description": "Which of the card decks. Omens are not dealt yet: drawing one only logs.",
       "type": "string",
-      "enum": ["event", "item"]
+      "enum": ["event", "item", "omen"]
     },
     "DamageKind": {
       "description": "`physical` damage is split between Might and Speed, `mental` between Sanity and Knowledge, as the player likes.",
@@ -31,9 +31,9 @@
       "enum": ["physical", "mental"]
     },
     "Destination": {
-      "description": "Where a card sends a character: a random room on their board, a random room of the basement or the grounds, or a placed room they pick on their board.",
+      "description": "Where a card sends a character: a random room on their board, a random room of the basement, or a placed room they pick on their board.",
       "type": "string",
-      "enum": ["random_room", "basement", "grounds", "choose"]
+      "enum": ["random_room", "basement", "choose"]
     },
     "Effect": {
       "description": "One thing a card does to whoever it is being resolved for.",
@@ -158,6 +158,37 @@
           "properties": { "do": { "type": "string", "const": "remove_fixture" } }
         },
         {
+          "description": "Uses up all the moving left this turn, and drops the rest of the walk.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["do"],
+          "properties": { "do": { "type": "string", "const": "stop_moving" } }
+        },
+        {
+          "description": "Moves to the room with this id, if it is in the house.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["do", "room"],
+          "properties": { "do": { "type": "string", "const": "move_to_room" }, "room": { "type": "string" } }
+        },
+        {
+          "description": "Falls to a new room drawn onto the board of this area, where it fits.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["do", "area"],
+          "properties": { "do": { "type": "string", "const": "fall" }, "area": { "$ref": "#/definitions/Area" } }
+        },
+        {
+          "description": "The room being used moves next to an open door on one of these boards, where the player picks.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["do", "areas"],
+          "properties": {
+            "do": { "type": "string", "const": "move_room" },
+            "areas": { "type": "array", "items": { "$ref": "#/definitions/Area" }, "minItems": 1 }
+          }
+        },
+        {
           "description": "Ends the condition being resolved.",
           "type": "object",
           "additionalProperties": false,
@@ -184,12 +215,17 @@
       "default": "you"
     },
     "Trigger": {
-      "description": "When a fixture's chart is used: by anyone entering the room, or once a turn by someone in it who asks.",
+      "description": "When a fixture's chart is used: by anyone entering the room (`enter`), leaving it (`exit`), leaving it by a door other than the one they came in by (`cross`), ending their turn in it (`end_turn`), or once a turn by someone in it who asks (`use`).",
       "type": "string",
-      "enum": ["enter", "use"]
+      "enum": ["enter", "use", "exit", "cross", "end_turn"]
+    },
+    "Limit": {
+      "description": "How often a fixture may be used: `once_per_character` lets each character use it once in the game.",
+      "type": "string",
+      "enum": ["once_per_character"]
     },
     "Fixture": {
-      "description": "Something an event leaves in the room.",
+      "description": "Something that happens in a room: left by an event, or printed on the room itself.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -197,7 +233,11 @@
         "check": { "$ref": "#/definitions/Stat" },
         "outcomes": { "type": "array", "items": { "$ref": "#/definitions/Outcome" }, "default": [] },
         "effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-        "extra_cost": { "description": "Added to what it costs to move into the room.", "type": "integer", "format": "uint32", "default": 0 }
+        "extra_cost": { "description": "Added to what it costs to move into the room.", "type": "integer", "format": "uint32", "default": 0 },
+        "roll": { "description": "Roll this many dice, in place of a check.", "type": "integer", "format": "uint32", "minimum": 1 },
+        "limit": { "$ref": "#/definitions/Limit" },
+        "requires": { "description": "The id of a room that has to be in the house for this to work.", "type": "string" },
+        "prompt": { "description": "What the button for a `use` fixture says.", "type": "string" }
       }
     },
     "Hindrance": {
@@ -358,20 +398,23 @@
     "Area": {
       "description": "A part of the house a room may appear in.",
       "type": "string",
-      "enum": ["grounds", "ground_floor", "second_floor", "basement"]
+      "enum": ["ground_floor", "second_floor", "basement"]
     },
-    "DoorCount": {
-      "description": "How many doors a room may have. Written as `2` or `[min, max]`.",
-      "oneOf": [
-        { "title": "Exactly", "type": "integer", "format": "uint32", "minimum": 1, "maximum": 4 },
-        {
-          "title": "Between",
-          "type": "array",
-          "items": { "type": "integer", "format": "uint32", "minimum": 1, "maximum": 4 },
-          "minItems": 2,
-          "maxItems": 2
-        }
-      ]
+    "DoorSide": {
+      "description": "A side of a room, for a door. `north` is the top of the room as it is first drawn.",
+      "type": "string",
+      "enum": ["north", "east", "south", "west"]
+    },
+    "Stairs": {
+      "description": "A staircase thing in a room that mobs walk onto, which leads to another room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["thing", "to"],
+      "properties": {
+        "thing": { "description": "The id of the walkable thing.", "type": "string" },
+        "to": { "description": "The id of the room it leads to. Once both are in the house, that room gets the same thing, so that the way goes both directions.", "type": "string" },
+        "one_way": { "description": "Whether the way back is closed: the other room is not given the thing.", "type": "boolean", "default": false }
+      }
     },
     "Fill": {
       "description": "What covers the parts of a room that are neither floor nor outer wall: `\"wall\"` for inner walls in the room's own wall texture, or else the id of a `fill` or `wall` texture.",
@@ -474,7 +517,7 @@
     "Room": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "areas", "description", "tags", "signature", "doors", "layout", "card"],
+      "required": ["id", "name", "areas", "description", "tags", "signature", "doors", "layout"],
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
@@ -486,9 +529,32 @@
           "items": { "type": "string" }
         },
         "signature": { "description": "The id of the thing that defines the room.", "type": "string" },
-        "doors": { "$ref": "#/definitions/DoorCount" },
+        "doors": {
+          "description": "The sides with a door, as the room is first drawn. It can be turned when it is put down.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/DoorSide" },
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true
+        },
         "layout": { "$ref": "#/definitions/Layout" },
-        "card": { "description": "The deck drawn from when the room is discovered.", "$ref": "#/definitions/CardKind" },
+        "card": { "description": "The deck drawn from when the room is discovered. Without one, nothing is drawn, and moving on is not stopped.", "$ref": "#/definitions/CardKind" },
+        "text": { "description": "The rule printed on the room, as the player reads it.", "type": "string" },
+        "start": {
+          "description": "The place `[x, y]` the room is put down at when the game starts. Such a room is not in the deck.",
+          "type": "array",
+          "items": { "type": "integer", "format": "int32" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "front_door": { "description": "A side of a starting room where the front door is, which nothing is built beyond. It is one of its doors.", "$ref": "#/definitions/DoorSide" },
+        "stairs": { "$ref": "#/definitions/Stairs" },
+        "rules": {
+          "description": "What the room's printed rule does. Its name and text are the room's.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/Fixture" },
+          "default": []
+        },
         "floor": {
           "description": "Floor texture ids to use instead of picking by tag.",
           "type": "array",

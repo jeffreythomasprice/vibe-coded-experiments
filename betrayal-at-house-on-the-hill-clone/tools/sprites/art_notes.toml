@@ -30,3 +30,7 @@ bare_lath = "Broad horizontal brown wooden slats with clear dark gaps between th
 dead_lawn = "Dead grass seen from above: clearly drawn tufts of long blades in light and dark browns and straw tan, on a darker brown ground. No green. Big bold shapes, no fine noise."
 garden_wall = "An old garden wall of large, clearly outlined grey-brown bricks, with a few trailing vines of big, clearly shaped dead brown ivy leaves. Big bold shapes, no fine noise."
 chasm = "A bottomless pit seen from above: flat black, scattered all over with many small, short, dim grey-brown slivers of rock ledge of similar size. No large central shape, rock, island or light."
+coal_chute = "A steep iron chute going down into darkness, seen from the front and above, with a square sooty mouth and a few lumps of coal on the lip. No walls around it."
+elevator_cage = "A small brass elevator cage seen from the front, with a folding scissor gate, a lit lamp inside and a chain going up. No shaft or walls around it."
+vault_door = "A round steel vault door seen from the front, with a spoked wheel handle and a combination dial, set in a thick riveted frame."
+blood_pool = "A flat dark red irregular puddle with a few smeared drag marks. A completely flat 2D mark with no thickness or outline box."

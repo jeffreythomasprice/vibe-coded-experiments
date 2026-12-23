@@ -36,11 +36,13 @@ pub fn describe(effect: &Effect) -> String {
         Effect::Draw {
             card: CardKind::Event,
         } => "draw an event".to_owned(),
+        Effect::Draw {
+            card: CardKind::Omen,
+        } => "draw an omen".to_owned(),
         Effect::LoseItem => "lose an item".to_owned(),
         Effect::Move { to } => match to {
             Destination::RandomRoom => "go to another room on this floor",
             Destination::Basement => "fall to the basement",
-            Destination::Grounds => "go out to the grounds",
             Destination::Choose => "go to any room on this floor",
         }
         .to_owned(),
@@ -55,6 +57,15 @@ pub fn describe(effect: &Effect) -> String {
         }
         Effect::Moves { amount } => format!("{amount} more moves this turn"),
         Effect::OpenDoor => "open a blocked doorway in your room".to_owned(),
+        Effect::StopMoving => "you stop moving".to_owned(),
+        Effect::MoveToRoom { room } => format!("go to the {}", room.replace('_', " ")),
+        Effect::Fall { area } => {
+            format!("fall to a new room in the {}", area.title().to_lowercase())
+        }
+        Effect::MoveRoom { areas } => match areas[..] {
+            [area] => format!("move this room to the {}", area.title().to_lowercase()),
+            _ => "move this room to any floor".to_owned(),
+        },
         Effect::RemoveFixture => "it is used up".to_owned(),
         Effect::Cure => "you shake it off".to_owned(),
     }
@@ -108,10 +119,23 @@ pub fn fixture_rules(fixture: &Fixture) -> String {
     }
     let when = match fixture.trigger {
         Some(Trigger::Enter) => "Whoever enters this room",
+        Some(Trigger::Exit) => "Whoever leaves this room",
+        Some(Trigger::Cross) => "Whoever crosses this room",
+        Some(Trigger::EndTurn) => "Whoever ends their turn here",
         Some(Trigger::Use) | None => "Once a turn, someone here may",
     };
+    let once = if fixture.limit.is_some() {
+        " Each character only once."
+    } else {
+        ""
+    };
     match (fixture.trigger, fixture.check) {
-        (Some(Trigger::Enter), Some(stat)) => format!("{when} checks {}.", stat.name()),
+        (Some(Trigger::Enter | Trigger::Exit | Trigger::Cross | Trigger::EndTurn), Some(stat)) => {
+            format!("{when} checks {}.{once}", stat.name())
+        }
+        (Some(Trigger::Enter | Trigger::Exit | Trigger::Cross | Trigger::EndTurn), None) => {
+            format!("{when}: {}.{once}", describe_all(&fixture.effects))
+        }
         (_, Some(stat)) => format!("{when} try a {} check.", stat.name()),
         (_, None) => format!("{when} use it: {}.", describe_all(&fixture.effects)),
     }

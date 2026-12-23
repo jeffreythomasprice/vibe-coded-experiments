@@ -20,10 +20,6 @@ pub const ROOM_SIZE: u32 = 10;
 // Doors are two cells in the middle of a wall.
 const _: () = assert!(ROOM_SIZE.is_multiple_of(2) && ROOM_SIZE >= 6);
 
-/// Things that a mob can walk up to get to another floor.
-pub const GRAND_STAIRCASE: &str = "grand_staircase";
-pub const SPIRAL_STAIR: &str = "spiral_stair";
-
 /// How often a layout is rolled again when its signature thing does not fit.
 const ATTEMPTS: u32 = 20;
 
@@ -93,22 +89,25 @@ fn room<'a>(data: &'a GameData, room_id: &str) -> Result<&'a Room, GenError> {
         .ok_or_else(|| GenError::UnknownRoom(room_id.to_owned()))
 }
 
-/// Chooses which sides of a new room of this type have doors, sorted clockwise from north.
-pub fn roll_doors(
-    data: &GameData,
-    room_id: &str,
-    rng: &mut fastrand::Rng,
-) -> Result<Vec<Side>, GenError> {
-    Ok(style::door_sides(room(data, room_id)?, rng))
+/// The sides of a room type that have doors, as it is first drawn, sorted clockwise from
+/// north.
+pub fn room_doors(data: &GameData, room_id: &str) -> Result<Vec<Side>, GenError> {
+    let mut doors: Vec<Side> = room(data, room_id)?
+        .doors
+        .iter()
+        .map(|&side| side.into())
+        .collect();
+    doors.sort_by_key(|&side| side as u8);
+    Ok(doors)
 }
 
-/// Makes a new instance of the room with id `room_id`.
+/// Makes a new instance of the room with id `room_id`, with its doors as first drawn.
 pub fn generate(
     data: &GameData,
     room_id: &str,
     rng: &mut fastrand::Rng,
 ) -> Result<RoomPlan, GenError> {
-    let doors = roll_doors(data, room_id, rng)?;
+    let doors = room_doors(data, room_id)?;
     generate_with_doors(data, room_id, &doors, rng)
 }
 

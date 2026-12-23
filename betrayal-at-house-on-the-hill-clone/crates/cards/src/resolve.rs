@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use data::{CardKind, Condition, DamageKind, Destination, Effect, Fixture, ItemUse, Stat};
+use data::{Area, CardKind, Condition, DamageKind, Destination, Effect, Fixture, ItemUse, Stat};
 use stats::{Stats, damaged};
 
 use crate::{Face, Inventory, Item, dice};
@@ -19,12 +19,14 @@ pub trait Table {
 }
 
 /// Something the players pick on the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     /// A placed room to move to.
     Room,
     /// A blocked doorway to open.
     Doorway,
+    /// A place on one of these boards for the room being used to move to.
+    Spot(Vec<Area>),
 }
 
 /// What the resolution is waiting for.
@@ -91,6 +93,12 @@ pub enum CommandKind {
     RemoveFixture,
     /// An item card is out of play.
     Discard(String),
+    /// No more moving this turn, and the walk in progress is over.
+    StopMoving,
+    /// To the room with this id, if it is in the house.
+    MoveToRoom(String),
+    /// Down into a new room drawn onto the board of this area.
+    Fall(Area),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -434,6 +442,13 @@ impl Resolution {
                 Effect::Moves { amount } => command(CommandKind::Moves(amount)),
                 Effect::OpenDoor => {
                     self.step = Step::Target(Target::Doorway);
+                    return;
+                }
+                Effect::StopMoving => command(CommandKind::StopMoving),
+                Effect::MoveToRoom { room } => command(CommandKind::MoveToRoom(room)),
+                Effect::Fall { area } => command(CommandKind::Fall(area)),
+                Effect::MoveRoom { areas } => {
+                    self.step = Step::Target(Target::Spot(areas));
                     return;
                 }
                 Effect::RemoveFixture => command(CommandKind::RemoveFixture),

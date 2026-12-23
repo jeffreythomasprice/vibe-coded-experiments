@@ -10,7 +10,7 @@ use std::collections::{BinaryHeap, HashMap};
 use data::{Area, Placement};
 use rooms::{Cell, PlacedThing, ROOM_SIZE, Side};
 
-use crate::{Board, FRONT_DOOR, House, Link, PlacedRoom, Pos, STAIR_LINKS};
+use crate::{Board, House, Link, PlacedRoom, Pos};
 
 /// A cell of a placed room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -109,57 +109,92 @@ impl House {
     /// Every portal in the house.
     pub fn portals(&self) -> Vec<Portal> {
         let mut portals = Vec::new();
-        for (a, b, id) in STAIR_LINKS {
-            let stair = |area| {
-                let room = self.board(area)?.room(Pos::ORIGIN)?;
-                room.plan.things.iter().find(|t| t.walkable && t.id == id)
+        for link in self.links() {
+            let (Some((from_area, from_pos)), Some((to_area, to_pos))) =
+                (self.find(&link.from), self.find(&link.to))
+            else {
+                continue;
             };
-            for (from, to) in [(a, b), (b, a)] {
-                let Some((near, far)) = stair(from).zip(stair(to)) else {
-                    continue;
-                };
-                let landing = far.row + far.footprint[1] - 1;
-                for dx in 0..near.footprint[0].min(far.footprint[0]) {
-                    portals.push(Portal {
-                        from: Location {
-                            area: from,
-                            pos: Pos::ORIGIN,
-                            col: near.col + dx,
-                            row: near.row,
-                        },
-                        to: Location {
-                            area: to,
-                            pos: Pos::ORIGIN,
-                            col: far.col + dx,
-                            row: landing,
-                        },
-                    });
+            let stair = |area, pos| {
+                let room = self.board(area)?.room(pos)?;
+                room.plan
+                    .things
+                    .iter()
+                    .find(|t| t.walkable && t.id == link.thing)
+            };
+            let Some(near) = stair(from_area, from_pos) else {
+                continue;
+            };
+            let at = |area, pos, col, row| Location {
+                area,
+                pos,
+                col,
+                row,
+            };
+            let far = stair(to_area, to_pos).filter(|_| !link.one_way);
+            match far {
+                Some(far) => {
+                    let landing = far.row + far.footprint[1] - 1;
+                    let ways = near.footprint[0].min(far.footprint[0]);
+                    for dx in 0..ways {
+                        let up = at(from_area, from_pos, near.col + dx, near.row);
+                        let down = at(to_area, to_pos, far.col + dx, landing);
+                        portals.push(Portal { from: up, to: down });
+                        // And back from the other end, to the foot of this one.
+                        let back = at(to_area, to_pos, far.col + dx, far.row);
+                        let foot = near.row + near.footprint[1] - 1;
+                        let foot = at(from_area, from_pos, near.col + dx, foot);
+                        portals.push(Portal {
+                            from: back,
+                            to: foot,
+                        });
+                    }
+                }
+                None => {
+                    let Some((col, row)) = self.landing(to_area, to_pos) else {
+                        continue;
+                    };
+                    for dx in 0..near.footprint[0] {
+                        portals.push(Portal {
+                            from: at(from_area, from_pos, near.col + dx, near.row),
+                            to: at(to_area, to_pos, col, row),
+                        });
+                    }
                 }
             }
         }
-        let [a, b] = FRONT_DOOR;
-        let exit = |area| self.board(area)?.exit();
-        for (from, to) in [(a, b), (b, a)] {
-            let Some((near, far)) = exit(from).zip(exit(to)) else {
-                continue;
-            };
-            let cells = near.door_cells().into_iter().zip(far.threshold_cells());
-            portals.extend(cells.map(|((col, row), (to_col, to_row))| Portal {
-                from: Location {
-                    area: from,
-                    pos: Pos::ORIGIN,
-                    col,
-                    row,
-                },
-                to: Location {
-                    area: to,
-                    pos: Pos::ORIGIN,
-                    col: to_col,
-                    row: to_row,
-                },
-            }));
-        }
         portals
+    }
+
+    /// The cell a one-way stair puts you on in a room: the one nearest its middle that
+    /// the room leaves free to stand on.
+    fn landing(&self, area: Area, pos: Pos) -> Option<(u32, u32)> {
+        let room = self.board(area)?.room(pos)?;
+        let middle = (ROOM_SIZE as f32 - 1.0) / 2.0;
+        let free = |col: u32, row: u32| {
+            let at = Location {
+                area,
+                pos,
+                col,
+                row,
+            };
+            self.is_open(at)
+                && !room
+                    .plan
+                    .things
+                    .iter()
+                    .any(|thing| thing.walkable && covers(thing, col, row))
+        };
+        let mut cells: Vec<(u32, u32)> = (0..ROOM_SIZE)
+            .flat_map(|row| (0..ROOM_SIZE).map(move |col| (col, row)))
+            .filter(|&(col, row)| free(col, row))
+            .collect();
+        let distance = |&(col, row): &(u32, u32)| {
+            let (dx, dy) = (col as f32 - middle, row as f32 - middle);
+            dx * dx + dy * dy
+        };
+        cells.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        cells.first().copied()
     }
 
     fn portal_map(&self) -> HashMap<Location, Location> {

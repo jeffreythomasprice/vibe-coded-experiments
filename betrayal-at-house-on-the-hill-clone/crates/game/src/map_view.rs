@@ -262,6 +262,18 @@ impl Map {
                     widgets::outline(world, rect, theme::ACCENT, PREVIEW_LAYER);
                 }
             }
+            Target::Spot(areas) => {
+                let from = self.spot_source(here);
+                for (area, pos, _) in self.house.spots_for(from, &areas) {
+                    let Some(column) = layout.column(area) else {
+                        continue;
+                    };
+                    let spot = rect(column.origin(pos), Vec2::splat(ROOM));
+                    let fill = if over(spot) { PREVIEW_FILL } else { REACH_FILL };
+                    world.rect(spot.min, spot.max - spot.min, fill, PREVIEW_LAYER);
+                    widgets::outline(world, spot, theme::ACCENT, PREVIEW_LAYER);
+                }
+            }
             Target::Room => {
                 let Some((column, board)) = layout.column(here.0).zip(self.house.board(here.0))
                 else {
@@ -386,6 +398,33 @@ impl Map {
         world.sprite(shade);
     }
 
+    /// The rule printed on a room, in short lines.
+    fn rule_lines(&self, area: data::Area, pos: Pos) -> Vec<String> {
+        const WIDTH: usize = 32;
+        let id = self
+            .house
+            .board(area)
+            .and_then(|board| board.room(pos))
+            .map(|room| room.tile.room.as_str());
+        let text = self
+            .data
+            .rooms
+            .iter()
+            .find(|room| Some(room.id.as_str()) == id)
+            .and_then(|room| room.text.as_deref());
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.unwrap_or_default().split_whitespace() {
+            match lines.last_mut() {
+                Some(line) if line.len() + 1 + word.len() <= WIDTH => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.to_owned()),
+            }
+        }
+        lines
+    }
+
     fn draw_current(
         &self,
         world: &mut DrawList,
@@ -406,8 +445,10 @@ impl Map {
             let cost = self.move_cost(area, pos)?;
             let origin = layout.column(area)?.origin(pos);
             world.rect(origin, Vec2::splat(ROOM), REACH_FILL, PREVIEW_LAYER);
+            let mut lines = self.cost_lines(cost);
+            lines.extend(self.rule_lines(area, pos));
             Some(Hover {
-                lines: self.cost_lines(cost),
+                lines,
                 above: origin + vec2(ROOM / 2.0, 0.0),
             })
         });

@@ -107,24 +107,6 @@ pub(crate) fn build(
     }))
 }
 
-/// Which sides of a new room have doors, sorted.
-pub(crate) fn door_sides(room: &Room, rng: &mut fastrand::Rng) -> Vec<Side> {
-    let count = rng.u32(room.doors.range());
-    let mut doors = match room.layout {
-        Layout::Hallway { .. } => hallway::door_sides(count, rng),
-        _ => any_sides(count, rng),
-    };
-    doors.sort_by_key(|&side| side as u8);
-    doors
-}
-
-fn any_sides(count: u32, rng: &mut fastrand::Rng) -> Vec<Side> {
-    let mut sides = Side::ALL.to_vec();
-    rng.shuffle(&mut sides);
-    sides.truncate(count as usize);
-    sides
-}
-
 /// The outer wall with its doors, around an empty floor.
 fn walls(doors: &[Side]) -> Grid<Cell> {
     let mut cells = Grid::filled(Cell::Wall);

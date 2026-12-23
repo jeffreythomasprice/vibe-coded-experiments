@@ -46,6 +46,17 @@ pub enum Side {
     West,
 }
 
+impl From<data::DoorSide> for Side {
+    fn from(side: data::DoorSide) -> Self {
+        match side {
+            data::DoorSide::North => Self::North,
+            data::DoorSide::East => Self::East,
+            data::DoorSide::South => Self::South,
+            data::DoorSide::West => Self::West,
+        }
+    }
+}
+
 impl Side {
     pub const ALL: [Self; 4] = [Self::North, Self::East, Self::South, Self::West];
 

@@ -233,8 +233,8 @@ mod tests {
             let mut cells = house.standable_cells(area, Pos::ORIGIN);
             cells.next().ok_or("no cell")
         };
-        let target = cell(Area::Basement)?;
-        let mut mob = Mob::new(MobKind::Player, cell(Area::Grounds)?);
+        let target = cell(Area::SecondFloor)?;
+        let mut mob = Mob::new(MobKind::Player, cell(Area::GroundFloor)?);
         mob.go(&house, target);
         assert!(!mob.is_idle());
 
@@ -252,10 +252,10 @@ mod tests {
     #[test]
     fn faces_the_way_it_steps_and_alternates_feet() -> TestResult {
         let (house, _) = house()?;
-        let mut cells = house.standable_cells(Area::Grounds, Pos::ORIGIN);
+        let mut cells = house.standable_cells(Area::GroundFloor, Pos::ORIGIN);
         let start = cells.next().ok_or("no cell")?;
         let target = house
-            .standable_cells(Area::Basement, Pos::ORIGIN)
+            .standable_cells(Area::SecondFloor, Pos::ORIGIN)
             .next()
             .ok_or("no cell")?;
         let mut mob = Mob::new(MobKind::Player, start);

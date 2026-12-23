@@ -189,13 +189,33 @@ impl Board {
             .collect()
     }
 
+    /// Takes the room at `pos` off the board, leaving the position empty again.
+    pub(crate) fn take(&mut self, pos: Pos) -> Option<PlacedRoom> {
+        self.rooms.remove(&pos)
+    }
+
+    /// Makes the inside of the room at `pos` again, with these stairs.
+    pub(crate) fn regenerate(
+        &mut self,
+        data: &GameData,
+        pos: Pos,
+        stairs: &[String],
+        rng: &mut fastrand::Rng,
+    ) -> Result<(), GenError> {
+        let Some(room) = self.rooms.get(&pos) else {
+            return Ok(());
+        };
+        let tile = room.tile.clone();
+        self.insert(data, pos, tile, stairs, rng)
+    }
+
     /// Puts a door on `side` of the room at `pos` and makes its inside again.
     pub(crate) fn add_door(
         &mut self,
         data: &GameData,
         pos: Pos,
         side: Side,
-        stairs: &[&str],
+        stairs: &[String],
         rng: &mut fastrand::Rng,
     ) -> Result<(), GenError> {
         let Some(room) = self.rooms.get(&pos) else {
@@ -215,10 +235,11 @@ impl Board {
         data: &GameData,
         pos: Pos,
         tile: Tile,
-        stairs: &[&str],
+        stairs: &[String],
         rng: &mut fastrand::Rng,
     ) -> Result<(), GenError> {
-        let plan = rooms::generate_with_stairs(data, &tile.room, &tile.doors, stairs, rng)?;
+        let stairs: Vec<&str> = stairs.iter().map(String::as_str).collect();
+        let plan = rooms::generate_with_stairs(data, &tile.room, &tile.doors, &stairs, rng)?;
         self.rooms.insert(pos, PlacedRoom { tile, plan });
         Ok(())
     }

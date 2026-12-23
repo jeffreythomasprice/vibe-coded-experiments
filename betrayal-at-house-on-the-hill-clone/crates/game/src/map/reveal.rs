@@ -50,6 +50,8 @@ pub(crate) enum Reveal {
         tile: Tile,
         turns: u8,
         doorway: Location,
+        /// What the room they are leaving says to those who leave it has been dealt with.
+        checked: bool,
     },
     /// The room is down and the character is stepping into it.
     Inside { area: Area, pos: Pos },
@@ -141,15 +143,13 @@ impl Map {
         self.moves_left -= opening.cost - 1;
         let beside = (opening.area, opening.from);
         let changes_room = self.room_of(self.active) != Some(beside);
+        let arrive = changes_room.then_some(beside);
+        self.reveal = Some(Reveal::Approach(opening));
         match self.door_cell(opening, rng) {
-            Some(cell) => self.send(self.active, cell),
-            None if changes_room => self.send_active(opening.area, opening.from, rng),
+            Some(cell) => self.walk_active(cell, arrive, rng),
+            None if changes_room => self.go_active(opening.area, opening.from, arrive, rng),
             None => {}
         }
-        if changes_room {
-            self.arrive(self.active, opening.area, opening.from);
-        }
-        self.reveal = Some(Reveal::Approach(opening));
         self.advance(rng);
     }
 
@@ -226,6 +226,7 @@ impl Map {
             tile,
             turns,
             doorway,
+            checked: false,
         });
     }
 
@@ -249,6 +250,8 @@ impl Map {
         viewport: Vec2,
         rng: &mut fastrand::Rng,
     ) {
+        self.add_views(table);
+        self.step_walk(rng);
         let Some(reveal) = self.reveal.clone() else {
             return;
         };
@@ -256,7 +259,7 @@ impl Map {
             .party
             .get(self.active)
             .is_some_and(|member| member.mob.is_idle());
-        if self.card.is_some() || !self.queue.is_empty() || !arrived {
+        if self.card.is_some() || !self.queue.is_empty() || !arrived || self.walk.is_some() {
             return;
         }
         match reveal {
@@ -279,12 +282,31 @@ impl Map {
                 tile,
                 turns,
                 doorway,
+                checked,
             } => {
                 if !self.reveal_holds(opening) {
                     self.reveal = None;
                     self.advance(rng);
                 } else if self.party.get(self.active).map(|m| m.mob.destination()) == Some(doorway)
                 {
+                    if !checked {
+                        // Leaving the room beside it may have a rule for those who do.
+                        if let Some(Reveal::Entering { checked, .. }) = &mut self.reveal {
+                            *checked = true;
+                        }
+                        let entered = self.party.get(self.active).and_then(|m| m.entered_by);
+                        let sources = self.leaving_sources(
+                            (opening.area, opening.from),
+                            Some(opening.side),
+                            entered,
+                            self.active,
+                        );
+                        if !sources.is_empty() {
+                            self.queue.extend(sources);
+                            self.advance(rng);
+                            return;
+                        }
+                    }
                     let before = Layout::new(&self.house);
                     if self.put_down(data, table, opening, &tile, turns, rng) {
                         self.keep_in_view(&before, opening.area, opening.pos, viewport);
@@ -294,7 +316,10 @@ impl Map {
             Reveal::Inside { area, pos } => {
                 if self.room_of(self.active) == Some((area, pos)) {
                     self.reveal = None;
-                    self.discover(area, pos, rng);
+                    let member = self.active;
+                    self.discover(member, area, pos);
+                    self.arrive(member, area, pos);
+                    self.advance(rng);
                 }
             }
         }
@@ -362,20 +387,32 @@ impl Map {
     ) -> bool {
         let Opening { area, pos, .. } = opening;
         let placement = Placement { area, pos, turns };
-        if let Err(error) = self
+        let changed = match self
             .house
             .place(data, tile, placement, opening.entry(), rng)
         {
-            tracing::error!(%error, "cannot put the room down");
-            self.reveal = None;
-            self.advance(rng);
-            return false;
-        }
+            Ok(changed) => changed,
+            Err(error) => {
+                tracing::error!(%error, "cannot put the room down");
+                self.reveal = None;
+                self.advance(rng);
+                return false;
+            }
+        };
+        self.made_again(area, &changed, rng);
+        self.add_rules(area, pos);
         self.add_views(table);
         self.step_into_doorway(opening, rng);
-        // The last of the speed goes on stepping in, and that ends the moving.
-        self.moves_left = 0;
-        self.lingering = true;
+        if let Some(member) = self.party.get_mut(self.active) {
+            member.entered_by = Some(opening.entry());
+        }
+        // The last of the speed goes on stepping in. A room with a card to draw ends the
+        // moving; one without does not.
+        self.moves_left = self.moves_left.saturating_sub(1);
+        if self.room_has_card(&tile.room) {
+            self.moves_left = 0;
+        }
+        self.lingering |= self.moves_left == 0;
         self.reveal = Some(Reveal::Inside { area, pos });
         true
     }
@@ -407,20 +444,32 @@ impl Map {
         }
     }
 
-    /// Shows what the room has once the character is in it.
-    fn discover(&mut self, area: Area, pos: Pos, rng: &mut fastrand::Rng) {
-        let tile = self
-            .house
-            .board(area)
-            .and_then(|board| board.room(pos))
-            .map(|room| room.tile.room.clone());
-        let kind = tile.and_then(|room| self.room_cards.get(&room).copied());
-        if let Some(kind) = kind {
-            let member = self.active;
+    /// Whether a room has a symbol on it, so that a card is drawn on discovering it.
+    pub(super) fn room_has_card(&self, room: &str) -> bool {
+        self.room_cards.get(room).is_some_and(Option::is_some)
+    }
+
+    /// Draws what the room has for the member who has just got into it: an event, an item
+    /// or an omen card, or nothing for a room without a symbol.
+    pub(super) fn discover(&mut self, member: usize, area: Area, pos: Pos) {
+        let room = self.room_name(area, pos);
+        if let Some(Some(kind)) = self.room_cards.get(&room).copied() {
             self.queue.push_back(Source::Draw { kind, member });
         }
-        self.arrive(self.active, area, pos);
-        self.advance(rng);
+    }
+
+    /// Sends the active character to a random cell of a room, to arrive at `arrive`.
+    pub(super) fn go_active(
+        &mut self,
+        area: Area,
+        pos: Pos,
+        arrive: Option<(Area, Pos)>,
+        rng: &mut fastrand::Rng,
+    ) {
+        match self.cell_in(self.active, area, pos, rng) {
+            Some(target) => self.walk_active(target, arrive, rng),
+            None => tracing::warn!(?area, ?pos, "nowhere to stand in the room"),
+        }
     }
 
     /// A board that grew to the left pushed things along; follows the new room, so it
