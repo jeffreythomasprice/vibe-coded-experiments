@@ -8,11 +8,8 @@ assets/scans/clean/book-core.pdf
 assets/scans/ocr/book-core.md
 
 
-scan secrets of survival
-	done, just copy from google drive
-scan traitor's tome
-OCR secrets of survival, use SCANS.md
-OCR traitor's tome, use SCANS.md
+OCR assets/scans/raw/book-secrets-of-survival.pdf, use SCANS.md
+OCR assets/scans/raw/book-traitors-tome.pdf, use SCANS.md
 
 
 I'd like to replace all the existing events in data.toml with assets/scans/ocr/cards-event.toml
