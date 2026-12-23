@@ -18,7 +18,7 @@ This directory is one project inside a larger git repository (`vibe-coded-experi
 
 ## Tooling
 
-All tooling is written in Rust, including new and one-off project helpers. Do not add Python or shell scripts.
+All tooling is written in Rust, including new and one-off project helpers. Do not add Python or shell scripts. Python one-offs for local scratch work are fine, but only Rust tools are committed to the repo.
 
 - A tool is a workspace crate under `tools/<name>` (add it to `members` in the root `Cargo.toml`), with its dependencies declared in `[workspace.dependencies]`.
 - Share code through lib crates under `crates/` rather than copying it. `atlas` is the manifest format and `data` is the typed `data.toml`. Logic that the game and a tool, or two tools, both need goes in such a crate.

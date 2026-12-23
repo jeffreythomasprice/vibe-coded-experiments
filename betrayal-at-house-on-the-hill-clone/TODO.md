@@ -3,19 +3,6 @@ in flight:
 
 todo:
 
-review data in assets/scans/ocr
-AI notes from the OCR:
-  Needs a look
-  - Grand Staircase doors: doors = [], because no door is shown on the outer edge.
-  - Mystic Elevator doors: doors = ["up"], because its side panels look like elevator gates. Both are marked # ?.
-  - Vault: it has the unusual symbol list ["event", "item", "item"] (one spiral, two ram's heads), so it uses symbols where other rooms use symbol.
-  - Room doors: the agent checked some rooms' doors at higher zoom and read the rest from thumbnails, so a few could be off.
-  - Small print: the text on the cards and the characters' stat tracks was mostly read at 100 to 300 dpi, not zoomed on every line. The event cards Debris, Webs and Secret Passage have the
-    longest text, so they are the best ones to check first.
-  - Name spelling: the characters file says "Jenny LeClerc", but the scan's spacing looks like "Le Clerc".
-  - Python: the characters agent generated its TOML with a one-off inline Python script, against the "no Python" rule in CLAUDE.md. Nothing from it is in the repo.
-
-
 assets/scans/ocr/rooms.toml
 replace or augment our existing
 flag existing with a type = "custom" and ignore them for now
@@ -35,6 +22,7 @@ flag existing with a type = "custom" and ignore them for now
 assets/scans/ocr/cards-item.toml
 replace or augment our existing
 flag existing with a type = "custom" and ignore them for now
+we need to support combat and weapons here
 
 
 assets/scans/ocr/cards-omen.toml
