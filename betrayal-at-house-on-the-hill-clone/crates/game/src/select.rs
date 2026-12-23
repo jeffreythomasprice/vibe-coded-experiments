@@ -49,6 +49,8 @@ pub(crate) struct CharacterSelect {
     /// In the order of the data.
     entries: Vec<Entry>,
     selected: BTreeSet<usize>,
+    /// For each entry, the place of the other character it cannot be picked with.
+    pairs: Vec<Option<usize>>,
     /// In device pixels, when the pointer is over the page.
     cursor: Option<Vec2>,
 }
@@ -63,9 +65,19 @@ impl CharacterSelect {
                 portrait: table.resolve(&format!("portraits/{}", character.id)),
             })
             .collect();
+        let pairs = data
+            .characters
+            .iter()
+            .map(|character| {
+                data.characters
+                    .iter()
+                    .position(|other| other.id == character.pair)
+            })
+            .collect();
         Self {
             font,
             entries,
+            pairs,
             selected: BTreeSet::new(),
             cursor: None,
         }
@@ -124,6 +136,10 @@ impl CharacterSelect {
         if let Some(index) = layout.cells.iter().position(|&cell| contains(cell, at))
             && !self.selected.remove(&index)
         {
+            // Only one of a pair can play.
+            if let Some(pair) = self.pairs.get(index).copied().flatten() {
+                self.selected.remove(&pair);
+            }
             self.selected.insert(index);
         }
         None
@@ -218,6 +234,31 @@ mod tests {
         click(&mut screen, cell(1)?);
         click(&mut screen, cell(3)?);
         assert_eq!(click(&mut screen, layout.start), None);
+        Ok(())
+    }
+
+    #[test]
+    fn only_one_of_a_pair_is_picked() -> Result<(), Box<dyn std::error::Error>> {
+        let data: GameData = include_str!("../../../data.toml").parse()?;
+        let mut table = SpriteTable::default();
+        table.install(&test_bundle(&["white", "missing"]));
+        let font = table.resolve_font("gameboy");
+        let mut screen = CharacterSelect::new(&data, &mut table, font);
+        let layout = screen.layout(VIEWPORT);
+        let cell = |index: usize| layout.cells.get(index).copied().ok_or("no cell");
+        let partner = data
+            .characters
+            .iter()
+            .position(|c| c.id == data.characters[0].pair)
+            .ok_or("no partner")?;
+
+        click(&mut screen, cell(0)?);
+        click(&mut screen, cell(4)?);
+        // Picking the partner swaps them in.
+        click(&mut screen, cell(partner)?);
+        let mut chosen = vec![partner, 4];
+        chosen.sort();
+        assert_eq!(click(&mut screen, layout.start), Some(chosen));
         Ok(())
     }
 }

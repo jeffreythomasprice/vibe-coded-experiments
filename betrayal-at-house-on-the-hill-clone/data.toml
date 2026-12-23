@@ -1,7 +1,21 @@
 #:schema ./schemas/data.schema.json
 
-# The cast. `appearance` is what the portrait and board sprites are drawn from.
-# How good, average and poor stat tracks are rolled. A track has `length` values above death;
+# The cast. `appearance` is what the portrait and board sprites are drawn from. Every `color` is
+# worn by exactly two characters, who are each other's `pair`: only one of them can be in a game.
+# The stat tracks are those of a printed board game's twelve characters.
+#
+# Each character's stat tracks are printed: `track` lists the values from just above death up
+# to the top, and `start` is the index of the one they begin on. When designing a character,
+# follow the shape of a printed board game's tracks:
+#   - 8 values, never decreasing, usually 5-6 distinct ones (repeats are common).
+#   - The lowest is 1-4 (mostly 2-3) and the top is 6-8 (Knowledge may top at 5).
+#   - `start` is 2-4 (most often 2), so the starting value is 2-6, mostly 3-4.
+#   - The four starting values always sum to 15; the four tops sum to 27-30.
+#   - A strong stat starts high but tops out lower or repeats; a weak one starts low and climbs
+#     steeply.
+# A stat may instead be given as `"good"`, `"average"` or `"poor"` and rolled from `[stats]`.
+#
+# How good, average and poor stat tracks are rolled, for characters that do not print them. A track has `length` values above death;
 # its first and last are drawn from `lowest` and `highest`.
 [stats]
 length = 8
@@ -21,100 +35,208 @@ name = "Arrow"
 description = "A thick, simple arrow pointing straight down: a short wide shaft above a broad triangular head. Solid pure white all over, with no other color inside the outline."
 
 [[characters]]
-id = "tobias_wren"
-name = "Tobias Wren"
-age = 12
-description = "A patrol leader who came to the house to earn a badge for bravery."
-appearance = "A skinny, freckled twelve-year-old boy with messy brown hair and a wary, determined face. Olive green scout shirt with patches, a red neckerchief, brown shorts, tall socks and boots. Holds a heavy metal flashlight."
-stats = { might = "average", speed = "good", sanity = "average", knowledge = "poor" }
-
-[[characters]]
-id = "kenji_mori"
-name = "Kenji Mori"
-age = 13
-description = "He collects specimens, and heard this house has insects nobody has named."
-appearance = "A small thirteen-year-old Japanese boy with a neat black bowl haircut and big round glasses, curious and unafraid. Mustard yellow sweater vest over a white collared shirt, grey trousers. Holds a glass jar with green beetles in it."
-stats = { might = "poor", speed = "average", sanity = "average", knowledge = "good" }
-
-[[characters]]
-id = "lottie_marchand"
-name = "Lottie Marchand"
+id = "missy_dubourde"
+name = "Missy Dubourde"
 age = 9
-description = "She followed her dog through a gap in the fence and has not found it yet."
-appearance = "A nine-year-old Black girl with two round pigtails tied with red ribbons and a bright, stubborn face. Faded yellow dress with a white collar, white socks and black buckle shoes. Holds a coiled skipping rope with wooden handles."
-stats = { might = "poor", speed = "good", sanity = "average", knowledge = "poor" }
+height = "4'2\""
+weight = "62 lbs."
+hobbies = ["Swimming", "Medicine"]
+birthday = "February 14th"
+color = "orange"
+pair = "zoe_ingstrom"
+appearance = "A young girl with long dark ringlets and a big hair bow, wearing a mischievous smirk."
+[characters.stats]
+might = { track = [2, 3, 3, 3, 4, 5, 6, 7], start = 3 }
+speed = { track = [3, 4, 5, 6, 6, 6, 7, 7], start = 2 }
+sanity = { track = [1, 2, 3, 4, 5, 5, 6, 7], start = 2 }
+knowledge = { track = [2, 3, 4, 4, 5, 6, 6, 6], start = 3 }
 
 [[characters]]
-id = "elsa_lindqvist"
-name = "Elsa Lindqvist"
+id = "zoe_ingstrom"
+name = "Zoe Ingstrom"
 age = 8
-description = "Her doll told her the way here. It has been very quiet since."
-appearance = "A tiny eight-year-old girl with long, straight pale blonde hair, very pale skin and wide, hollow, unblinking eyes. Long off-white nightgown, dark blue cardigan, bare feet. Clutches a porcelain doll in a dark red dress to her chest."
-stats = { might = "poor", speed = "average", sanity = "good", knowledge = "poor" }
+height = "3'9\""
+weight = "49 lbs."
+hobbies = ["Dolls", "Music"]
+birthday = "November 5th"
+color = "orange"
+pair = "missy_dubourde"
+appearance = "A young girl with straight bangs and a hair bow, glancing sideways with her mouth half open. She looks wary and a little unsettled."
+[characters.stats]
+might = { track = [2, 2, 3, 3, 4, 4, 6, 7], start = 3 }
+speed = { track = [4, 4, 4, 4, 5, 6, 8, 8], start = 3 }
+sanity = { track = [3, 4, 5, 5, 6, 6, 7, 8], start = 2 }
+knowledge = { track = [1, 2, 3, 4, 4, 5, 5, 5], start = 2 }
 
 [[characters]]
-id = "father_crane"
-name = "Father Aldous Crane"
+id = "vivian_lopez"
+name = "Vivian Lopez"
+age = 42
+height = "5'5\""
+weight = "142 lbs."
+hobbies = ["Old Movies", "Horses"]
+birthday = "January 11th"
+color = "blue"
+pair = "madame_zostra"
+appearance = "A woman with messy, wavy dark hair and a tired, brooding face, seen in shadowed profile."
+[characters.stats]
+might = { track = [2, 2, 2, 4, 4, 5, 6, 6], start = 2 }
+speed = { track = [3, 4, 4, 4, 4, 6, 7, 8], start = 4 }
+sanity = { track = [4, 4, 4, 5, 6, 7, 8, 8], start = 2 }
+knowledge = { track = [4, 5, 5, 5, 5, 6, 6, 7], start = 4 }
+
+[[characters]]
+id = "madame_zostra"
+name = "Madame Zostra"
+age = 37
+height = "5'0\""
+weight = "150 lbs."
+hobbies = ["Astrology", "Cooking", "Baseball"]
+birthday = "December 10th"
+color = "blue"
+pair = "vivian_lopez"
+appearance = "A fortune-teller in a headband, with long wild hair and beaded trinkets. She looks down and to the side, and she seems mysterious."
+[characters.stats]
+might = { track = [2, 3, 3, 4, 5, 5, 5, 6], start = 3 }
+speed = { track = [2, 3, 3, 5, 5, 6, 6, 7], start = 2 }
+sanity = { track = [4, 4, 4, 5, 6, 7, 8, 8], start = 2 }
+knowledge = { track = [1, 3, 4, 4, 4, 5, 6, 6], start = 3 }
+
+[[characters]]
+id = "peter_akimoto"
+name = "Peter Akimoto"
+age = 13
+height = "4'11\""
+weight = "98 lbs."
+hobbies = ["Bugs", "Basketball"]
+birthday = "September 3rd"
+color = "green"
+pair = "brandon_jaspers"
+appearance = "A boy in a backwards cap and a collared shirt, with pursed lips and a deadpan, slightly sheepish look."
+[characters.stats]
+might = { track = [2, 3, 3, 4, 5, 5, 6, 8], start = 2 }
+speed = { track = [3, 3, 3, 4, 6, 6, 7, 7], start = 3 }
+sanity = { track = [3, 4, 4, 4, 5, 6, 6, 7], start = 3 }
+knowledge = { track = [3, 4, 4, 5, 6, 7, 7, 8], start = 2 }
+
+[[characters]]
+id = "brandon_jaspers"
+name = "Brandon Jaspers"
+age = 12
+height = "5'1\""
+weight = "109 lbs."
+hobbies = ["Computers", "Camping", "Hockey"]
+birthday = "May 21st"
+color = "green"
+pair = "peter_akimoto"
+appearance = "A heavyset boy in a backwards cap, hunched in a hoodie and looking glumly off to one side."
+[characters.stats]
+might = { track = [2, 3, 3, 4, 5, 6, 6, 7], start = 3 }
+speed = { track = [3, 4, 4, 4, 5, 6, 7, 8], start = 2 }
+sanity = { track = [3, 3, 3, 4, 5, 6, 7, 8], start = 3 }
+knowledge = { track = [1, 3, 3, 5, 5, 6, 6, 7], start = 2 }
+
+[[characters]]
+id = "father_rhinehardt"
+name = "Father Rhinehardt"
 age = 62
-description = "He was asked to bless the house. Nobody remembers who asked."
-appearance = "A tall, gaunt priest of sixty-two with thinning grey hair, heavy grey eyebrows, a lined, weary face and a grave mouth. Long black cassock, white clerical collar, black shoes. Holds up a tarnished brass crucifix."
-stats = { might = "average", speed = "poor", sanity = "good", knowledge = "average" }
+height = "5'9\""
+weight = "185 lbs."
+hobbies = ["Fencing", "Gardening"]
+birthday = "April 29th"
+color = "white"
+pair = "professor_longfellow"
+appearance = "A thin, bald older man in round goggle-like glasses and a clerical collar. His face is gaunt, severe and slightly sinister."
+[characters.stats]
+might = { track = [1, 2, 2, 4, 4, 5, 5, 7], start = 2 }
+speed = { track = [2, 3, 3, 4, 5, 6, 7, 7], start = 2 }
+sanity = { track = [3, 4, 5, 5, 6, 7, 7, 8], start = 4 }
+knowledge = { track = [1, 3, 3, 4, 5, 6, 6, 8], start = 3 }
 
 [[characters]]
-id = "edmund_hale"
-name = "Prof. Edmund Hale"
+id = "professor_longfellow"
+name = "Professor Longfellow"
 age = 57
-description = "A historian who has spent nine years on the family that built the house."
-appearance = "A portly professor of fifty-seven, bald on top with bushy grey side hair and a full grey moustache, small gold spectacles. Brown tweed jacket with leather elbow patches, dark green waistcoat, red bow tie. Holds a thick leather-bound book."
-stats = { might = "poor", speed = "average", sanity = "poor", knowledge = "good" }
+height = "5'11\""
+weight = "153 lbs."
+hobbies = ["Gaelic Music", "Drama", "Fine Wines"]
+birthday = "July 27th"
+color = "white"
+pair = "father_rhinehardt"
+appearance = "A bald, bearded academic in round wire glasses, with a kindly, rumpled, absent-minded look."
+[characters.stats]
+might = { track = [1, 2, 3, 4, 5, 5, 6, 6], start = 2 }
+speed = { track = [2, 2, 4, 4, 5, 5, 6, 6], start = 3 }
+sanity = { track = [1, 3, 3, 4, 5, 5, 6, 7], start = 2 }
+knowledge = { track = [4, 5, 5, 5, 5, 6, 7, 8], start = 4 }
 
 [[characters]]
-id = "bull_kowalski"
-name = "\"Bull\" Kowalski"
-age = 26
-description = "A dock worker who took a bet that he could spend one night inside."
-appearance = "A huge, broad-shouldered man of twenty-six with a square jaw, a bent nose, dark stubble and a kind but guarded look. Grey flat cap, off-white shirt with rolled sleeves, dark red braces, brown work trousers and boots. Grips an iron crowbar."
-stats = { might = "good", speed = "average", sanity = "average", knowledge = "poor" }
+id = "ox_bellows"
+name = "Ox Bellows"
+age = 23
+height = "6'4\""
+weight = "288 lbs."
+hobbies = ["Football", "Shiny Objects"]
+birthday = "October 18th"
+color = "red"
+pair = "darrin_williams"
+appearance = "A burly man with slicked-back hair and a goatee, looking heavy-lidded and sullen."
+[characters.stats]
+might = { track = [4, 5, 5, 6, 6, 7, 8, 8], start = 2 }
+speed = { track = [2, 2, 2, 3, 4, 5, 5, 6], start = 4 }
+sanity = { track = [2, 2, 3, 4, 5, 5, 6, 7], start = 2 }
+knowledge = { track = [2, 2, 3, 3, 5, 5, 6, 6], start = 2 }
 
 [[characters]]
-id = "dash_reed"
-name = "Marcus \"Dash\" Reed"
+id = "darrin_williams"
+name = "Darrin \"Flash\" Williams"
 age = 20
-description = "The fastest man on the college team, which he expects to matter tonight."
-appearance = "A lean, athletic Black man of twenty with close-cropped hair and a confident half grin. Dark red letterman jacket with cream sleeves, grey track trousers, white sneakers. A steel stopwatch hangs from a cord in his hand."
-stats = { might = "good", speed = "good", sanity = "poor", knowledge = "average" }
+height = "5'11\""
+weight = "188 lbs."
+hobbies = ["Track", "Music", "Shakespearean Literature"]
+birthday = "June 6th"
+color = "red"
+pair = "ox_bellows"
+appearance = "A lean young man with swept-back hair, hunched forward and glaring intently from under his brow, ready to spring."
+[characters.stats]
+might = { track = [2, 3, 3, 4, 5, 6, 6, 7], start = 2 }
+speed = { track = [4, 4, 4, 5, 6, 7, 7, 8], start = 4 }
+sanity = { track = [1, 2, 3, 4, 5, 5, 5, 7], start = 2 }
+knowledge = { track = [2, 3, 3, 4, 5, 5, 5, 7], start = 2 }
 
 [[characters]]
-id = "madame_voss"
-name = "Madame Esmeralda Voss"
-age = 40
-description = "A medium who has faked many seances and dreads that this one is real."
-appearance = "A woman of forty with olive skin, dark curly hair, heavily lined dark eyes and a knowing look. Deep green headscarf and fringed shawl, long dark red skirt, gold hoop earrings and bangles. Cradles a pale blue crystal ball."
-stats = { might = "poor", speed = "average", sanity = "poor", knowledge = "good" }
-
-[[characters]]
-id = "rosa_delgado"
-name = "Rosa Delgado"
-age = 44
-description = "A bookseller returning a parcel of letters that should never have been opened."
-appearance = "A sturdy Latina woman of forty-four with greying black hair in a loose bun and a sharp, patient face, reading glasses on a chain round her neck. Rust orange knitted cardigan, cream blouse, long dark brown skirt, flat shoes. Holds up a lit iron lantern."
-stats = { might = "average", speed = "average", sanity = "good", knowledge = "average" }
-
-[[characters]]
-id = "victoria_ashcombe"
-name = "Victoria Ashcombe"
+id = "heather_granville"
+name = "Heather Granville"
 age = 18
-description = "The house is part of her inheritance, and she means to see what it is worth."
-appearance = "A poised young woman of eighteen with sleek auburn hair in finger waves, arched brows and a cool, haughty look. Deep crimson coat with a black fur collar, pearl necklace, black gloves and heeled shoes. Holds a small gold compact mirror."
-stats = { might = "average", speed = "good", sanity = "poor", knowledge = "average" }
+height = "5'2\""
+weight = "120 lbs."
+hobbies = ["Television", "Shopping"]
+birthday = "August 2nd"
+color = "purple"
+pair = "jenny_leclerc"
+appearance = "A young woman with her hair up in a messy bun and a pearl necklace, looking down with a soft, melancholy expression."
+[characters.stats]
+might = { track = [3, 3, 3, 4, 5, 6, 7, 8], start = 2 }
+speed = { track = [3, 3, 4, 5, 6, 6, 7, 8], start = 2 }
+sanity = { track = [3, 3, 3, 4, 5, 6, 6, 6], start = 2 }
+knowledge = { track = [2, 3, 3, 4, 5, 6, 7, 8], start = 4 }
 
 [[characters]]
-id = "nell_fairweather"
-name = "Nell Fairweather"
+id = "jenny_leclerc"
+name = "Jenny LeClerc"
 age = 21
-description = "She says she has never been here before, but she knows where the stairs are."
-appearance = "A slight young woman of twenty-one with a sharp black bob, pale face, dark shadowed eyes and a guarded expression. Long slate grey coat with the collar turned up, black boots. Cups a lit white candle on a brass holder."
-stats = { might = "poor", speed = "average", sanity = "average", knowledge = "good" }
+height = "5'7\""
+weight = "142 lbs."
+hobbies = ["Reading", "Soccer"]
+birthday = "March 4th"
+color = "purple"
+pair = "heather_granville"
+appearance = "A woman with a short, side-swept bob and a high-collared jacket, looking over her shoulder with a wide-eyed, anxious stare."
+[characters.stats]
+might = { track = [3, 4, 4, 4, 4, 5, 6, 8], start = 2 }
+speed = { track = [2, 3, 4, 4, 4, 5, 6, 8], start = 3 }
+sanity = { track = [1, 1, 2, 4, 4, 4, 5, 6], start = 4 }
+knowledge = { track = [2, 3, 3, 4, 4, 5, 6, 8], start = 2 }
 
 [[rooms]]
 id = "grand_staircase"
@@ -172,7 +294,13 @@ description = "Black water fills a cavern, and something small keeps rippling th
 tags = ["decay", "underground", "cistern", "lake"]
 signature = "rowboat"
 doors = ["north", "east"]
-layout = { style = "hallway", widths = [2, 4], fill = "dark_water", things = [0, 2] }
+layout = { style = "hallway", widths = [
+  2,
+  4,
+], fill = "dark_water", things = [
+  0,
+  2,
+] }
 
 [[rooms]]
 id = "abandoned_room"
@@ -231,7 +359,9 @@ signature = "unlabeled_jars"
 doors = ["north", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "might", amount = 1 }] },
+  { trigger = "end_turn", limit = "once_per_character", effects = [
+    { do = "gain", stat = "might", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -246,7 +376,9 @@ signature = "furnace"
 doors = ["north", "west", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+  { trigger = "end_turn", effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -258,7 +390,98 @@ description = "A feast was laid here and abandoned mid-course."
 tags = ["indoor", "living", "decay", "dining", "formal"]
 signature = "banquet_table"
 doors = ["north", "east"]
-layout = { style = "grid", pitch = [6, 4], motif = [{ at = [0, 0], things = ["chair"] }, { at = [1, 0], things = ["chair"] }, { at = [2, 0], things = ["chair"] }, { at = [3, 0], things = ["chair"] }, { at = [4, 0], things = ["chair"] }, { at = [5, 0], things = ["chair"] }, { at = [0, 1], things = ["banquet_table"] }, { at = [3, 1], things = ["banquet_table"] }, { at = [0, 2], things = ["chair"] }, { at = [1, 2], things = ["chair"] }, { at = [2, 2], things = ["chair"] }, { at = [3, 2], things = ["chair"] }, { at = [4, 2], things = ["chair"] }, { at = [5, 2], things = ["chair"] }], things = [1, 2] }
+layout = { style = "grid", pitch = [
+  6,
+  4,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    1,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    2,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    3,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    4,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    5,
+    0,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    0,
+    1,
+  ], things = [
+    "banquet_table",
+  ] },
+  { at = [
+    3,
+    1,
+  ], things = [
+    "banquet_table",
+  ] },
+  { at = [
+    0,
+    2,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    1,
+    2,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    2,
+    2,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    3,
+    2,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    4,
+    2,
+  ], things = [
+    "chair",
+  ] },
+  { at = [
+    5,
+    2,
+  ], things = [
+    "chair",
+  ] },
+], things = [
+  1,
+  2,
+] }
 
 [[rooms]]
 id = "patio"
@@ -280,7 +503,20 @@ description = "Cool brick vaults of racked bottles, with one wall that sounds ho
 tags = ["indoor", "decay", "underground", "cellar", "storage"]
 signature = "barrel_rack"
 doors = ["north", "south"]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["barrel_rack"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  2,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "barrel_rack",
+  ] },
+], things = [
+  1,
+  3,
+] }
 
 [[rooms]]
 id = "gallery"
@@ -294,7 +530,10 @@ signature = "ancestor_portrait"
 doors = ["north", "south"]
 layout = { style = "hallway", widths = [4, 6], fill = "wall" }
 rules = [
-  { trigger = "use", requires = "ballroom", prompt = "Jump down to the Ballroom", effects = [{ do = "move_to_room", room = "ballroom" }, { do = "damage", kind = "physical", dice = 1 }] },
+  { trigger = "use", requires = "ballroom", prompt = "Jump down to the Ballroom", effects = [
+    { do = "move_to_room", room = "ballroom" },
+    { do = "damage", kind = "physical", dice = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -307,9 +546,25 @@ text = "If you end your turn here, take 1 point of mental damage."
 tags = ["indoor", "decay", "underground", "death", "tomb"]
 signature = "sarcophagus"
 doors = ["north"]
-layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["sarcophagus", "coffin"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  3,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "sarcophagus",
+    "coffin",
+  ] },
+], things = [
+  1,
+  3,
+] }
 rules = [
-  { trigger = "end_turn", effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+  { trigger = "end_turn", effects = [
+    { do = "damage", kind = "mental", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -335,7 +590,12 @@ signature = "junk_pile"
 doors = ["north", "west", "east", "south"]
 layout = { style = "open", things = [4, 7] }
 rules = [
-  { trigger = "exit", check = "might", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "lose", stat = "speed", amount = 1 }] }] },
+  { trigger = "exit", check = "might", outcomes = [
+    { at_least = 3 },
+    { at_least = 0, effects = [
+      { do = "lose", stat = "speed", amount = 1 },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -347,7 +607,21 @@ description = "A glass room full of plants that have kept growing long after the
 tags = ["indoor", "garden", "greenhouse"]
 signature = "carnivorous_plant"
 doors = ["north"]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "carnivorous_plant"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  2,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "flower_pot",
+    "carnivorous_plant",
+  ] },
+], things = [
+  1,
+  3,
+] }
 
 [[rooms]]
 id = "servants_quarters"
@@ -372,7 +646,9 @@ signature = "altar"
 doors = ["north"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { trigger = "end_turn", limit = "once_per_character", effects = [
+    { do = "gain", stat = "sanity", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -398,7 +674,12 @@ doors = ["west", "east"]
 floor = ["bridge_planks"]
 layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
 rules = [
-  { trigger = "cross", check = "speed", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+  { trigger = "cross", check = "speed", outcomes = [
+    { at_least = 3 },
+    { at_least = 0, effects = [
+      { do = "stop_moving" },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -424,7 +705,12 @@ signature = "telescope"
 doors = ["west", "east"]
 layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 1] }
 rules = [
-  { trigger = "cross", check = "might", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+  { trigger = "cross", check = "might", outcomes = [
+    { at_least = 3 },
+    { at_least = 0, effects = [
+      { do = "stop_moving" },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -439,7 +725,12 @@ signature = "rocking_horse"
 doors = ["south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "exit", check = "speed", outcomes = [{ at_least = 3 }, { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }] }] },
+  { trigger = "exit", check = "speed", outcomes = [
+    { at_least = 3 },
+    { at_least = 0, effects = [
+      { do = "lose", stat = "might", amount = 1 },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -465,7 +756,12 @@ signature = "summoning_circle"
 doors = ["east"]
 layout = { style = "open" }
 rules = [
-  { trigger = "exit", check = "knowledge", outcomes = [{ at_least = 4 }, { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] }] },
+  { trigger = "exit", check = "knowledge", outcomes = [
+    { at_least = 4 },
+    { at_least = 0, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -477,7 +773,22 @@ description = "Formal flower beds gone wild, choked with thorns around a fountai
 tags = ["outdoor", "garden"]
 signature = "dry_fountain"
 doors = ["north", "south"]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["flower_pot", "birdbath", "sundial"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  2,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "flower_pot",
+    "birdbath",
+    "sundial",
+  ] },
+], things = [
+  1,
+  3,
+] }
 
 [[rooms]]
 id = "ballroom"
@@ -500,9 +811,29 @@ text = "When exiting, you must attempt a Sanity roll of 4+. If you fail, lose 1 
 tags = ["outdoor", "graveyard", "death"]
 signature = "headstone"
 doors = ["south"]
-layout = { style = "grid", pitch = [2, 2], motif = [{ at = [0, 0], things = ["headstone", "headstone", "weeping_angel"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  2,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "headstone",
+    "headstone",
+    "weeping_angel",
+  ] },
+], things = [
+  1,
+  3,
+] }
 rules = [
-  { trigger = "exit", check = "sanity", outcomes = [{ at_least = 4 }, { at_least = 0, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] }] },
+  { trigger = "exit", check = "sanity", outcomes = [
+    { at_least = 4 },
+    { at_least = 0, effects = [
+      { do = "lose", stat = "knowledge", amount = 1 },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -540,11 +871,34 @@ doors = ["north"]
 layout = { style = "open" }
 rules = [
   { trigger = "use", prompt = "Ride the elevator", roll = 2, outcomes = [
-    { at_least = 4, effects = [{ do = "move_room", areas = ["basement", "ground_floor", "second_floor"] }] },
-    { at_least = 3, effects = [{ do = "move_room", areas = ["second_floor"] }] },
-    { at_least = 2, effects = [{ do = "move_room", areas = ["ground_floor"] }] },
-    { at_least = 1, effects = [{ do = "move_room", areas = ["basement"] }] },
-    { at_least = 0, effects = [{ do = "move_room", areas = ["basement"] }, { do = "damage", kind = "physical", dice = 1 }] },
+    { at_least = 4, effects = [
+      { do = "move_room", areas = [
+        "basement",
+        "ground_floor",
+        "second_floor",
+      ] },
+    ] },
+    { at_least = 3, effects = [
+      { do = "move_room", areas = [
+        "second_floor",
+      ] },
+    ] },
+    { at_least = 2, effects = [
+      { do = "move_room", areas = [
+        "ground_floor",
+      ] },
+    ] },
+    { at_least = 1, effects = [
+      { do = "move_room", areas = [
+        "basement",
+      ] },
+    ] },
+    { at_least = 0, effects = [
+      { do = "move_room", areas = [
+        "basement",
+      ] },
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
   ] },
 ]
 
@@ -561,7 +915,11 @@ doors = ["north"]
 layout = { style = "open" }
 rules = [
   { trigger = "use", check = "knowledge", prompt = "Open the vault", outcomes = [
-    { at_least = 6, effects = [{ do = "draw", card = "item" }, { do = "draw", card = "item" }, { do = "remove_fixture" }] },
+    { at_least = 6, effects = [
+      { do = "draw", card = "item" },
+      { do = "draw", card = "item" },
+      { do = "remove_fixture" },
+    ] },
     { at_least = 0, text = "The lock holds." },
   ] },
 ]
@@ -610,7 +968,9 @@ signature = "pommel_horse"
 doors = ["east", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "speed", amount = 1 }] },
+  { trigger = "end_turn", limit = "once_per_character", effects = [
+    { do = "gain", stat = "speed", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -644,9 +1004,26 @@ text = "Once per game, if you end your turn here, gain 1 Knowledge."
 tags = ["indoor", "living", "decay", "study", "books"]
 signature = "bookshelves"
 doors = ["west", "south"]
-layout = { style = "grid", pitch = [3, 2], motif = [{ at = [0, 0], things = ["bookshelves", "bookshelves", "hidden_bookcase"] }], things = [1, 3] }
+layout = { style = "grid", pitch = [
+  3,
+  2,
+], motif = [
+  { at = [
+    0,
+    0,
+  ], things = [
+    "bookshelves",
+    "bookshelves",
+    "hidden_bookcase",
+  ] },
+], things = [
+  1,
+  3,
+] }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { trigger = "end_turn", limit = "once_per_character", effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
 ]
 
 [[rooms]]
@@ -682,7 +1059,13 @@ signature = "sinkhole"
 doors = ["north", "west", "east", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "enter", check = "speed", outcomes = [{ at_least = 5 }, { at_least = 0, effects = [{ do = "fall", area = "basement" }, { do = "damage", kind = "physical", dice = 1 }] }] },
+  { trigger = "enter", check = "speed", outcomes = [
+    { at_least = 5 },
+    { at_least = 0, effects = [
+      { do = "fall", area = "basement" },
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
+  ] },
 ]
 
 [[rooms]]
@@ -708,7 +1091,12 @@ signature = "skeleton"
 doors = ["north", "south"]
 layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 2] }
 rules = [
-  { trigger = "cross", check = "sanity", outcomes = [{ at_least = 6 }, { at_least = 0, effects = [{ do = "stop_moving" }] }] },
+  { trigger = "cross", check = "sanity", outcomes = [
+    { at_least = 6 },
+    { at_least = 0, effects = [
+      { do = "stop_moving" },
+    ] },
+  ] },
 ]
 
 # What each field means, `placement`, `size` and `footprint` included, is described in
@@ -3018,9 +3406,13 @@ text = "Something exhales just behind your ear. The air smells of old pennies."
 icon = "A pale puff of cold breath curling beside a human ear."
 check = ["sanity"]
 outcomes = [
-  { at_least = 5, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 5, effects = [
+    { do = "gain", stat = "sanity", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3031,9 +3423,15 @@ text = "The pattern is running. Beneath it, someone has written the same sum ove
 icon = "A strip of old striped green wallpaper peeling and dripping dark water."
 check = ["knowledge"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
-  { at_least = 1, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
+  { at_least = 1, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3045,8 +3443,12 @@ icon = "A brass chandelier with lit candles, tilted on a broken chain."
 check = ["speed"]
 outcomes = [
   { at_least = 4 },
-  { at_least = 2, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 2 }] },
+  { at_least = 2, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", dice = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3057,9 +3459,13 @@ text = "The plaster bulges, then splits, and they pour out around your ankles."
 icon = "A grey rat with red eyes poking out of a ragged hole in plaster."
 check = ["might"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "might", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "might", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3071,7 +3477,10 @@ icon = "A cracked floor tile with a glossy dark red puddle and a skid mark."
 check = ["speed"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }, { do = "end_turn" }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "might", amount = 1 },
+    { do = "end_turn" },
+  ] },
 ]
 
 [[cards]]
@@ -3082,9 +3491,13 @@ text = "Your reflection is a moment late, and then it smiles first."
 icon = "A tall oval wooden mirror showing a shadowy face with a wide white smile."
 check = ["sanity"]
 outcomes = [
-  { at_least = 6, effects = [{ do = "draw", card = "item" }], text = "It slides something under the glass to you: draw an item." },
+  { at_least = 6, effects = [
+    { do = "draw", card = "item" },
+  ], text = "It slides something under the glass to you: draw an item." },
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3095,9 +3508,13 @@ text = "A ledger lies open. Your own name is there, with a figure beside it."
 icon = "A thick open ledger book with red lines of writing and a quill."
 check = ["knowledge"]
 outcomes = [
-  { at_least = 5, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 5, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "lose_item" }], text = "Something collects. Lose an item." },
+  { at_least = 0, effects = [
+    { do = "lose_item" },
+  ], text = "Something collects. Lose an item." },
 ]
 
 [[cards]]
@@ -3108,9 +3525,16 @@ text = "A dozen voices practise a hymn, just too quietly to make out the words."
 icon = "Three pale ghostly heads singing with open mouths."
 check = ["sanity"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
-  { at_least = 2, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }, { do = "lose", stat = "knowledge", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "sanity", amount = 1 },
+  ] },
+  { at_least = 2, effects = [
+    { do = "lose", stat = "knowledge", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+    { do = "lose", stat = "knowledge", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3122,8 +3546,13 @@ icon = "A pale blue icy human silhouette."
 check = ["sanity"]
 outcomes = [
   { at_least = 4 },
-  { at_least = 1, effects = [{ do = "lose", stat = "speed", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "lose", stat = "speed", amount = 1 }, { do = "lose", stat = "might", amount = 1 }] },
+  { at_least = 1, effects = [
+    { do = "lose", stat = "speed", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "speed", amount = 1 },
+    { do = "lose", stat = "might", amount = 1 },
+  ] },
 ]
 
 # Events: a choice of stats.
@@ -3137,8 +3566,12 @@ icon = "A tall wooden shelf tipping over with jars and books falling off."
 check = ["might", "speed"]
 outcomes = [
   { at_least = 4 },
-  { at_least = 2, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 3 }] },
+  { at_least = 2, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 3 },
+  ] },
 ]
 
 [[cards]]
@@ -3149,9 +3582,13 @@ text = "A small diary with a brass clasp. Pick it, or break it."
 icon = "A small brown leather diary held shut by a brass clasp."
 check = ["knowledge", "might"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3162,9 +3599,13 @@ text = "A gaunt hound blocks the way, lips drawn back. Stare it down, or slip pa
 icon = "The head of a gaunt black hound baring white teeth."
 check = ["might", "speed"]
 outcomes = [
-  { at_least = 5, effects = [{ do = "gain", stat = "might", amount = 1 }] },
+  { at_least = 5, effects = [
+    { do = "gain", stat = "might", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3175,9 +3616,13 @@ text = "Words are carved over the door. They seem to expect an answer."
 icon = "A grey stone lintel carved with a large question mark."
 check = ["knowledge", "sanity"]
 outcomes = [
-  { at_least = 5, effects = [{ do = "draw", card = "item" }], text = "A panel clicks open: draw an item." },
+  { at_least = 5, effects = [
+    { do = "draw", card = "item" },
+  ], text = "A panel clicks open: draw an item." },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3189,7 +3634,9 @@ icon = "Broken chunks of white ceiling plaster falling with dust."
 check = ["speed", "might"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", dice = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3200,9 +3647,13 @@ text = "The pipes knock out a message. Ignore it, or work out what it says."
 icon = "A bent rusty iron pipe with small sound lines coming from its open end."
 check = ["sanity", "knowledge"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "moves", amount = 2 }], text = "It tells you a shortcut: 2 more moves this turn." },
+  { at_least = 4, effects = [
+    { do = "moves", amount = 2 },
+  ], text = "It tells you a shortcut: 2 more moves this turn." },
   { at_least = 1 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 2 },
+  ] },
 ]
 
 # Events: a flat roll.
@@ -3215,9 +3666,13 @@ text = "A bell pull jerks by itself. Somewhere below, something comes to answer 
 icon = "A red tasselled bell pull cord beside a ringing brass bell."
 roll = 2
 outcomes = [
-  { at_least = 4, effects = [{ do = "draw", card = "item" }], text = "It brings you something: draw an item." },
+  { at_least = 4, effects = [
+    { do = "draw", card = "item" },
+  ], text = "It brings you something: draw an item." },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3228,9 +3683,13 @@ text = "You count twice to be sure."
 icon = "A round clock face with thirteen marks and black hands."
 roll = 3
 outcomes = [
-  { at_least = 5, effects = [{ do = "gain", stat = "speed", amount = 1 }] },
+  { at_least = 5, effects = [
+    { do = "gain", stat = "speed", amount = 1 },
+  ] },
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "lose", stat = "knowledge", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "knowledge", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3241,9 +3700,23 @@ text = "Cards lie fanned across the floor, all face down but one."
 icon = "Scattered tarot cards, one face up showing a yellow sun."
 roll = 2
 outcomes = [
-  { at_least = 3, effects = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = 1 }] },
+  { at_least = 3, effects = [
+    { do = "choose", options = [
+      "might",
+      "speed",
+      "sanity",
+      "knowledge",
+    ], amount = 1 },
+  ] },
   { at_least = 1 },
-  { at_least = 0, effects = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = -1 }] },
+  { at_least = 0, effects = [
+    { do = "choose", options = [
+      "might",
+      "speed",
+      "sanity",
+      "knowledge",
+    ], amount = -1 },
+  ] },
 ]
 
 [[cards]]
@@ -3255,8 +3728,12 @@ icon = "Curling white gusts of wind blowing through an open wooden door."
 roll = 2
 outcomes = [
   { at_least = 3 },
-  { at_least = 1, effects = [{ do = "end_turn" }] },
-  { at_least = 0, effects = [{ do = "move", to = "random_room" }], text = "It carries you to another room on this floor." },
+  { at_least = 1, effects = [
+    { do = "end_turn" },
+  ] },
+  { at_least = 0, effects = [
+    { do = "move", to = "random_room" },
+  ], text = "It carries you to another room on this floor." },
 ]
 
 [[cards]]
@@ -3267,9 +3744,13 @@ text = "Your hand goes down the back of a chair further than it ought to."
 icon = "A red armchair cushion with gold coins spilling from a fold."
 roll = 2
 outcomes = [
-  { at_least = 3, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 3, effects = [
+    { do = "draw", card = "item" },
+  ] },
   { at_least = 1 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }], text = "Something in there bites: 1 physical damage." },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ], text = "Something in there bites: 1 physical damage." },
 ]
 
 [[cards]]
@@ -3280,9 +3761,15 @@ text = "The pages hold a century of visitors. Few signed out."
 icon = "An open guest book with rows of signatures and a red ribbon marker."
 roll = 2
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "knowledge", amount = 2 }] },
-  { at_least = 2, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "knowledge", amount = 2 },
+  ] },
+  { at_least = 2, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
 ]
 
 # Events: no roll.
@@ -3317,7 +3804,10 @@ id = "scrawled_note"
 name = "Scrawled Note"
 text = "\"It only counts the ones it can hear.\" The ink is still wet."
 icon = "A torn yellow note pinned with a nail, with scrawled black writing."
-effects = [{ do = "gain", stat = "knowledge", amount = 1 }, { do = "lose", stat = "sanity", amount = 1 }]
+effects = [
+  { do = "gain", stat = "knowledge", amount = 1 },
+  { do = "lose", stat = "sanity", amount = 1 },
+]
 
 [[cards]]
 kind = "event"
@@ -3338,9 +3828,13 @@ icon = "A brown clay jar with a lid sealed with red wax."
 prompt = "Break the seal?"
 roll = 2
 outcomes = [
-  { at_least = 3, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 3, effects = [
+    { do = "draw", card = "item" },
+  ] },
   { at_least = 1 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", dice = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", dice = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3352,9 +3846,19 @@ icon = "A half full blue glass bottle with a cork."
 prompt = "Drink it?"
 roll = 3
 outcomes = [
-  { at_least = 5, effects = [{ do = "gain", stat = "might", amount = 1 }, { do = "gain", stat = "speed", amount = 1 }] },
-  { at_least = 3, effects = [{ do = "heal", stats = ["might", "speed"] }] },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 3 }] },
+  { at_least = 5, effects = [
+    { do = "gain", stat = "might", amount = 1 },
+    { do = "gain", stat = "speed", amount = 1 },
+  ] },
+  { at_least = 3, effects = [
+    { do = "heal", stats = [
+      "might",
+      "speed",
+    ] },
+  ] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 3 },
+  ] },
 ]
 
 [[cards]]
@@ -3366,9 +3870,13 @@ icon = "A heavy dark red velvet curtain pulled slightly aside, black behind."
 prompt = "Pull it aside?"
 check = ["sanity"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 4, effects = [
+    { do = "draw", card = "item" },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3380,9 +3888,13 @@ icon = "A ragged black hole in a brick wall with a small gold glint inside."
 prompt = "Reach in?"
 check = ["speed"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 4, effects = [
+    { do = "draw", card = "item" },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "might", amount = 2 },
+  ] },
 ]
 
 [[cards]]
@@ -3394,9 +3906,15 @@ icon = "A cream envelope closed with a red wax seal."
 prompt = "Open it?"
 roll = 2
 outcomes = [
-  { at_least = 3, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
-  { at_least = 1, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 2 }] },
+  { at_least = 3, effects = [
+    { do = "gain", stat = "sanity", amount = 1 },
+  ] },
+  { at_least = 1, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 2 },
+  ] },
 ]
 
 # Events: they reach others.
@@ -3411,7 +3929,9 @@ who = "house"
 check = ["sanity"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3424,7 +3944,9 @@ who = "floor"
 check = ["speed"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3445,9 +3967,13 @@ icon = "A line of three hooded grey ghost mourners."
 who = "room"
 check = ["sanity"]
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "sanity", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "sanity", amount = 1 },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 2 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 2 },
+  ] },
 ]
 
 # Events: they move people or change the house.
@@ -3461,7 +3987,11 @@ icon = "Splintered broken floorboards around a black hole."
 check = ["speed"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "move", to = "basement" }, { do = "damage", kind = "physical", dice = 1 }, { do = "end_turn" }] },
+  { at_least = 0, effects = [
+    { do = "move", to = "basement" },
+    { do = "damage", kind = "physical", dice = 1 },
+    { do = "end_turn" },
+  ] },
 ]
 
 [[cards]]
@@ -3489,7 +4019,9 @@ icon = "Swirling grey fog around a single green leaf."
 check = ["knowledge"]
 outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "move", to = "random_room" }], text = "You wander off to somewhere else on this floor." },
+  { at_least = 0, effects = [
+    { do = "move", to = "random_room" },
+  ], text = "You wander off to somewhere else on this floor." },
 ]
 
 [[cards]]
@@ -3509,9 +4041,14 @@ name = "Wall Safe"
 text = "Behind a crooked picture, a dial waits for the right numbers."
 icon = "A small grey steel wall safe with a round brass dial."
 fixture = { trigger = "use", check = "knowledge", outcomes = [
-  { at_least = 5, effects = [{ do = "draw", card = "item" }, { do = "remove_fixture" }] },
+  { at_least = 5, effects = [
+    { do = "draw", card = "item" },
+    { do = "remove_fixture" },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }], text = "The dial shocks you: 1 physical damage." },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ], text = "The dial shocks you: 1 physical damage." },
 ] }
 
 [[cards]]
@@ -3522,7 +4059,9 @@ text = "A stone figure with its face in its hands. It was not crying a moment ag
 icon = "A grey stone statue with its face in its hands and blue tears."
 fixture = { trigger = "enter", check = "sanity", outcomes = [
   { at_least = 3 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
 ] }
 
 [[cards]]
@@ -3539,7 +4078,10 @@ id = "candle_shrine"
 name = "Candle Shrine"
 text = "A ring of candles around a faded photograph. Kneeling here steadies the nerves."
 icon = "Three lit white candles around a small framed photograph."
-fixture = { trigger = "use", effects = [{ do = "gain", stat = "sanity", amount = 1 }, { do = "end_turn" }] }
+fixture = { trigger = "use", effects = [
+  { do = "gain", stat = "sanity", amount = 1 },
+  { do = "end_turn" },
+] }
 
 # Events: they stay on a character.
 
@@ -3565,7 +4107,9 @@ id = "haunting_tune"
 name = "Haunting Tune"
 text = "A music box melody lodges behind your eyes."
 icon = "An open wooden music box with black music notes rising from it."
-condition = { check = "knowledge", at_least = 4, each_turn = [{ do = "lose", stat = "sanity", amount = 1 }] }
+condition = { check = "knowledge", at_least = 4, each_turn = [
+  { do = "lose", stat = "sanity", amount = 1 },
+] }
 
 [[cards]]
 kind = "event"
@@ -3633,9 +4177,19 @@ icon = "A small round cake with green icing and a single cherry."
 use = "pickup"
 roll = 2
 outcomes = [
-  { at_least = 4, effects = [{ do = "gain", stat = "might", amount = 1 }, { do = "gain", stat = "speed", amount = 1 }] },
-  { at_least = 2, effects = [{ do = "heal", stats = ["might", "speed"] }] },
-  { at_least = 0, effects = [{ do = "lose", stat = "might", amount = 1 }] },
+  { at_least = 4, effects = [
+    { do = "gain", stat = "might", amount = 1 },
+    { do = "gain", stat = "speed", amount = 1 },
+  ] },
+  { at_least = 2, effects = [
+    { do = "heal", stats = [
+      "might",
+      "speed",
+    ] },
+  ] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "might", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3654,7 +4208,10 @@ name = "Torn Diary Pages"
 text = "You should not have read them. You read all of them."
 icon = "A few torn yellowed pages covered in scratchy handwriting."
 use = "pickup"
-effects = [{ do = "gain", stat = "knowledge", amount = 2 }, { do = "lose", stat = "sanity", amount = 1 }]
+effects = [
+  { do = "gain", stat = "knowledge", amount = 2 },
+  { do = "lose", stat = "sanity", amount = 1 },
+]
 
 # Items: used when the holder likes.
 
@@ -3714,9 +4271,13 @@ icon = "A silver hand mirror with a cracked glass."
 use = "reusable"
 roll = 2
 outcomes = [
-  { at_least = 3, effects = [{ do = "gain", stat = "knowledge", amount = 1 }] },
+  { at_least = 3, effects = [
+    { do = "gain", stat = "knowledge", amount = 1 },
+  ] },
   { at_least = 1 },
-  { at_least = 0, effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "lose", stat = "sanity", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3728,9 +4289,13 @@ icon = "A heart-shaped wooden planchette with a round glass window."
 use = "reusable"
 check = ["sanity"]
 outcomes = [
-  { at_least = 5, effects = [{ do = "moves", amount = 2 }], text = "The spirits guide you: 2 more moves." },
+  { at_least = 5, effects = [
+    { do = "moves", amount = 2 },
+  ], text = "The spirits guide you: 2 more moves." },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "mental", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "mental", amount = 1 },
+  ] },
 ]
 
 [[cards]]
@@ -3742,9 +4307,13 @@ icon = "A forked wooden dowsing rod."
 use = "reusable"
 roll = 3
 outcomes = [
-  { at_least = 6, effects = [{ do = "draw", card = "item" }] },
+  { at_least = 6, effects = [
+    { do = "draw", card = "item" },
+  ] },
   { at_least = 2 },
-  { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 1 }] },
+  { at_least = 0, effects = [
+    { do = "damage", kind = "physical", amount = 1 },
+  ] },
 ]
 
 # Items: roll helpers.

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use camera::{Camera, CameraController, Rect};
 use cards::{Answer, Decks, Inventory};
-use data::{Area, CardKind, Condition, Facing, Fixture, GameData, Pose};
+use data::{Area, CardKind, CharacterColor, Condition, Facing, Fixture, GameData, Pose};
 use glam::{Vec2, vec2};
 use house::{House, HouseError, Location, Pos};
 use mobs::{Mob, MobError, MobKind, Motion};
@@ -35,22 +35,17 @@ const WHEEL_ZOOM: f32 = 1.15;
 /// The End turn button, in UI units.
 const END_TURN_SIZE: Vec2 = vec2(80.0, 18.0);
 
-/// What marks each of those playing, by their place in the turn order. There is one for
-/// every character in the data.
-const PLAYER_COLORS: [Color; 12] = [
-    [255, 215, 0, 255],
-    [0, 220, 255, 255],
-    [255, 80, 200, 255],
-    [110, 240, 80, 255],
-    [255, 140, 0, 255],
-    [170, 120, 255, 255],
-    [255, 70, 70, 255],
-    [70, 130, 255, 255],
-    [255, 255, 255, 255],
-    [0, 230, 160, 255],
-    [255, 170, 170, 255],
-    [210, 240, 40, 255],
-];
+/// What marks a character of this color: their minimap dot, portrait edge and outline.
+fn character_color(color: CharacterColor) -> Color {
+    match color {
+        CharacterColor::Orange => [255, 140, 0, 255],
+        CharacterColor::Blue => [70, 130, 255, 255],
+        CharacterColor::Green => [110, 240, 80, 255],
+        CharacterColor::White => [255, 255, 255, 255],
+        CharacterColor::Red => [255, 70, 70, 255],
+        CharacterColor::Purple => [170, 120, 255, 255],
+    }
+}
 
 /// The keys the map responds to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -272,14 +267,13 @@ impl Map {
         rng.shuffle(&mut free);
         let party = order
             .into_iter()
-            .zip(PLAYER_COLORS.into_iter().cycle())
-            .map(|(character, color)| {
+            .map(|character| {
                 let at = free.pop().ok_or(MobError::NowhereToStand)?;
                 Ok(Member {
                     character: PlayerCharacter::new(character, table),
                     mob: Mob::new(MobKind::Player, at),
-                    stats: Stats::roll(&character.stats, &data.stats, rng),
-                    color,
+                    stats: Stats::new(&character.stats, &data.stats, rng),
+                    color: character_color(character.color),
                     inventory: Inventory::default(),
                     conditions: Vec::new(),
                     dead: false,

@@ -4,36 +4,92 @@
   "description": "The game content in `data.toml`, shared by the game and the tools.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["characters", "rooms", "things", "textures", "stats", "icons", "cards"],
+  "required": [
+    "characters",
+    "rooms",
+    "things",
+    "textures",
+    "stats",
+    "icons",
+    "cards"
+  ],
   "properties": {
-    "stats": { "$ref": "#/definitions/StatRules" },
-    "icons": { "type": "array", "items": { "$ref": "#/definitions/Icon" } },
-    "characters": { "type": "array", "items": { "$ref": "#/definitions/Character" } },
-    "rooms": { "type": "array", "items": { "$ref": "#/definitions/Room" } },
-    "things": { "type": "array", "items": { "$ref": "#/definitions/Thing" } },
-    "textures": { "type": "array", "items": { "$ref": "#/definitions/Texture" } },
-    "cards": { "type": "array", "items": { "$ref": "#/definitions/Card" } }
+    "stats": {
+      "$ref": "#/definitions/StatRules"
+    },
+    "icons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Icon"
+      }
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Character"
+      }
+    },
+    "rooms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Room"
+      }
+    },
+    "things": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Thing"
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Texture"
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Card"
+      }
+    }
   },
   "definitions": {
     "Stat": {
       "description": "One of a character's four stats.",
       "type": "string",
-      "enum": ["might", "speed", "sanity", "knowledge"]
+      "enum": [
+        "might",
+        "speed",
+        "sanity",
+        "knowledge"
+      ]
     },
     "CardKind": {
       "description": "Which of the card decks. Omens are not dealt yet: drawing one only logs.",
       "type": "string",
-      "enum": ["event", "item", "omen"]
+      "enum": [
+        "event",
+        "item",
+        "omen"
+      ]
     },
     "DamageKind": {
       "description": "`physical` damage is split between Might and Speed, `mental` between Sanity and Knowledge, as the player likes.",
       "type": "string",
-      "enum": ["physical", "mental"]
+      "enum": [
+        "physical",
+        "mental"
+      ]
     },
     "Destination": {
       "description": "Where a card sends a character: a random room on their board, a random room of the basement, or a placed room they pick on their board.",
       "type": "string",
-      "enum": ["random_room", "basement", "choose"]
+      "enum": [
+        "random_room",
+        "basement",
+        "choose"
+      ]
     },
     "Effect": {
       "description": "One thing a card does to whoever it is being resolved for.",
@@ -42,158 +98,337 @@
           "description": "Moves a stat up its track.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "stat", "amount"],
+          "required": [
+            "do",
+            "stat",
+            "amount"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "gain" },
-            "stat": { "$ref": "#/definitions/Stat" },
-            "amount": { "type": "integer", "format": "uint32", "minimum": 1 }
+            "do": {
+              "type": "string",
+              "const": "gain"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
           }
         },
         {
           "description": "Moves a stat down its track.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "stat", "amount"],
+          "required": [
+            "do",
+            "stat",
+            "amount"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "lose" },
-            "stat": { "$ref": "#/definitions/Stat" },
-            "amount": { "type": "integer", "format": "uint32", "minimum": 1 }
+            "do": {
+              "type": "string",
+              "const": "lose"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
           }
         },
         {
           "description": "Damage the player splits between two stats: `amount` points, or else the total of rolling `dice` dice.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "kind"],
+          "required": [
+            "do",
+            "kind"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "damage" },
-            "kind": { "$ref": "#/definitions/DamageKind" },
-            "amount": { "type": "integer", "format": "uint32", "minimum": 1 },
-            "dice": { "type": "integer", "format": "uint32", "minimum": 1 }
+            "do": {
+              "type": "string",
+              "const": "damage"
+            },
+            "kind": {
+              "$ref": "#/definitions/DamageKind"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "dice": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
           }
         },
         {
           "description": "Puts each stat back to where it started, if it is below that.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "stats"],
+          "required": [
+            "do",
+            "stats"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "heal" },
-            "stats": { "type": "array", "items": { "$ref": "#/definitions/Stat" }, "minItems": 1 }
+            "do": {
+              "type": "string",
+              "const": "heal"
+            },
+            "stats": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "minItems": 1
+            }
           }
         },
         {
           "description": "Heals whichever stat is furthest below where it started.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "heal_lowest" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "heal_lowest"
+            }
+          }
         },
         {
           "description": "Draws another card.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "card"],
+          "required": [
+            "do",
+            "card"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "draw" },
-            "card": { "$ref": "#/definitions/CardKind" }
+            "do": {
+              "type": "string",
+              "const": "draw"
+            },
+            "card": {
+              "$ref": "#/definitions/CardKind"
+            }
           }
         },
         {
           "description": "Loses a random item that can be lost.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "lose_item" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "lose_item"
+            }
+          }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "to"],
+          "required": [
+            "do",
+            "to"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "move" },
-            "to": { "$ref": "#/definitions/Destination" }
+            "do": {
+              "type": "string",
+              "const": "move"
+            },
+            "to": {
+              "$ref": "#/definitions/Destination"
+            }
           }
         },
         {
           "description": "Ends the turn once the card is dismissed.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "end_turn" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "end_turn"
+            }
+          }
         },
         {
           "description": "The player picks one of the stats to move by `amount`, which may be negative.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "options", "amount"],
+          "required": [
+            "do",
+            "options",
+            "amount"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "choose" },
-            "options": { "type": "array", "items": { "$ref": "#/definitions/Stat" }, "minItems": 2 },
-            "amount": { "type": "integer", "format": "int32" }
+            "do": {
+              "type": "string",
+              "const": "choose"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "minItems": 2
+            },
+            "amount": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         },
         {
           "description": "More rooms that can be entered this turn.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "amount"],
+          "required": [
+            "do",
+            "amount"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "moves" },
-            "amount": { "type": "integer", "format": "uint32", "minimum": 1 }
+            "do": {
+              "type": "string",
+              "const": "moves"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
           }
         },
         {
           "description": "The player picks a blocked doorway of their room, and a door is made through it.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "open_door" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "open_door"
+            }
+          }
         },
         {
           "description": "Takes the fixture being used away from its room.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "remove_fixture" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "remove_fixture"
+            }
+          }
         },
         {
           "description": "Uses up all the moving left this turn, and drops the rest of the walk.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "stop_moving" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "stop_moving"
+            }
+          }
         },
         {
           "description": "Moves to the room with this id, if it is in the house.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "room"],
-          "properties": { "do": { "type": "string", "const": "move_to_room" }, "room": { "type": "string" } }
+          "required": [
+            "do",
+            "room"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_to_room"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
         },
         {
           "description": "Falls to a new room drawn onto the board of this area, where it fits.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "area"],
-          "properties": { "do": { "type": "string", "const": "fall" }, "area": { "$ref": "#/definitions/Area" } }
+          "required": [
+            "do",
+            "area"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "fall"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            }
+          }
         },
         {
           "description": "The room being used moves next to an open door on one of these boards, where the player picks.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do", "areas"],
+          "required": [
+            "do",
+            "areas"
+          ],
           "properties": {
-            "do": { "type": "string", "const": "move_room" },
-            "areas": { "type": "array", "items": { "$ref": "#/definitions/Area" }, "minItems": 1 }
+            "do": {
+              "type": "string",
+              "const": "move_room"
+            },
+            "areas": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Area"
+              },
+              "minItems": 1
+            }
           }
         },
         {
           "description": "Ends the condition being resolved.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["do"],
-          "properties": { "do": { "type": "string", "const": "cure" } }
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "cure"
+            }
+          }
         }
       ]
     },
@@ -201,85 +436,195 @@
       "description": "One row of a card's chart: what happens on a total of `at_least` or more that no higher row covers.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["at_least"],
+      "required": [
+        "at_least"
+      ],
       "properties": {
-        "at_least": { "type": "integer", "format": "uint32" },
-        "effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-        "text": { "description": "Shown in place of the description of the effects.", "type": "string" }
+        "at_least": {
+          "type": "integer",
+          "format": "uint32"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Effect"
+          },
+          "default": []
+        },
+        "text": {
+          "description": "Shown in place of the description of the effects.",
+          "type": "string"
+        }
       }
     },
     "Who": {
       "description": "Who a card is resolved for: only whoever drew it, or also those in their room, on their board, or anywhere.",
       "type": "string",
-      "enum": ["you", "room", "floor", "house"],
+      "enum": [
+        "you",
+        "room",
+        "floor",
+        "house"
+      ],
       "default": "you"
     },
     "Trigger": {
       "description": "When a fixture's chart is used: by anyone entering the room (`enter`), leaving it (`exit`), leaving it by a door other than the one they came in by (`cross`), ending their turn in it (`end_turn`), or once a turn by someone in it who asks (`use`).",
       "type": "string",
-      "enum": ["enter", "use", "exit", "cross", "end_turn"]
+      "enum": [
+        "enter",
+        "use",
+        "exit",
+        "cross",
+        "end_turn"
+      ]
     },
     "Limit": {
       "description": "How often a fixture may be used: `once_per_character` lets each character use it once in the game.",
       "type": "string",
-      "enum": ["once_per_character"]
+      "enum": [
+        "once_per_character"
+      ]
     },
     "Fixture": {
       "description": "Something that happens in a room: left by an event, or printed on the room itself.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "trigger": { "$ref": "#/definitions/Trigger" },
-        "check": { "$ref": "#/definitions/Stat" },
-        "outcomes": { "type": "array", "items": { "$ref": "#/definitions/Outcome" }, "default": [] },
-        "effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-        "extra_cost": { "description": "Added to what it costs to move into the room.", "type": "integer", "format": "uint32", "default": 0 },
-        "roll": { "description": "Roll this many dice, in place of a check.", "type": "integer", "format": "uint32", "minimum": 1 },
-        "limit": { "$ref": "#/definitions/Limit" },
-        "requires": { "description": "The id of a room that has to be in the house for this to work.", "type": "string" },
-        "prompt": { "description": "What the button for a `use` fixture says.", "type": "string" }
+        "trigger": {
+          "$ref": "#/definitions/Trigger"
+        },
+        "check": {
+          "$ref": "#/definitions/Stat"
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Outcome"
+          },
+          "default": []
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Effect"
+          },
+          "default": []
+        },
+        "extra_cost": {
+          "description": "Added to what it costs to move into the room.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0
+        },
+        "roll": {
+          "description": "Roll this many dice, in place of a check.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "limit": {
+          "$ref": "#/definitions/Limit"
+        },
+        "requires": {
+          "description": "The id of a room that has to be in the house for this to work.",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "What the button for a `use` fixture says.",
+          "type": "string"
+        }
       }
     },
     "Hindrance": {
       "description": "What a condition does to movement: none at all, half of it, or one room less.",
       "type": "string",
-      "enum": ["stuck", "halved", "slowed"]
+      "enum": [
+        "stuck",
+        "halved",
+        "slowed"
+      ]
     },
     "Condition": {
       "description": "Something an event leaves on a character. At the start of their turn they check to shake it off.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["check", "at_least"],
+      "required": [
+        "check",
+        "at_least"
+      ],
       "properties": {
-        "check": { "$ref": "#/definitions/Stat" },
-        "at_least": { "description": "The total that ends it.", "type": "integer", "format": "uint32", "minimum": 1 },
-        "movement": { "$ref": "#/definitions/Hindrance" },
-        "each_turn": { "description": "What happens when the check fails.", "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] }
+        "check": {
+          "$ref": "#/definitions/Stat"
+        },
+        "at_least": {
+          "description": "The total that ends it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "movement": {
+          "$ref": "#/definitions/Hindrance"
+        },
+        "each_turn": {
+          "description": "What happens when the check fails.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Effect"
+          },
+          "default": []
+        }
       }
     },
     "ItemUse": {
       "description": "`passive` items work while held. `pickup` items are used up as they are found. `on_demand` items are used up when the holder likes, and `reusable` ones can be used once a turn.",
       "type": "string",
-      "enum": ["passive", "pickup", "on_demand", "reusable"]
+      "enum": [
+        "passive",
+        "pickup",
+        "on_demand",
+        "reusable"
+      ]
     },
     "Bonus": {
       "description": "Steps a stat moves while an item is held.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["stat", "amount"],
+      "required": [
+        "stat",
+        "amount"
+      ],
       "properties": {
-        "stat": { "$ref": "#/definitions/Stat" },
-        "amount": { "type": "integer", "format": "int32" }
+        "stat": {
+          "$ref": "#/definitions/Stat"
+        },
+        "amount": {
+          "type": "integer",
+          "format": "int32"
+        }
       }
     },
     "ExtraDice": {
       "description": "More dice for checks of these stats.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["stats", "count"],
+      "required": [
+        "stats",
+        "count"
+      ],
       "properties": {
-        "stats": { "type": "array", "items": { "$ref": "#/definitions/Stat" }, "minItems": 1 },
-        "count": { "type": "integer", "format": "uint32", "minimum": 1 }
+        "stats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Stat"
+          },
+          "minItems": 1
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
       }
     },
     "Card": {
@@ -289,45 +634,176 @@
           "description": "Something that happens. At most one of `check` and `roll` says what is rolled, and `outcomes` reads the total.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "id", "name", "text", "icon"],
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "text",
+            "icon"
+          ],
           "properties": {
-            "kind": { "type": "string", "const": "event" },
-            "id": { "description": "Lower case words joined by `_`, unlike any thing or icon id; the name of its picture.", "type": "string" },
-            "name": { "type": "string" },
-            "text": { "description": "What the player reads.", "type": "string" },
-            "icon": { "description": "What it looks like, for the image prompt.", "type": "string" },
-            "who": { "$ref": "#/definitions/Who" },
-            "prompt": { "description": "Makes the card one that can be left alone, asking this.", "type": "string" },
-            "check": { "description": "Roll as many dice as this stat; with two, the player chooses.", "type": "array", "items": { "$ref": "#/definitions/Stat" }, "maxItems": 2, "default": [] },
-            "roll": { "description": "Roll this many dice.", "type": "integer", "format": "uint32", "minimum": 1 },
-            "outcomes": { "type": "array", "items": { "$ref": "#/definitions/Outcome" }, "default": [] },
-            "effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-            "fixture": { "$ref": "#/definitions/Fixture" },
-            "condition": { "$ref": "#/definitions/Condition" }
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "id": {
+              "description": "Lower case words joined by `_`, unlike any thing or icon id; the name of its picture.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "text": {
+              "description": "What the player reads.",
+              "type": "string"
+            },
+            "icon": {
+              "description": "What it looks like, for the image prompt.",
+              "type": "string"
+            },
+            "who": {
+              "$ref": "#/definitions/Who"
+            },
+            "prompt": {
+              "description": "Makes the card one that can be left alone, asking this.",
+              "type": "string"
+            },
+            "check": {
+              "description": "Roll as many dice as this stat; with two, the player chooses.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "maxItems": 2,
+              "default": []
+            },
+            "roll": {
+              "description": "Roll this many dice.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Outcome"
+              },
+              "default": []
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "fixture": {
+              "$ref": "#/definitions/Fixture"
+            },
+            "condition": {
+              "$ref": "#/definitions/Condition"
+            }
           }
         },
         {
           "description": "Something that can be held.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "id", "name", "text", "icon", "use"],
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "text",
+            "icon",
+            "use"
+          ],
           "properties": {
-            "kind": { "type": "string", "const": "item" },
-            "id": { "description": "Lower case words joined by `_`, unlike any thing or icon id; the name of its picture.", "type": "string" },
-            "name": { "type": "string" },
-            "text": { "description": "What the player reads.", "type": "string" },
-            "icon": { "description": "What it looks like, for the image prompt.", "type": "string" },
-            "use": { "$ref": "#/definitions/ItemUse" },
-            "bonus": { "type": "array", "items": { "$ref": "#/definitions/Bonus" }, "default": [] },
-            "check": { "type": "array", "items": { "$ref": "#/definitions/Stat" }, "maxItems": 2, "default": [] },
-            "roll": { "type": "integer", "format": "uint32", "minimum": 1 },
-            "outcomes": { "type": "array", "items": { "$ref": "#/definitions/Outcome" }, "default": [] },
-            "effects": { "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-            "extra_dice": { "$ref": "#/definitions/ExtraDice" },
-            "reroll": { "description": "Checks of these stats may be rolled again, once a turn.", "type": "array", "items": { "$ref": "#/definitions/Stat" }, "default": [] },
-            "moves": { "description": "More rooms that can be entered each turn.", "type": "integer", "format": "uint32", "default": 0 },
-            "each_turn": { "description": "What happens at the start of the holder's turns.", "type": "array", "items": { "$ref": "#/definitions/Effect" }, "default": [] },
-            "cursed": { "description": "It cannot be dropped or lost.", "type": "boolean", "default": false }
+            "kind": {
+              "type": "string",
+              "const": "item"
+            },
+            "id": {
+              "description": "Lower case words joined by `_`, unlike any thing or icon id; the name of its picture.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "text": {
+              "description": "What the player reads.",
+              "type": "string"
+            },
+            "icon": {
+              "description": "What it looks like, for the image prompt.",
+              "type": "string"
+            },
+            "use": {
+              "$ref": "#/definitions/ItemUse"
+            },
+            "bonus": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Bonus"
+              },
+              "default": []
+            },
+            "check": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "maxItems": 2,
+              "default": []
+            },
+            "roll": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Outcome"
+              },
+              "default": []
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "extra_dice": {
+              "$ref": "#/definitions/ExtraDice"
+            },
+            "reroll": {
+              "description": "Checks of these stats may be rolled again, once a turn.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "default": []
+            },
+            "moves": {
+              "description": "More rooms that can be entered each turn.",
+              "type": "integer",
+              "format": "uint32",
+              "default": 0
+            },
+            "each_turn": {
+              "description": "What happens at the start of the holder's turns.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "cursed": {
+              "description": "It cannot be dropped or lost.",
+              "type": "boolean",
+              "default": false
+            }
           }
         }
       ]
@@ -336,40 +812,149 @@
       "description": "Someone a player can be.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "age", "description", "appearance", "stats"],
+      "required": [
+        "id",
+        "name",
+        "age",
+        "color",
+        "pair",
+        "appearance",
+        "stats"
+      ],
       "properties": {
-        "id": { "description": "Lower case words joined by `_`, used in file names.", "type": "string" },
-        "name": { "type": "string" },
-        "age": { "type": "integer", "format": "uint32" },
-        "description": { "description": "Who they are, for players.", "type": "string" },
+        "id": {
+          "description": "Lower case words joined by `_`, used in file names.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "age": {
+          "type": "integer",
+          "format": "uint32"
+        },
+        "height": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "string"
+        },
+        "hobbies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "birthday": {
+          "type": "string"
+        },
+        "color": {
+          "$ref": "#/definitions/CharacterColor"
+        },
+        "pair": {
+          "description": "The id of the other character with the same color. The two cannot be in the same game.",
+          "type": "string"
+        },
         "appearance": {
           "description": "What they look like, for the image prompts: build, face, hair, clothes, one held item and colors. No pink or purple, which the sprite cutter removes.",
           "type": "string"
         },
-        "stats": { "$ref": "#/definitions/StatPreferences" }
+        "stats": {
+          "$ref": "#/definitions/CharacterStats"
+        }
       }
+    },
+    "CharacterColor": {
+      "description": "The color that marks a character in the game: on the minimap, the edge of their portrait and their outline. Exactly two characters share each color, and they are a pair: only one of them can be in a game.",
+      "type": "string",
+      "enum": [
+        "orange",
+        "blue",
+        "green",
+        "white",
+        "red",
+        "purple"
+      ]
     },
     "Quality": {
       "description": "How high a character's stat track tends to run.",
       "type": "string",
-      "enum": ["good", "average", "poor"]
+      "enum": [
+        "good",
+        "average",
+        "poor"
+      ]
     },
-    "StatPreferences": {
-      "description": "Which quality of track a character gets for each stat.",
+    "FixedTrack": {
+      "description": "A stat track that is printed rather than rolled: the values from just above death up to the top, never decreasing, and which one the character starts on.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["might", "speed", "sanity", "knowledge"],
+      "required": [
+        "track",
+        "start"
+      ],
       "properties": {
-        "might": { "$ref": "#/definitions/Quality" },
-        "speed": { "$ref": "#/definitions/Quality" },
-        "sanity": { "$ref": "#/definitions/Quality" },
-        "knowledge": { "$ref": "#/definitions/Quality" }
+        "track": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1
+          },
+          "minItems": 2
+        },
+        "start": {
+          "description": "Index into `track` of the starting value, counting from 0.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "StatTrack": {
+      "description": "One stat's track: either printed (`{ track, start }`), or a quality to roll one from.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/FixedTrack"
+        },
+        {
+          "$ref": "#/definitions/Quality"
+        }
+      ]
+    },
+    "CharacterStats": {
+      "description": "How each of a character's stat tracks is made.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "might",
+        "speed",
+        "sanity",
+        "knowledge"
+      ],
+      "properties": {
+        "might": {
+          "$ref": "#/definitions/StatTrack"
+        },
+        "speed": {
+          "$ref": "#/definitions/StatTrack"
+        },
+        "sanity": {
+          "$ref": "#/definitions/StatTrack"
+        },
+        "knowledge": {
+          "$ref": "#/definitions/StatTrack"
+        }
       }
     },
     "Bounds": {
       "description": "A `[min, max]` that a stat value is drawn from.",
       "type": "array",
-      "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+      "items": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 1
+      },
       "minItems": 2,
       "maxItems": 2
     },
@@ -377,43 +962,88 @@
       "description": "Where the ends of a stat track fall.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["lowest", "highest"],
+      "required": [
+        "lowest",
+        "highest"
+      ],
       "properties": {
-        "lowest": { "$ref": "#/definitions/Bounds" },
-        "highest": { "$ref": "#/definitions/Bounds" }
+        "lowest": {
+          "$ref": "#/definitions/Bounds"
+        },
+        "highest": {
+          "$ref": "#/definitions/Bounds"
+        }
       }
     },
     "StatRules": {
       "description": "How stat tracks are rolled.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["length", "good", "average", "poor"],
+      "required": [
+        "length",
+        "good",
+        "average",
+        "poor"
+      ],
       "properties": {
-        "length": { "description": "How many values a track has above death.", "type": "integer", "format": "uint32", "minimum": 2 },
-        "good": { "$ref": "#/definitions/StatRange" },
-        "average": { "$ref": "#/definitions/StatRange" },
-        "poor": { "$ref": "#/definitions/StatRange" }
+        "length": {
+          "description": "How many values a track has above death.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 2
+        },
+        "good": {
+          "$ref": "#/definitions/StatRange"
+        },
+        "average": {
+          "$ref": "#/definitions/StatRange"
+        },
+        "poor": {
+          "$ref": "#/definitions/StatRange"
+        }
       }
     },
     "Area": {
       "description": "A part of the house a room may appear in.",
       "type": "string",
-      "enum": ["ground_floor", "second_floor", "basement"]
+      "enum": [
+        "ground_floor",
+        "second_floor",
+        "basement"
+      ]
     },
     "DoorSide": {
       "description": "A side of a room, for a door. `north` is the top of the room as it is first drawn.",
       "type": "string",
-      "enum": ["north", "east", "south", "west"]
+      "enum": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
     },
     "Stairs": {
       "description": "A staircase thing in a room that mobs walk onto, which leads to another room.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["thing", "to"],
+      "required": [
+        "thing",
+        "to"
+      ],
       "properties": {
-        "thing": { "description": "The id of the walkable thing.", "type": "string" },
-        "to": { "description": "The id of the room it leads to. Once both are in the house, that room gets the same thing, so that the way goes both directions.", "type": "string" },
-        "one_way": { "description": "Whether the way back is closed: the other room is not given the thing.", "type": "boolean", "default": false }
+        "thing": {
+          "description": "The id of the walkable thing.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The id of the room it leads to. Once both are in the house, that room gets the same thing, so that the way goes both directions.",
+          "type": "string"
+        },
+        "one_way": {
+          "description": "Whether the way back is closed: the other room is not given the thing.",
+          "type": "boolean",
+          "default": false
+        }
       }
     },
     "Fill": {
@@ -423,7 +1053,10 @@
     "ThingRange": {
       "description": "The `[min, max]` number of loose floor things, with a default per style.",
       "type": "array",
-      "items": { "type": "integer", "format": "uint32" },
+      "items": {
+        "type": "integer",
+        "format": "uint32"
+      },
       "minItems": 2,
       "maxItems": 2
     },
@@ -431,19 +1064,27 @@
       "description": "One entry of a grid motif.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["at", "things"],
+      "required": [
+        "at",
+        "things"
+      ],
       "properties": {
         "at": {
           "description": "Offset in tiles from the motif's top left.",
           "type": "array",
-          "items": { "type": "integer", "format": "uint32" },
+          "items": {
+            "type": "integer",
+            "format": "uint32"
+          },
           "minItems": 2,
           "maxItems": 2
         },
         "things": {
           "description": "Ids of things, one of which is picked.",
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "minItems": 1
         }
       }
@@ -455,61 +1096,117 @@
           "description": "All floor, with things scattered about.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["style"],
+          "required": [
+            "style"
+          ],
           "properties": {
-            "style": { "type": "string", "const": "open" },
-            "things": { "$ref": "#/definitions/ThingRange" }
+            "style": {
+              "type": "string",
+              "const": "open"
+            },
+            "things": {
+              "$ref": "#/definitions/ThingRange"
+            }
           }
         },
         {
           "description": "All floor, with a motif repeated on a lattice.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["style", "pitch", "motif"],
+          "required": [
+            "style",
+            "pitch",
+            "motif"
+          ],
           "properties": {
-            "style": { "type": "string", "const": "grid" },
+            "style": {
+              "type": "string",
+              "const": "grid"
+            },
             "pitch": {
               "description": "Distance between the motifs' origins, in tiles.",
               "type": "array",
-              "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 1
+              },
               "minItems": 2,
               "maxItems": 2
             },
-            "motif": { "type": "array", "items": { "$ref": "#/definitions/MotifEntry" }, "minItems": 1 },
-            "things": { "$ref": "#/definitions/ThingRange" }
+            "motif": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/MotifEntry"
+              },
+              "minItems": 1
+            },
+            "things": {
+              "$ref": "#/definitions/ThingRange"
+            }
           }
         },
         {
           "description": "Straight paths between the doors.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["style", "widths", "fill"],
+          "required": [
+            "style",
+            "widths",
+            "fill"
+          ],
           "properties": {
-            "style": { "type": "string", "const": "hallway" },
+            "style": {
+              "type": "string",
+              "const": "hallway"
+            },
             "widths": {
               "description": "Widths to pick from, in tiles.",
               "type": "array",
-              "items": { "type": "integer", "format": "uint32", "enum": [2, 4, 6] },
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "enum": [
+                  2,
+                  4,
+                  6
+                ]
+              },
               "minItems": 1
             },
-            "fill": { "$ref": "#/definitions/Fill" },
-            "things": { "$ref": "#/definitions/ThingRange" }
+            "fill": {
+              "$ref": "#/definitions/Fill"
+            },
+            "things": {
+              "$ref": "#/definitions/ThingRange"
+            }
           }
         },
         {
           "description": "Narrow winding paths.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["style", "fill", "loops"],
+          "required": [
+            "style",
+            "fill",
+            "loops"
+          ],
           "properties": {
-            "style": { "type": "string", "const": "maze" },
-            "fill": { "$ref": "#/definitions/Fill" },
+            "style": {
+              "type": "string",
+              "const": "maze"
+            },
+            "fill": {
+              "$ref": "#/definitions/Fill"
+            },
             "loops": {
               "description": "Walls knocked out after the maze is carved, to make loops.",
               "type": "integer",
               "format": "uint32"
             },
-            "things": { "$ref": "#/definitions/ThingRange" }
+            "things": {
+              "$ref": "#/definitions/ThingRange"
+            }
           }
         }
       ]
@@ -517,54 +1214,103 @@
     "Room": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "areas", "description", "tags", "signature", "doors", "layout"],
+      "required": [
+        "id",
+        "name",
+        "areas",
+        "description",
+        "tags",
+        "signature",
+        "doors",
+        "layout"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "areas": { "type": "array", "items": { "$ref": "#/definitions/Area" } },
-        "description": { "type": "string" },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "areas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Area"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
         "tags": {
           "description": "How rooms are matched with things and textures.",
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
-        "signature": { "description": "The id of the thing that defines the room.", "type": "string" },
+        "signature": {
+          "description": "The id of the thing that defines the room.",
+          "type": "string"
+        },
         "doors": {
           "description": "The sides with a door, as the room is first drawn. It can be turned when it is put down.",
           "type": "array",
-          "items": { "$ref": "#/definitions/DoorSide" },
+          "items": {
+            "$ref": "#/definitions/DoorSide"
+          },
           "minItems": 1,
           "maxItems": 4,
           "uniqueItems": true
         },
-        "layout": { "$ref": "#/definitions/Layout" },
-        "card": { "description": "The deck drawn from when the room is discovered. Without one, nothing is drawn, and moving on is not stopped.", "$ref": "#/definitions/CardKind" },
-        "text": { "description": "The rule printed on the room, as the player reads it.", "type": "string" },
+        "layout": {
+          "$ref": "#/definitions/Layout"
+        },
+        "card": {
+          "description": "The deck drawn from when the room is discovered. Without one, nothing is drawn, and moving on is not stopped.",
+          "$ref": "#/definitions/CardKind"
+        },
+        "text": {
+          "description": "The rule printed on the room, as the player reads it.",
+          "type": "string"
+        },
         "start": {
           "description": "The place `[x, y]` the room is put down at when the game starts. Such a room is not in the deck.",
           "type": "array",
-          "items": { "type": "integer", "format": "int32" },
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
           "minItems": 2,
           "maxItems": 2
         },
-        "front_door": { "description": "A side of a starting room where the front door is, which nothing is built beyond. It is one of its doors.", "$ref": "#/definitions/DoorSide" },
-        "stairs": { "$ref": "#/definitions/Stairs" },
+        "front_door": {
+          "description": "A side of a starting room where the front door is, which nothing is built beyond. It is one of its doors.",
+          "$ref": "#/definitions/DoorSide"
+        },
+        "stairs": {
+          "$ref": "#/definitions/Stairs"
+        },
         "rules": {
           "description": "What the room's printed rule does. Its name and text are the room's.",
           "type": "array",
-          "items": { "$ref": "#/definitions/Fixture" },
+          "items": {
+            "$ref": "#/definitions/Fixture"
+          },
           "default": []
         },
         "floor": {
           "description": "Floor texture ids to use instead of picking by tag.",
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": []
         },
         "wall": {
           "description": "Wall texture ids to use instead of picking by tag.",
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": []
         }
       }
@@ -572,29 +1318,64 @@
     "Placement": {
       "description": "Where a thing goes and how it is drawn. `floor` stands in the room and takes up space. `floor_decal` is flat on the floor, drawn under everything else. `wall` is mounted on or built into a wall. `wall_decal` is a flat mark or growth on a wall. `ceiling` hangs overhead. Only `floor` things block movement.",
       "type": "string",
-      "enum": ["floor", "floor_decal", "wall", "wall_decal", "ceiling"]
+      "enum": [
+        "floor",
+        "floor_decal",
+        "wall",
+        "wall_decal",
+        "ceiling"
+      ]
     },
     "Thing": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description", "tags", "placement", "size", "footprint"],
+      "required": [
+        "id",
+        "name",
+        "description",
+        "tags",
+        "placement",
+        "size",
+        "footprint"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "description": { "type": "string" },
-        "tags": { "type": "array", "items": { "type": "string" } },
-        "placement": { "$ref": "#/definitions/Placement" },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "placement": {
+          "$ref": "#/definitions/Placement"
+        },
         "size": {
           "description": "Sprite `[width, height]` in tiles. In the angled top-down view a sprite can be taller than its footprint.",
           "type": "array",
-          "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1
+          },
           "minItems": 2,
           "maxItems": 2
         },
         "footprint": {
           "description": "The `[width, height]` in tiles reserved on the surface named by `placement`.",
           "type": "array",
-          "items": { "type": "integer", "format": "uint32", "minimum": 1 },
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1
+          },
           "minItems": 2,
           "maxItems": 2
         }
@@ -604,29 +1385,64 @@
       "description": "A symbol drawn in the interface, one tile square.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description"],
+      "required": [
+        "id",
+        "name",
+        "description"
+      ],
       "properties": {
-        "id": { "description": "Lower case words joined by `_`, unlike any thing id.", "type": "string" },
-        "name": { "type": "string" },
-        "description": { "description": "What it looks like, for the image prompt.", "type": "string" }
+        "id": {
+          "description": "Lower case words joined by `_`, unlike any thing id.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "description": "What it looks like, for the image prompt.",
+          "type": "string"
+        }
       }
     },
     "Surface": {
       "description": "What a texture covers. `fill` is an area that cannot be walked on, such as a chasm or water.",
       "type": "string",
-      "enum": ["floor", "wall", "fill"]
+      "enum": [
+        "floor",
+        "wall",
+        "fill"
+      ]
     },
     "Texture": {
       "description": "A default floor, wall or fill style.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "surface", "description", "tags"],
+      "required": [
+        "id",
+        "name",
+        "surface",
+        "description",
+        "tags"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "surface": { "$ref": "#/definitions/Surface" },
-        "description": { "type": "string" },
-        "tags": { "type": "array", "items": { "type": "string" } }
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "surface": {
+          "$ref": "#/definitions/Surface"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     }
   }

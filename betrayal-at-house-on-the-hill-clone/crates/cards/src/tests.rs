@@ -27,7 +27,7 @@ fn data() -> Result<GameData, data::ParseError> {
 
 fn party(data: &GameData, size: usize, rng: &mut fastrand::Rng) -> Party {
     let one = |i: usize| One {
-        stats: Stats::roll(
+        stats: Stats::new(
             &data.characters[i % data.characters.len()].stats,
             &data.stats,
             rng,

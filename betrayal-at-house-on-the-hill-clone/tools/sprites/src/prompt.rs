@@ -171,9 +171,12 @@ Background: a plain, very dark painted backdrop, such as dim wallpaper or shadow
 stands out from. No border, frame, vignette ring, text, name or numbers.
 Never use pink, magenta or purple anywhere.
 
-The person: {name}, age {age}. {appearance}",
+The person: {name}, age {age} ({height} tall, {weight}). Let the age and build show in the face and
+body. {appearance}",
         name = c.name,
         age = c.age,
+        height = c.height.as_deref().unwrap_or("average height"),
+        weight = c.weight.as_deref().unwrap_or("average weight"),
         appearance = c.appearance,
     )
 }
@@ -185,7 +188,7 @@ pub(crate) fn character_prompt(c: &Character) -> String {
         "A sprite sheet for a retro haunted-house video game, drawn as flat digital pixel art:
 12 animation frames of ONE character, the person in the reference image.
 
-The person: age {age}. {appearance}
+The person: age {age} ({height} tall, {weight}). Let the age and build show in the body. {appearance}
 The reference image is a portrait of them, for their face, hair, clothes and colors only. Do not
 copy its framing or its dark background.
 
@@ -223,6 +226,8 @@ How the walking legs look, by row:
 - row 3, side view: legs spread in a wide stride. In column 3 the near leg is in front, in column 4
   the near leg is behind.",
         age = c.age,
+        height = c.height.as_deref().unwrap_or("average height"),
+        weight = c.weight.as_deref().unwrap_or("average weight"),
         appearance = c.appearance,
     )
 }

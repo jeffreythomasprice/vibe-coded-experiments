@@ -114,6 +114,14 @@ cargo run --release -p sprites -- redo ID                        # new portrait 
 cargo run --release -p sprites -- redo ID --sheet                # new frames only
 ```
 
+- What the prompts use: `name` (portrait only), `age`, `height`, `weight` and `appearance`. Age,
+  height and weight are given as "age 23 (6'4\" tall, 288 lbs.)" with an instruction to show them
+  in the face and build; `hobbies` and `birthday` are not used. Write `appearance` for the face,
+  hair, clothes, one held item and colors, and leave out age and build, which come from the
+  other fields. No pink, purple, magenta or violet (a data test enforces it). Characters with
+  `height`/`weight` missing are drawn as average.
+- Sprites of a sheet share one scale, and each character is scaled to fill their cell, so
+  height and weight change the build but not the sprite's size on screen.
 - The portrait is generated first and sent as the reference for the sheet, so redo the
   sheet after redoing a portrait.
 - A sheet is 4 columns (idle A, idle B, walk A, walk B) by 3 rows (down, up, right). Left
@@ -126,7 +134,11 @@ cargo run --release -p sprites -- redo ID --sheet                # new frames on
   newest sheet of a character is cut.
 - Characters are locked to the NES palette plus skin, hair and dim tones (`Style::Cast`).
 - A pale frame drawn around a portrait is trimmed off.
-- Check `assets/sprites/review/characters-<id>.png`, and the raw sheet for extra figures.
+- Check `assets/sprites/review/characters-<id>.png`, and the raw sheet for extra figures. Also
+  look at skin: the palette snap sometimes turns it bright orange, in one view or in all (the
+  fix is `redo ID --sheet`, or `redo ID` if the portrait has it). A "background is uneven"
+  warning appeared on about half the sheets and did no harm.
+- The `id` is used in file names and does not have to match `name`.
 
 ## Textures
 

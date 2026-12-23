@@ -1,15 +1,7 @@
 in flight:
 
 
-
 todo:
-
-I'd like to replace all of our characters with assets/scans/ocr/characters.toml
-
-We need to make sure that we acomodate the original game's fixed stat tracks in our system. Our characters should use the original stat tracks instead of randomizing. We can keep our existing randomization code for future expansion, but no data will use.
-
-This means we should regenerate all portrait and sprite images for these characters. Use the existing image gen pipelines, e.g. to get good idle and walk animations and the preserve the style. The existing reference images can be kept and re-used. We can throw out old portraits and sprites that won't be used any more. Deleting some files as part of this task is fine.
-
 
 I'd like to replace all the existing events in data.toml with assets/scans/ocr/cards-event.toml
 this means generating new images for any new graphics needed

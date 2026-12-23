@@ -1,7 +1,7 @@
 //! A character's four stats. Each is a track of values running up from death, not
 //! necessarily evenly: values may repeat or be skipped.
 
-use data::{Bounds, Quality, StatPreferences, StatRange, StatRules};
+use data::{Bounds, CharacterStats, FixedTrack, Quality, StatRange, StatRules, StatTrack};
 
 pub use data::Stat;
 
@@ -45,6 +45,18 @@ impl Track {
             level,
             start: level,
             values,
+        }
+    }
+
+    /// A printed track, starting on the value at index `start` (clamped to the track).
+    pub fn fixed(FixedTrack { track, start }: &FixedTrack) -> Self {
+        let mut values = track.clone();
+        values.sort_unstable();
+        let start = (*start as usize).min(values.len().saturating_sub(1)) + 1;
+        Self {
+            values,
+            level: start,
+            start,
         }
     }
 
@@ -102,20 +114,24 @@ pub struct Stats {
 }
 
 impl Stats {
-    pub fn roll(preferences: &StatPreferences, rules: &StatRules, rng: &mut fastrand::Rng) -> Self {
-        let mut track = |quality| {
-            let range = match quality {
-                Quality::Good => &rules.good,
-                Quality::Average => &rules.average,
-                Quality::Poor => &rules.poor,
-            };
-            Track::roll(range, rules.length, rng)
+    /// Printed tracks are copied as they are; the rest are rolled.
+    pub fn new(spec: &CharacterStats, rules: &StatRules, rng: &mut fastrand::Rng) -> Self {
+        let mut track = |track: &StatTrack| match track {
+            StatTrack::FixedTrack(fixed) => Track::fixed(fixed),
+            StatTrack::Quality(quality) => {
+                let range = match quality {
+                    Quality::Good => &rules.good,
+                    Quality::Average => &rules.average,
+                    Quality::Poor => &rules.poor,
+                };
+                Track::roll(range, rules.length, rng)
+            }
         };
         Self {
-            might: track(preferences.might),
-            speed: track(preferences.speed),
-            sanity: track(preferences.sanity),
-            knowledge: track(preferences.knowledge),
+            might: track(&spec.might),
+            speed: track(&spec.speed),
+            sanity: track(&spec.sanity),
+            knowledge: track(&spec.knowledge),
         }
     }
 
@@ -195,6 +211,38 @@ mod tests {
         let poor = rolls(&rules.poor, rules.length);
         assert!(tops(&good) > tops(&poor));
         assert!(repeats(&poor) > repeats(&good));
+        Ok(())
+    }
+
+    #[test]
+    fn a_printed_track_keeps_its_values_and_starts_where_marked() {
+        let fixed = FixedTrack {
+            track: vec![2, 3, 3, 4, 5, 6, 6, 7],
+            start: 3,
+        };
+        let track = Track::fixed(&fixed);
+        assert_eq!(track.values(), fixed.track.as_slice());
+        assert_eq!(track.value(), Some(4));
+        assert_eq!(track.hurt(), 0);
+    }
+
+    #[test]
+    fn printed_and_rolled_tracks_mix() -> TestResult {
+        let rules = rules()?;
+        let fixed = FixedTrack {
+            track: vec![1, 2, 3, 4],
+            start: 0,
+        };
+        let spec = CharacterStats {
+            might: StatTrack::FixedTrack(fixed.clone()),
+            speed: StatTrack::Quality(Quality::Good),
+            sanity: StatTrack::Quality(Quality::Poor),
+            knowledge: StatTrack::FixedTrack(fixed),
+        };
+        let stats = Stats::new(&spec, &rules, &mut fastrand::Rng::with_seed(9));
+        assert_eq!(stats.might.values(), &[1, 2, 3, 4]);
+        assert_eq!(stats.might.value(), Some(1));
+        assert_eq!(stats.speed.values().len() as u32, rules.length);
         Ok(())
     }
 

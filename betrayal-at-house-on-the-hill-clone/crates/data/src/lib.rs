@@ -56,6 +56,17 @@ pub enum Invalid {
     StatOrder(&'static str),
     #[error("stats: a track needs at least 2 values, not {0}")]
     StatLength(u32),
+    #[error(
+        "character {character}: {stat} track must not decrease, and start on one of its values"
+    )]
+    Track {
+        character: String,
+        stat: &'static str,
+    },
+    #[error(
+        "character {character}: their pair must be another character of the same color, whose pair is them"
+    )]
+    Pair { character: String },
     #[error("card {card}: {problem}")]
     Card { card: String, problem: &'static str },
 }
@@ -143,6 +154,35 @@ impl GameData {
             }
             if range.highest.0[0] < range.lowest.0[1] {
                 return Err(Invalid::StatOrder(name));
+            }
+        }
+        for character in &self.characters {
+            let paired = self
+                .characters
+                .iter()
+                .find(|other| other.id == character.pair)
+                .is_some_and(|other| {
+                    other.id != character.id
+                        && other.pair == character.id
+                        && other.color == character.color
+                });
+            if !paired {
+                let character = character.id.clone();
+                return Err(Invalid::Pair { character });
+            }
+            let s = &character.stats;
+            for (stat, track) in [
+                ("might", &s.might),
+                ("speed", &s.speed),
+                ("sanity", &s.sanity),
+                ("knowledge", &s.knowledge),
+            ] {
+                if let StatTrack::FixedTrack(FixedTrack { track, start }) = track
+                    && (!track.is_sorted() || *start as usize >= track.len())
+                {
+                    let character = character.id.clone();
+                    return Err(Invalid::Track { character, stat });
+                }
             }
         }
         for room in &self.rooms {
@@ -262,6 +302,38 @@ mod tests {
                 "{} has an unknown signature",
                 room.id
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn printed_tracks_start_on_values_summing_to_fifteen() -> Result<(), ParseError> {
+        for character in &real()?.characters {
+            let s = &character.stats;
+            let start = |track: &StatTrack| match track {
+                StatTrack::FixedTrack(f) => f.track.get(f.start as usize).copied(),
+                StatTrack::Quality(_) => None,
+            };
+            let values: Option<Vec<u32>> = [&s.might, &s.speed, &s.sanity, &s.knowledge]
+                .into_iter()
+                .map(start)
+                .collect();
+            let total = values.map(|v| v.iter().sum::<u32>());
+            assert_eq!(total, Some(15), "{}", character.id);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_color_is_worn_by_exactly_two() -> Result<(), ParseError> {
+        let data = real()?;
+        for character in &data.characters {
+            let worn = data
+                .characters
+                .iter()
+                .filter(|other| other.color == character.color)
+                .count();
+            assert_eq!(worn, 2, "{}", character.id);
         }
         Ok(())
     }
