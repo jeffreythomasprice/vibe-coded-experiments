@@ -1,5 +1,16 @@
 in flight:
 
+it's not obvious what just happened when a dialog dismisses
+e.g. we ride the mystic elevator, we roll, and then the dialog dismisses
+the user is now expected to click on a location to place the elevator, but we don't get to see the roll or what option was selected
+it does say at the bottom of the screen now "Click a lit place for the room to move to (esc: cancel)", which helps, and once we select we get the card dialog and dice rolls back, but while selecting it's confusing
+how about we show the dice roll and the option that this selected next the the text prompting the user to "Click a lit place..."
+
+related, once you've rolled for mystic elevator you have to move it
+the only way you could ignore the roll would be if it required you to move to a floor and there are no valid locations to move to
+even if you roll the same floor you're on, you have to move the elevator unless there are literally no valid locations on that floor
+so "esc: cancel" shouldn't be an option
+
 
 todo:
 

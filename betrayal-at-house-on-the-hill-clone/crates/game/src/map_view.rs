@@ -9,6 +9,7 @@ use rooms::Side;
 use stats::{Stat, Track};
 
 use crate::card_view::target_prompt;
+use crate::colors::lighten;
 use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
 use crate::map::{Map, Member, Opening, Reveal, Spot};
@@ -38,7 +39,6 @@ const MINI_ROOM: Color = [170, 160, 140, 255];
 const EXIT: Color = [240, 190, 70, 130];
 /// The width and height of a portrait, in screen space.
 const PORTRAIT: f32 = 96.0;
-const PORTRAIT_EDGE: Color = [170, 160, 140, 255];
 /// How much smaller the portraits of those waiting their turn are.
 const WAITING: f32 = 0.5;
 const PORTRAIT_GAP: f32 = 8.0;
@@ -576,7 +576,7 @@ impl Map {
         let area = panel.rect;
         widgets::panel(ui, area, member.color, PANEL_LAYER);
         if self.pinned == Some(index) {
-            widgets::outline(ui, area, theme::ACCENT, PANEL_LAYER);
+            widgets::outline(ui, area, lighten(member.color, 0.4), PANEL_LAYER);
         }
         let title = area.min + Vec2::splat(STATS_PAD);
         let mut name = member.character.name.clone();
@@ -831,17 +831,19 @@ impl Map {
         let height = text + 10.0 * counts.len() as f32 + 6.0;
         ui.rect(Vec2::ZERO, vec2(room, height), BACKING, UI_LAYER);
 
+        let hovered = self.hovered_portrait(screen.viewport);
         for &(index, min, size) in &portraits {
             let Some(member) = self.party.get(index) else {
                 continue;
             };
-            let edge = Vec2::splat(2.0);
-            ui.rect(
-                min - edge,
-                Vec2::splat(size) + 2.0 * edge,
-                member.color,
-                UI_LAYER,
-            );
+            // Whose turn it is, and who the pointer is on, stand out in their color.
+            let marked = index == self.active || hovered == Some(index);
+            let (edge, color) = if marked {
+                (Vec2::splat(4.0), lighten(member.color, 0.3))
+            } else {
+                (Vec2::splat(2.0), member.color)
+            };
+            ui.rect(min - edge, Vec2::splat(size) + 2.0 * edge, color, UI_LAYER);
             let mut portrait = Sprite::new(member.character.portrait, min);
             portrait.scale = Vec2::splat(size / PORTRAIT);
             portrait.layer = UI_LAYER;
@@ -866,9 +868,13 @@ impl Map {
             1.0,
             UI_LAYER,
         );
+        let name_color = self
+            .party
+            .get(self.active)
+            .map_or(WHITE, |member| lighten(member.color, 0.3));
         for (row, line) in name.iter().enumerate() {
             let at = vec2(left, name_top + 10.0 * row as f32);
-            ui.text(self.font, line, at, 1.0, PORTRAIT_EDGE, UI_LAYER);
+            ui.text(self.font, line, at, 1.0, name_color, UI_LAYER);
         }
         for (row, line) in lines.iter().enumerate() {
             let at = vec2(8.0, below + 10.0 * scale * row as f32);

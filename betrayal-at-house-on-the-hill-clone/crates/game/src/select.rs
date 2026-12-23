@@ -6,6 +6,7 @@ use camera::Rect;
 use data::GameData;
 use glam::{Vec2, vec2};
 
+use crate::colors::{base, darken, lighten, shaded};
 use crate::gfx::{Color, DrawList, FontId, Sprite, SpriteId, SpriteTable, WHITE};
 use crate::ui::widgets::{Button, Style};
 use crate::ui::{UI_LAYER, contains, label, ui_scale, wrap};
@@ -24,16 +25,19 @@ const HEADER: f32 = 40.0;
 /// Between the grid and the button.
 const FOOTER: f32 = 16.0;
 
-const EDGE: Color = [90, 85, 75, 255];
-const HOVER_EDGE: Color = [200, 195, 180, 255];
-const SELECTED_EDGE: Color = [240, 190, 70, 255];
-const SELECTED_BACKING: Color = [240, 190, 70, 70];
 /// Over the portraits not picked.
 const UNSELECTED_TINT: Color = [150, 150, 150, 255];
+/// How much of its color the edge of a portrait not picked keeps.
+const UNSELECTED_DARKEN: f32 = 0.45;
+const SELECTED_LIGHTEN: f32 = 0.3;
+/// The alpha of the color behind a portrait picked.
+const SELECTED_BACKING_ALPHA: u8 = 70;
 
 struct Entry {
     name: String,
     portrait: SpriteId,
+    /// What marks them, before being told apart from their pair.
+    color: Color,
 }
 
 /// Where everything is, in UI units.
@@ -49,7 +53,7 @@ pub(crate) struct CharacterSelect {
     /// In the order of the data.
     entries: Vec<Entry>,
     selected: BTreeSet<usize>,
-    /// For each entry, the place of the other character it cannot be picked with.
+    /// For each entry, the place of the other character it shares a color with.
     pairs: Vec<Option<usize>>,
     /// In device pixels, when the pointer is over the page.
     cursor: Option<Vec2>,
@@ -63,6 +67,7 @@ impl CharacterSelect {
             .map(|character| Entry {
                 name: character.name.clone(),
                 portrait: table.resolve(&format!("portraits/{}", character.id)),
+                color: base(character.color),
             })
             .collect();
         let pairs = data
@@ -85,6 +90,25 @@ impl CharacterSelect {
 
     pub fn cursor_moved(&mut self, to: Option<Vec2>) {
         self.cursor = to;
+    }
+
+    /// What to tell the player about those picked, one for each pair with both picked.
+    /// It does not stop them starting.
+    fn warnings(&self) -> Vec<String> {
+        let names = |index: usize| self.entries.get(index).map(|entry| entry.name.as_str());
+        self.selected
+            .iter()
+            .filter_map(|&index| {
+                let pair = self.pairs.get(index).copied().flatten()?;
+                if pair < index || !self.selected.contains(&pair) {
+                    return None;
+                }
+                let (a, b) = names(index).zip(names(pair))?;
+                Some(format!(
+                    "Both {a} and {b} are selected. Normally only one of the two can play at a time."
+                ))
+            })
+            .collect()
     }
 
     /// The grid and button in the middle of the window, with as many columns as fit, but
@@ -136,10 +160,6 @@ impl CharacterSelect {
         if let Some(index) = layout.cells.iter().position(|&cell| contains(cell, at))
             && !self.selected.remove(&index)
         {
-            // Only one of a pair can play.
-            if let Some(pair) = self.pairs.get(index).copied().flatten() {
-                self.selected.remove(&pair);
-            }
             self.selected.insert(index);
         }
         None
@@ -157,13 +177,23 @@ impl CharacterSelect {
         for (index, (entry, &cell)) in self.entries.iter().zip(&layout.cells).enumerate() {
             let selected = self.selected.contains(&index);
             let corner = cell.min + vec2((CELL.x - PORTRAIT) / 2.0, 4.0);
+            // Both of a pair playing get shades of their color.
+            let partner = self
+                .pairs
+                .get(index)
+                .copied()
+                .flatten()
+                .filter(|pair| self.selected.contains(pair));
+            let color = shaded(entry.color, index, partner);
             let edge = if selected {
-                ui.rect(cell.min, CELL - 2.0, SELECTED_BACKING, UI_LAYER);
-                SELECTED_EDGE
+                let mut backing = color;
+                backing[3] = SELECTED_BACKING_ALPHA;
+                ui.rect(cell.min, CELL - 2.0, backing, UI_LAYER);
+                lighten(color, SELECTED_LIGHTEN)
             } else if hovered(cell) {
-                HOVER_EDGE
+                color
             } else {
-                EDGE
+                darken(color, UNSELECTED_DARKEN)
             };
             let width = Vec2::splat(if selected { 4.0 } else { 2.0 });
             ui.rect(
@@ -192,9 +222,15 @@ impl CharacterSelect {
         let style = if ready { Style::Go } else { Style::Disabled };
         let start = Button::new(layout.start, START, style);
         start.draw(ui, self.font, pointer, 2.0, UI_LAYER);
+        let mut below = vec2(layout.title.x, layout.start.max.y + 8.0);
+        let mut notes = self.warnings();
         if !ready {
-            let below = vec2(layout.title.x, layout.start.max.y + 8.0);
-            label(ui, self.font, &[NOBODY.to_owned()], below, 1.0, UI_LAYER);
+            notes.insert(0, NOBODY.to_owned());
+        }
+        for note in notes {
+            let lines = wrap(ui.table(), self.font, &note, 1.0, window.x - 16.0);
+            label(ui, self.font, &lines, below, 1.0, UI_LAYER);
+            below.y += 10.0 * lines.len() as f32 + 6.0;
         }
     }
 }
@@ -238,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_of_a_pair_is_picked() -> Result<(), Box<dyn std::error::Error>> {
+    fn both_of_a_pair_can_be_picked_with_a_warning() -> Result<(), Box<dyn std::error::Error>> {
         let data: GameData = include_str!("../../../data.toml").parse()?;
         let mut table = SpriteTable::default();
         table.install(&test_bundle(&["white", "missing"]));
@@ -251,14 +287,31 @@ mod tests {
             .iter()
             .position(|c| c.id == data.characters[0].pair)
             .ok_or("no partner")?;
+        let other = (0..data.characters.len())
+            .find(|&i| i != 0 && i != partner)
+            .ok_or("no third")?;
 
         click(&mut screen, cell(0)?);
-        click(&mut screen, cell(4)?);
-        // Picking the partner swaps them in.
+        click(&mut screen, cell(other)?);
+        assert!(screen.warnings().is_empty());
         click(&mut screen, cell(partner)?);
-        let mut chosen = vec![partner, 4];
+        let warnings = screen.warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(&data.characters[0].name));
+        assert!(warnings[0].contains(&data.characters[partner].name));
+        // Starting is still allowed.
+        let mut chosen = vec![0, partner, other];
         chosen.sort();
         assert_eq!(click(&mut screen, layout.start), Some(chosen));
+
+        // Both of a second pair adds a second warning.
+        let again = data
+            .characters
+            .iter()
+            .position(|c| c.id == data.characters[other].pair)
+            .ok_or("no partner")?;
+        click(&mut screen, cell(again)?);
+        assert_eq!(screen.warnings().len(), 2);
         Ok(())
     }
 }

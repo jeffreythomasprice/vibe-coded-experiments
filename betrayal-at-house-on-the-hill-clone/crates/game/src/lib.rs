@@ -1,4 +1,5 @@
 mod card_view;
+mod colors;
 // Browser-only for now; a desktop build will need its own way to start and to load files.
 #[cfg(target_arch = "wasm32")]
 pub mod app;
