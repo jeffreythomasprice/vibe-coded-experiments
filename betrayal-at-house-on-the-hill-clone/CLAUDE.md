@@ -47,7 +47,7 @@ Every hand-written data file has a JSON Schema in `schemas/` (draft-07), which i
 - `crates/web`: browser entry point, `index.html` and the log filter (`LOG_FILTER` in `src/main.rs`; add new workspace crates to it).
 - `tools/atlas-pack`: the offline texture packer.
 - `tools/room-preview`: prints generated rooms as text (`cargo run -p room-preview -- [ROOM_ID…] --count 3`).
-- `tools/scan-crop`: finds and cuts pieces out of the scanned PDFs in `assets/scans/raw/`; `assets/scans/ocr/` holds the hand transcriptions (TOML) and their cropped images. Not yet part of `data.toml`.
+- `tools/scan-crop`: finds and cuts pieces out of the scanned PDFs in `assets/scans/raw/`; `assets/scans/ocr/` holds the hand transcriptions (TOML) and their cropped images. Not yet part of `data.toml`. Its `book` and `ocr` commands turn a rulebook scan (spreads, some upside down) into a clean one-page-per-page PDF in `assets/scans/clean/` and tesseract drafts for the markdown in `assets/scans/ocr/`; the method is in `SCANS.md`.
 - `tools/sprites`: the art pipeline (see below).
 
 ```bash

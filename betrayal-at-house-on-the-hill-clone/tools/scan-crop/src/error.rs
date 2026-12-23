@@ -35,6 +35,15 @@ pub enum Error {
         width: u32,
         height: u32,
     },
+    #[error("{path}: {reason}")]
+    Book { path: PathBuf, reason: String },
+    #[error("running tesseract ({what}): {source}")]
+    Tesseract {
+        what: String,
+        source: std::io::Error,
+    },
+    #[error("tesseract failed on {path}: {stderr}")]
+    TesseractFailed { path: PathBuf, stderr: String },
     #[error("{id} in {path}: crop names page {page}, but the PDF has {pages}")]
     NoPage {
         path: PathBuf,

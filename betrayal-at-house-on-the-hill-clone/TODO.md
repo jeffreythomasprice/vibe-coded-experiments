@@ -1,14 +1,19 @@
 in flight:
 
-I want to OCR assets/scans/raw/book-core.pdf
-We should do this in two stages:
-1. clip and re-save a version of this pdf that cleanly has one properly rotated page per page of the pdf; currently the scan has a front cover, then each page with a portion of it's opposite page in the same image, then finally the back cover; we should clip one page out of each graphic and rotate as needed to get a clean pdf
-2. OCR each page of the pdf and produce a markdown file with the content
-
-We should preserve the methodology into a new markdown file in this repo to help describe the process when we have to do this again for the other rulebooks in the set.
-
 
 todo:
+
+review
+assets/scans/clean/book-core.pdf
+assets/scans/ocr/book-core.md
+
+
+scan secrets of survival
+	done, just copy from google drive
+scan traitor's tome
+OCR secrets of survival, use SCANS.md
+OCR traitor's tome, use SCANS.md
+
 
 I'd like to replace all the existing events in data.toml with assets/scans/ocr/cards-event.toml
 this means generating new images for any new graphics needed
@@ -23,12 +28,6 @@ we need to support combat and weapons here so the weapon cards make sense
 
 assets/scans/ocr/cards-omen.toml
 implement the haunt, add omen cards
-
-
-scan secrets of survival
-OCR secrets of survival
-scan traitor's tome
-OCR traitor's tome
 
 
 event log

@@ -2,10 +2,15 @@
 //!
 //! `detect` prints the boxes it sees on each page, to help fill in the `crop` of each
 //! transcription. `crop` cuts each transcribed piece out into `assets/scans/ocr/images`.
+//! `book` and `ocr` are for the rulebooks: `book` cuts a spread-per-page scan into one clean
+//! upright page per page, and `ocr` makes a tesseract draft of each page to correct by eye.
+//! See `SCANS.md`.
 
+mod book;
 mod crop;
 mod detect;
 mod error;
+mod ocr;
 mod pdf;
 
 use std::path::PathBuf;
@@ -32,6 +37,32 @@ enum Command {
         /// Only this page, counted from 1.
         #[arg(long)]
         page: Option<u32>,
+    },
+    /// Cut a scanned book (a spread to a page, some upside down) into one upright page per
+    /// page, written as a clean PDF.
+    Book {
+        pdf: PathBuf,
+        /// Where the clean PDF goes.
+        #[arg(long, default_value = "assets/scans/clean")]
+        clean: PathBuf,
+        /// Where the page images, overlays and contact sheet go (in a folder named for the PDF).
+        #[arg(long, default_value = "build/scans")]
+        work: PathBuf,
+        /// Scans, counted from 1, whose detected turn is wrong: turns them the other way.
+        #[arg(long, value_delimiter = ',')]
+        flip: Vec<u32>,
+        /// JPEG quality of the pages in the clean PDF.
+        #[arg(long, default_value_t = 90)]
+        quality: u8,
+    },
+    /// Draft the text of each page of a clean PDF with tesseract.
+    Ocr {
+        pdf: PathBuf,
+        #[arg(long, default_value = "build/scans")]
+        work: PathBuf,
+        /// Only these pages, counted from 1. Default: all.
+        #[arg(long, value_delimiter = ',')]
+        page: Vec<u32>,
     },
     /// Cut every transcribed piece out of its scan.
     Crop {
@@ -64,6 +95,22 @@ fn main() -> ExitCode {
 fn run(args: Args) -> Result<()> {
     match args.command {
         Command::Crop { raw, ocr, only } => crop::run(&raw, &ocr, &only),
+        Command::Book {
+            pdf,
+            clean,
+            work,
+            flip,
+            quality,
+        } => book::run(
+            &pdf,
+            &book::Options {
+                clean,
+                work,
+                flip,
+                quality,
+            },
+        ),
+        Command::Ocr { pdf, work, page } => ocr::run(&pdf, &work, &page),
         Command::Detect { pdf, out, page } => {
             let scan = pdf::Scan::open(&pdf)?;
             std::fs::create_dir_all(&out).map_err(|source| Error::Io {
