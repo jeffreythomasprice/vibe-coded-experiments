@@ -1,15 +1,11 @@
 in flight:
 
-it's not obvious what just happened when a dialog dismisses
-e.g. we ride the mystic elevator, we roll, and then the dialog dismisses
-the user is now expected to click on a location to place the elevator, but we don't get to see the roll or what option was selected
-it does say at the bottom of the screen now "Click a lit place for the room to move to (esc: cancel)", which helps, and once we select we get the card dialog and dice rolls back, but while selecting it's confusing
-how about we show the dice roll and the option that this selected next the the text prompting the user to "Click a lit place..."
+I want to OCR assets/scans/raw/book-core.pdf
+We should do this in two stages:
+1. clip and re-save a version of this pdf that cleanly has one properly rotated page per page of the pdf; currently the scan has a front cover, then each page with a portion of it's opposite page in the same image, then finally the back cover; we should clip one page out of each graphic and rotate as needed to get a clean pdf
+2. OCR each page of the pdf and produce a markdown file with the content
 
-related, once you've rolled for mystic elevator you have to move it
-the only way you could ignore the roll would be if it required you to move to a floor and there are no valid locations to move to
-even if you roll the same floor you're on, you have to move the elevator unless there are literally no valid locations on that floor
-so "esc: cancel" shouldn't be an option
+We should preserve the methodology into a new markdown file in this repo to help describe the process when we have to do this again for the other rulebooks in the set.
 
 
 todo:
@@ -29,8 +25,6 @@ assets/scans/ocr/cards-omen.toml
 implement the haunt, add omen cards
 
 
-scan rule book
-OCR rule book
 scan secrets of survival
 OCR secrets of survival
 scan traitor's tome
@@ -43,9 +37,13 @@ if a person gained or lost stats the previouis, delta, and new values should all
 if a person died that's an event too
 
 
-debug mode that lets you force any particular option on a dice roll
+debug/cheat mode that lets you force any particular option on a dice roll
 
 
 need the ability to re-read room text, or previous event card text
 e.g. click on a room and see all the cards that came from it, events, items, or omens, and review them
 for items or omens show what character got those things, and where they are now
+
+
+undo/redo on top of the event log
+only if debug/cheat mode is enabled?

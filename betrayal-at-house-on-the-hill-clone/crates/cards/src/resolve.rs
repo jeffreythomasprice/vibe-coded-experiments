@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use data::{Area, CardKind, Condition, DamageKind, Destination, Effect, Fixture, ItemUse, Stat};
 use stats::{Stats, damaged};
 
-use crate::{Face, Inventory, Item, dice};
+use crate::{Face, Inventory, Item, describe, dice};
 
 /// One of those a card can act on.
 pub struct Holder<'a> {
@@ -21,8 +21,11 @@ pub trait Table {
 /// Something the players pick on the map.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A placed room to move to.
-    Room,
+    /// A placed room to move to, on this board or else the member's own. With `optional`
+    /// it can be given up on.
+    Room { area: Option<Area>, optional: bool },
+    /// A place on this board for a room that has been drawn, to fall into.
+    NewRoom(Area),
     /// A blocked doorway to open.
     Doorway,
     /// A place on one of these boards for the room being used to move to.
@@ -75,6 +78,8 @@ pub enum Answer {
     Targeted,
     /// The target will not be picked.
     Cancel,
+    /// There is nothing to pick, so what was to be done with it is skipped.
+    Nowhere,
 }
 
 /// Something a card does that is the caller's to carry out.
@@ -97,8 +102,6 @@ pub enum CommandKind {
     StopMoving,
     /// To the room with this id, if it is in the house.
     MoveToRoom(String),
-    /// Down into a new room drawn onto the board of this area.
-    Fall(Area),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +138,10 @@ pub struct Resolution {
     using: Option<u32>,
     /// What happened that the chart does not say.
     notes: Vec<String>,
+    /// What came of it for each member already done with, when it reached several.
+    log: Vec<(usize, String)>,
+    /// Whether it reached more than one member.
+    shared: bool,
     cancelled: bool,
 }
 
@@ -146,9 +153,11 @@ impl Resolution {
         table: &mut impl Table,
         rng: &mut fastrand::Rng,
     ) -> (Self, Vec<Command>) {
+        let members: VecDeque<usize> = members.into_iter().collect();
         let mut this = Self {
             face,
-            members: members.into_iter().collect(),
+            shared: members.len() > 1,
+            members,
             step: Step::Done,
             effects: VecDeque::new(),
             stat: None,
@@ -156,6 +165,7 @@ impl Resolution {
             thrown: (0, Vec::new()),
             using: None,
             notes: Vec::new(),
+            log: Vec::new(),
             cancelled: false,
         };
         let mut commands = Vec::new();
@@ -222,6 +232,16 @@ impl Resolution {
         &self.notes
     }
 
+    /// Adds something that happened, for the card to say.
+    pub fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+
+    /// What came of the card for each member already done with, if it reached several.
+    pub fn log(&self) -> &[(usize, String)] {
+        &self.log
+    }
+
     /// Takes the players' decision, if it is the one being waited for.
     pub fn answer(
         &mut self,
@@ -278,6 +298,19 @@ impl Resolution {
                 self.run(table, rng, &mut commands);
             }
             (Step::Target(_), Answer::Targeted) => self.run(table, rng, &mut commands),
+            // No room left to draw: one that is in play will do.
+            (Step::Target(Target::NewRoom(area)), Answer::Nowhere) => {
+                self.notes
+                    .push("No room left to draw: pick one in play".to_owned());
+                self.step = Step::Target(Target::Room {
+                    area: Some(area),
+                    optional: false,
+                });
+            }
+            (Step::Target(_), Answer::Nowhere) => {
+                self.notes.push("Nowhere for it to go".to_owned());
+                self.run(table, rng, &mut commands);
+            }
             (Step::Target(_), Answer::Cancel) => {
                 self.cancelled = true;
                 self.effects.clear();
@@ -430,7 +463,19 @@ impl Resolution {
                 Effect::Move {
                     to: Destination::Choose,
                 } => {
-                    self.step = Step::Target(Target::Room);
+                    self.step = Step::Target(Target::Room {
+                        area: None,
+                        optional: true,
+                    });
+                    return;
+                }
+                Effect::Move {
+                    to: Destination::Basement,
+                } => {
+                    self.step = Step::Target(Target::Room {
+                        area: Some(Area::Basement),
+                        optional: false,
+                    });
                     return;
                 }
                 Effect::Move { to } => command(CommandKind::Move(to)),
@@ -446,7 +491,10 @@ impl Resolution {
                 }
                 Effect::StopMoving => command(CommandKind::StopMoving),
                 Effect::MoveToRoom { room } => command(CommandKind::MoveToRoom(room)),
-                Effect::Fall { area } => command(CommandKind::Fall(area)),
+                Effect::Fall { area } => {
+                    self.step = Step::Target(Target::NewRoom(area));
+                    return;
+                }
                 Effect::MoveRoom { areas } => {
                     self.step = Step::Target(Target::Spot(areas));
                     return;
@@ -456,14 +504,43 @@ impl Resolution {
             }
         }
         self.effects.clear();
+        if self.shared {
+            let summary = self.summary(member);
+            self.log.push((member, summary));
+        }
         self.members.pop_front();
         if self.members.is_empty() {
             // Put back for `finish`, which wants to know whose card this was.
             self.members.push_back(member);
             self.finish(table, commands);
         } else {
+            // The last member's dice stay up until the next throws; the log says the rest.
+            self.notes.clear();
             self.begin(table, rng, commands);
         }
+    }
+
+    /// What came of the card for `member`, in a few words.
+    fn summary(&self, member: usize) -> String {
+        let mut parts = Vec::new();
+        match self
+            .rolled
+            .as_ref()
+            .filter(|rolled| rolled.member == member)
+        {
+            Some(rolled) => {
+                let total = dice::total(&rolled.faces);
+                let row = rolled.outcome.and_then(|row| self.face.outcomes.get(row));
+                let said = row.map_or_else(|| "nothing happens".to_owned(), describe::outcome_text);
+                parts.push(format!("rolled {total}: {said}"));
+            }
+            None if self.face.check.is_empty() && self.face.roll.is_none() => {
+                parts.push(describe::describe_all(&self.face.effects));
+            }
+            None => {}
+        }
+        parts.extend(self.notes.iter().cloned());
+        parts.join("; ")
     }
 
     /// Ends the resolution, using up the item that set it off.

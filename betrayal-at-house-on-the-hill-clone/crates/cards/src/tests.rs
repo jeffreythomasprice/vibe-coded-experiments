@@ -1,4 +1,4 @@
-use data::{Card, CardKind, Destination, GameData, Stat};
+use data::{Card, CardKind, GameData, Stat};
 use stats::Stats;
 
 use super::*;
@@ -172,6 +172,56 @@ fn a_card_for_the_house_is_resolved_by_each_in_turn() -> TestResult {
         assert_eq!(resolution.rolled().map(|r| r.member), Some(member));
     }
     assert!(resolution.is_done());
+    // What came of it for each is kept, in the order they went.
+    let log: Vec<usize> = resolution.log().iter().map(|(member, _)| *member).collect();
+    assert_eq!(log, [2, 0, 1]);
+    assert!(
+        resolution
+            .log()
+            .iter()
+            .all(|(_, said)| said.starts_with("rolled "))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_card_for_one_keeps_no_log() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut party = party(&data, 1, &mut rng);
+    let face = Face::drawn(card(&data, "dinner_gong")?);
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
+    assert!(resolution.is_done());
+    assert!(resolution.log().is_empty());
+    Ok(())
+}
+
+#[test]
+fn nowhere_to_go_skips_the_move_without_cancelling() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut party = party(&data, 1, &mut rng);
+    let mut face = Face::drawn(card(&data, "family_likeness")?);
+    face.effects = vec![
+        data::Effect::MoveRoom { areas: Vec::new() },
+        data::Effect::Gain {
+            stat: Stat::Might,
+            amount: 1,
+        },
+    ];
+    let before = party.0[0].stats.might.level();
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    assert!(matches!(resolution.step(), Step::Target(Target::Spot(_))));
+    resolution.answer(Answer::Nowhere, &mut party, &mut rng);
+    assert!(resolution.is_done());
+    assert!(!resolution.is_cancelled());
+    assert_eq!(resolution.notes(), ["Nowhere for it to go"]);
+    // What came after it still happens.
+    assert_eq!(
+        party.0[0].stats.might.level(),
+        (before + 1).min(party.0[0].stats.might.values().len())
+    );
     Ok(())
 }
 
@@ -227,21 +277,20 @@ fn an_item_is_used_up_only_if_something_comes_of_it() -> TestResult {
 }
 
 #[test]
-fn moving_is_left_to_the_caller() -> TestResult {
+fn falling_to_the_basement_asks_which_room() -> TestResult {
     let data = data()?;
     let mut rng = fastrand::Rng::with_seed(5);
     let mut party = party(&data, 1, &mut rng);
     let face = Face::drawn(card(&data, "laundry_chute")?);
-    let (resolution, commands) = Resolution::new(face, [0], &mut party, &mut rng);
+    let (mut resolution, commands) = Resolution::new(face, [0], &mut party, &mut rng);
+    assert!(commands.is_empty());
+    let basement = Target::Room {
+        area: Some(data::Area::Basement),
+        optional: false,
+    };
+    assert_eq!(*resolution.step(), Step::Target(basement));
+    resolution.answer(Answer::Targeted, &mut party, &mut rng);
     assert!(resolution.is_done());
-    let moved = CommandKind::Move(Destination::Basement);
-    assert_eq!(
-        commands,
-        [Command {
-            member: 0,
-            kind: moved
-        }]
-    );
     Ok(())
 }
 
@@ -272,9 +321,12 @@ fn what_a_room_prints_that_moves_people_is_left_to_the_caller() -> TestResult {
     face.outcomes[0].at_least = 99;
     let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
     let commands = resolution.answer(Answer::Roll, &mut party, &mut rng);
-    let fall = CommandKind::Fall(data::Area::Basement);
-    assert_eq!(commands.first().map(|c| c.kind.clone()), Some(fall));
-    // And then the damage, which is split as the player likes.
+    // The player puts the room that was drawn where they like, and then comes the damage,
+    // which is split as they like.
+    assert!(commands.is_empty());
+    let new_room = Target::NewRoom(data::Area::Basement);
+    assert_eq!(*resolution.step(), Step::Target(new_room));
+    resolution.answer(Answer::Targeted, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));
 
     let face = rule_face(&data, "gallery")?;
@@ -297,6 +349,26 @@ fn moving_a_room_asks_where_and_then_goes_on() -> TestResult {
     assert_eq!(resolution.face().roll, Some(2));
     resolution.answer(Answer::Roll, &mut party, &mut rng);
     let basement = Target::Spot(vec![data::Area::Basement]);
+    assert_eq!(*resolution.step(), Step::Target(basement));
+    resolution.answer(Answer::Targeted, &mut party, &mut rng);
+    assert!(matches!(resolution.step(), Step::Split { .. }));
+    Ok(())
+}
+
+#[test]
+fn with_no_room_left_to_draw_one_in_play_is_picked() -> TestResult {
+    let data = data()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut party = party(&data, 1, &mut rng);
+    let mut face = rule_face(&data, "collapsed_room")?;
+    face.outcomes[0].at_least = 99;
+    let (mut resolution, _) = Resolution::new(face, [0], &mut party, &mut rng);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
+    resolution.answer(Answer::Nowhere, &mut party, &mut rng);
+    let basement = Target::Room {
+        area: Some(data::Area::Basement),
+        optional: false,
+    };
     assert_eq!(*resolution.step(), Step::Target(basement));
     resolution.answer(Answer::Targeted, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));

@@ -60,6 +60,8 @@ pub(crate) struct CardContext<'a> {
     pub member: Option<(&'a str, Color)>,
     /// The name of whoever last rolled.
     pub roller: Option<&'a str>,
+    /// Every character's name, by place in the party.
+    pub names: Vec<&'a str>,
     pub picture: Option<SpriteId>,
     /// The first stat's share of damage being split.
     pub split: u32,
@@ -136,8 +138,19 @@ fn rules(resolution: &Resolution, settled: bool) -> Vec<(String, String, bool)> 
 
 /// What the card is waiting for, in words.
 fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
-    let mut status: Vec<String> = resolution.notes().to_vec();
-    if let Some(rolled) = resolution.rolled().filter(|_| context.settled) {
+    // What a card for several came to for those it is done with.
+    let mut status: Vec<String> = resolution
+        .log()
+        .iter()
+        .map(|(member, said)| {
+            let name = context.names.get(*member).copied().unwrap_or("Someone");
+            format!("{name}: {said}")
+        })
+        .collect();
+    status.extend(resolution.notes().iter().cloned());
+    let logged = |member| resolution.log().iter().any(|(logged, _)| *logged == member);
+    let rolled = resolution.rolled().filter(|rolled| !logged(rolled.member));
+    if let Some(rolled) = rolled.filter(|_| context.settled) {
         let total = cards::dice::total(&rolled.faces);
         let who = context.roller.unwrap_or("Someone");
         status.push(format!("{who} rolled {total}"));
@@ -404,11 +417,38 @@ impl CardLayout {
     }
 }
 
-/// What the player is asked to point at.
-pub(crate) fn target_prompt(target: Target) -> &'static str {
+/// What the player is asked to point at. `room` is the name of the room that was drawn,
+/// if one was.
+pub(crate) fn target_prompt(target: &Target, room: Option<&str>) -> String {
+    let area = |area: Option<data::Area>| {
+        area.map_or("this floor".to_owned(), |area| {
+            format!("the {}", area.title().to_lowercase())
+        })
+    };
     match target {
-        Target::Room => "Click a room on this floor to go there (Esc: cancel)",
-        Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)",
-        Target::Spot(_) => "Click a lit place for the room to move to (Esc: cancel)",
+        Target::Room { area: on, optional } => {
+            let cancel = if *optional { " (Esc: cancel)" } else { "" };
+            format!("Click a room on {} to go there{cancel}", area(*on))
+        }
+        Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)".to_owned(),
+        // Once the dice have said it moves, it has to.
+        Target::Spot(_) => "Click a lit place for the room to move to".to_owned(),
+        Target::NewRoom(on) => format!(
+            "Click a lit place in {} to put the {} (Q/E: turn it)",
+            area(Some(*on)),
+            room.unwrap_or("room"),
+        ),
     }
+}
+
+/// What was rolled to bring the player to a pick, and what it came to.
+pub(crate) fn target_context(resolution: &Resolution, roller: Option<&str>) -> Option<String> {
+    let rolled = resolution.rolled()?;
+    let total = cards::dice::total(&rolled.faces);
+    let who = roller.unwrap_or("Someone");
+    let row = rolled
+        .outcome
+        .and_then(|row| resolution.face().outcomes.get(row));
+    let said = row.map_or_else(|| "nothing happens".to_owned(), outcome_text);
+    Some(format!("{who} rolled {total}: {said}"))
 }

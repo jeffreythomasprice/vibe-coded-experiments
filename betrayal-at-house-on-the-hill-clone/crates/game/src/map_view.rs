@@ -4,11 +4,11 @@
 use camera::{Camera, Rect};
 use cards::{Target, item_rules};
 use glam::{Vec2, vec2};
-use house::{Link, Pos};
+use house::{Board, Link, Pos, Tile};
 use rooms::Side;
 use stats::{Stat, Track};
 
-use crate::card_view::target_prompt;
+use crate::card_view::{target_context, target_prompt};
 use crate::colors::lighten;
 use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
@@ -141,6 +141,21 @@ fn outline(list: &mut DrawList, min: Vec2, size: f32, width: f32, color: Color, 
     }
 }
 
+/// What each door of a room that would go at `pos` would lead to.
+fn door_colors(board: &Board, pos: Pos, tile: &Tile) -> Vec<(Side, Color)> {
+    tile.doors
+        .iter()
+        .map(|&side| {
+            let color = match board.link(pos, side) {
+                Link::Connects => CONNECTS,
+                Link::Blocked => BLOCKED,
+                Link::Open | Link::Exit => OPEN,
+            };
+            (side, color)
+        })
+        .collect()
+}
+
 /// The room about to be placed: where its doors are, and what they would lead to.
 fn placeholder(list: &mut DrawList, origin: Vec2, fill: Color, doors: &[(Side, Color)]) {
     list.rect(origin, Vec2::splat(ROOM), fill, PREVIEW_LAYER);
@@ -211,15 +226,20 @@ impl Map {
     fn draw_card(&self, ui: &mut DrawList, screen: &Screen) {
         let size = screen.viewport / screen.scale;
         if let Some(target) = self.targeting() {
+            let room = self
+                .falling
+                .as_ref()
+                .map(|falling| falling.tile.name.as_str());
             let lines = wrap(
                 ui.table(),
                 self.font,
-                target_prompt(target),
+                &target_prompt(&target, room),
                 1.0,
                 size.x - 16.0,
             );
             let top = vec2(size.x / 2.0, size.y - 60.0).round();
             label(ui, self.font, &lines, top, 1.0, TOOLTIP_LAYER);
+            self.draw_roll_for_target(ui, size, top.y);
         }
         let Some(layout) = self.card_layout(ui.table(), screen.viewport) else {
             return;
@@ -238,6 +258,40 @@ impl Map {
         if let Some(dice) = &self.dice {
             let across = (layout.panel.min.x + layout.panel.max.x) / 2.0;
             dice.draw(ui, across.round(), layout.dice_top);
+        }
+    }
+
+    /// Above the prompt for a pick, the dice that led to it and what they came to, since
+    /// the card itself is out of the way while picking.
+    fn draw_roll_for_target(&self, ui: &mut DrawList, size: Vec2, prompt_top: f32) {
+        let Some(resolution) = self.card.as_ref().map(|card| &card.resolution) else {
+            return;
+        };
+        let roller = resolution
+            .rolled()
+            .and_then(|rolled| self.party.get(rolled.member))
+            .map(|member| member.character.name.as_str());
+        let mut top = prompt_top;
+        if self.settled()
+            && let Some(text) = target_context(resolution, roller)
+        {
+            let lines = wrap(ui.table(), self.font, &text, 1.0, size.x - 16.0);
+            top -= 10.0 * lines.len() as f32 + 4.0;
+            label(
+                ui,
+                self.font,
+                &lines,
+                vec2(size.x / 2.0, top),
+                1.0,
+                TOOLTIP_LAYER,
+            );
+        }
+        if let Some(dice) = &self.dice {
+            dice.draw(
+                ui,
+                (size.x / 2.0).round(),
+                (top - dice.height() - 4.0).round(),
+            );
         }
     }
 
@@ -274,9 +328,31 @@ impl Map {
                     widgets::outline(world, spot, theme::ACCENT, PREVIEW_LAYER);
                 }
             }
-            Target::Room => {
-                let Some((column, board)) = layout.column(here.0).zip(self.house.board(here.0))
-                else {
+            Target::NewRoom(area) => {
+                let Some((column, board)) = layout.column(area).zip(self.house.board(area)) else {
+                    return;
+                };
+                let Some(falling) = &self.falling else {
+                    return;
+                };
+                for pos in board.openings() {
+                    let Some(turns) = self.falling_turns_at(area, pos) else {
+                        continue;
+                    };
+                    let origin = column.origin(pos);
+                    let spot = rect(origin, Vec2::splat(ROOM));
+                    if over(spot) {
+                        let doors = door_colors(board, pos, &falling.tile.turned(turns));
+                        placeholder(world, origin, PREVIEW_FILL, &doors);
+                    } else {
+                        world.rect(spot.min, spot.max - spot.min, REACH_FILL, PREVIEW_LAYER);
+                        widgets::outline(world, spot, theme::ACCENT, PREVIEW_LAYER);
+                    }
+                }
+            }
+            Target::Room { area: on, .. } => {
+                let on = on.unwrap_or(here.0);
+                let Some((column, board)) = layout.column(on).zip(self.house.board(on)) else {
                     return;
                 };
                 for (pos, _) in board.rooms() {
@@ -466,19 +542,7 @@ impl Map {
                     return hover;
                 }
                 Some(tile) => {
-                    let doors: Vec<(Side, Color)> = tile
-                        .turned(self.turns)
-                        .doors
-                        .iter()
-                        .map(|&side| {
-                            let color = match board.link(opening.pos, side) {
-                                Link::Connects => CONNECTS,
-                                Link::Blocked => BLOCKED,
-                                Link::Open | Link::Exit => OPEN,
-                            };
-                            (side, color)
-                        })
-                        .collect();
+                    let doors = door_colors(board, opening.pos, &tile.turned(self.turns));
                     placeholder(world, origin, PREVIEW_FILL, &doors);
                     vec![tile.name.clone()]
                 }

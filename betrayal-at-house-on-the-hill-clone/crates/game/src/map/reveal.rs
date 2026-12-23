@@ -15,7 +15,7 @@ use crate::gfx::SpriteTable;
 use crate::layout::Layout;
 
 /// How long what is said about a failed draw stays up, in seconds.
-const NOTICE_TIME: f32 = 5.0;
+pub(super) const NOTICE_TIME: f32 = 5.0;
 
 /// An empty position that the active character can open a door onto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -486,6 +486,10 @@ impl Map {
 
     /// Counts the notice down.
     pub(super) fn age_notice(&mut self, dt: f32) {
+        // What is said while a card is open stays until it has been seen.
+        if self.card.is_some() {
+            return;
+        }
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
             if *left <= 0.0 {

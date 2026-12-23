@@ -34,6 +34,12 @@ impl DiceRoll {
         }
     }
 
+    /// How tall the rows of dice are altogether.
+    pub fn height(&self) -> f32 {
+        let rows = self.faces.len().div_ceil(PER_ROW);
+        rows as f32 * (SIDE + GAP) - if rows > 0 { GAP } else { 0.0 }
+    }
+
     pub fn update(&mut self, dt: f32) {
         self.age += dt;
     }

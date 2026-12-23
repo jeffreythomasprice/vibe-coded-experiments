@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use camera::{Camera, CameraController, Rect};
-use cards::{Answer, Decks, Inventory};
+use cards::{Answer, Decks, Inventory, Target};
 use data::{Area, CardKind, Condition, Facing, Fixture, GameData, Pose};
 use glam::{Vec2, vec2};
 use house::{House, HouseError, Location, Pos};
@@ -26,11 +26,14 @@ mod reveal;
 mod rules;
 mod walk;
 use flow::Source;
-pub(crate) use flow::{Lasting, OpenCard};
+pub(crate) use flow::{Falling, Lasting, OpenCard};
 pub(crate) use reveal::{Opening, Reveal};
 use walk::Walk;
 
 /// How much one press of a zoom key, or one notch of the wheel, zooms.
+/// How fast the view glides to someone, in world pixels a second: a little faster than
+/// anyone walks.
+const GLIDE_SPEED: f32 = 1.5 * mobs::SPEED * TILE;
 const KEY_ZOOM: f32 = 1.25;
 const WHEEL_ZOOM: f32 = 1.15;
 /// The End turn button, in UI units.
@@ -185,6 +188,8 @@ pub(crate) struct Map {
     pub(crate) turns: u8,
     /// A room being discovered by the active character, if one is.
     pub(crate) reveal: Option<Reveal>,
+    /// A room that was drawn for someone to fall into, and has not been put down yet.
+    pub(crate) falling: Option<Falling>,
     /// Something to tell the player for a while, and the seconds it has left.
     notice: Option<(String, f32)>,
     camera: CameraController,
@@ -224,7 +229,7 @@ pub(crate) struct Map {
     pub(crate) pinned: Option<usize>,
     /// Whose stats show because the pointer is on their portrait or panel.
     peek: Option<usize>,
-    /// Someone the view should jump to, at the next update.
+    /// Someone who was moved, whom the view should glide to once no card is open.
     look: Option<usize>,
 }
 
@@ -297,6 +302,7 @@ impl Map {
             cursor: None,
             turns: 0,
             reveal: None,
+            falling: None,
             notice: None,
             camera,
             fitted: false,
@@ -373,7 +379,9 @@ impl Map {
             self.fitted = true;
         }
         if std::mem::take(&mut self.pan_to_active) {
-            self.look_at(self.active, viewport);
+            // The new turn's view wins over wherever someone was moved to.
+            self.look = None;
+            self.glide_to_member(self.active);
         }
         let direction: Vec2 = self.held.iter().map(|key| key.direction()).sum();
         self.camera.pan(direction, dt, viewport);
@@ -385,9 +393,13 @@ impl Map {
         if let Some(dice) = &mut self.dice {
             dice.update(dt);
         }
-        if let Some(index) = self.look.take() {
-            self.look_at(index, viewport);
+        // Once the cards are put away, the view goes to whoever they moved.
+        if self.card.is_none()
+            && let Some(index) = self.look.take()
+        {
+            self.glide_to_member(index);
         }
+        self.camera.update(dt, viewport);
     }
 
     /// Lets those left standing drift about their rooms, keeping to cells of their own.
@@ -489,6 +501,15 @@ impl Map {
     }
 
     /// Centers the view on the member at `index` in `party`.
+    /// Sets the view gliding to the member at `index`, if it has anywhere to be seen.
+    fn glide_to_member(&mut self, index: usize) {
+        let layout = Layout::new(&self.house);
+        let member = self.party.get(index);
+        if let Some(spot) = member.and_then(|member| Spot::of(&layout, &member.mob)) {
+            self.camera.glide_to(spot.center(), GLIDE_SPEED);
+        }
+    }
+
     fn look_at(&mut self, index: usize, viewport: Vec2) {
         let layout = Layout::new(&self.house);
         let member = self.party.get(index);
@@ -554,8 +575,8 @@ impl Map {
             Key::ZoomOut => self
                 .camera
                 .zoom_by(KEY_ZOOM.recip(), viewport / 2.0, viewport),
-            Key::TurnLeft if !repeat => self.turn_drawn(3),
-            Key::TurnRight if !repeat => self.turn_drawn(1),
+            Key::TurnLeft if !repeat => self.turn_either(3, viewport),
+            Key::TurnRight if !repeat => self.turn_either(1, viewport),
             Key::TurnLeft | Key::TurnRight => {}
             Key::EndTurn if !repeat => self.end_turn(rng),
             Key::EndTurn => {}
@@ -570,9 +591,21 @@ impl Map {
     /// Closes what is on top: a pick being asked for, then a held panel, then a card
     /// that has been resolved.
     fn cancel(&mut self, rng: &mut fastrand::Rng) {
-        if self.targeting().is_some() {
-            self.answer(Answer::Cancel, rng);
-        } else if self.pinned.is_some() {
+        match self.targeting() {
+            // A room that has been rolled to move has to move, and a fall has to land.
+            Some(
+                Target::Spot(_)
+                | Target::NewRoom(_)
+                | Target::Room {
+                    optional: false, ..
+                },
+            ) => {
+                return;
+            }
+            Some(_) => return self.answer(Answer::Cancel, rng),
+            None => {}
+        }
+        if self.pinned.is_some() {
             self.pinned = None;
             self.peek = None;
         } else {
@@ -622,6 +655,11 @@ impl Map {
             font: self.font,
             member: member.map(|member| (member.character.name.as_str(), member.color)),
             roller: roller.map(|member| member.character.name.as_str()),
+            names: self
+                .party
+                .iter()
+                .map(|member| member.character.name.as_str())
+                .collect(),
             picture: picture.and_then(|id| self.item_pictures.get(id).copied()),
             split: card.split,
             settled: self.settled(),
@@ -1567,10 +1605,22 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn the_mystic_elevator_takes_whoever_is_in_it_to_a_place_that_is_picked() -> TestResult {
-        let mut game = three_players()?;
-        let (data, table, rng, map) = &mut game;
+    /// Puts the mystic elevator next to the hall, with whatever is rolled sending it to
+    /// `areas`, and the first player in it with its card about to be used. Returns where
+    /// it is.
+    fn elevator_to(
+        game: &mut Game,
+        areas: Vec<Area>,
+    ) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
+        elevator_doing(game, data::Effect::MoveRoom { areas })
+    }
+
+    /// As [`elevator_to`], with whatever is rolled doing `effect` instead.
+    fn elevator_doing(
+        game: &mut Game,
+        effect: data::Effect,
+    ) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
+        let (data, table, rng, map) = game;
         let elevator = house::Tile {
             room: "mystic_elevator".into(),
             name: "Mystic Elevator".into(),
@@ -1594,21 +1644,27 @@ mod tests {
         map.add_rules(hall.0, pos);
         let here = (hall.0, pos);
         assert_eq!(map.fixtures[&here].len(), 1);
-        // Whatever is rolled, it goes to the upper floor.
-        let id = map.fixtures[&here][0].id;
         if let Some(fixtures) = map.fixtures.get_mut(&here) {
             fixtures[0].rule.outcomes = vec![data::Outcome {
                 at_least: 0,
-                effects: vec![data::Effect::MoveRoom {
-                    areas: vec![Area::SecondFloor],
-                }],
+                effects: vec![effect],
                 text: None,
             }];
         }
         let cell = map.cell_in(0, here.0, here.1, rng).ok_or("no cell")?;
         map.party[0].mob.teleport(cell);
+        let id = map.fixtures[&here][0].id;
         map.use_fixture(id, rng);
         assert!(map.card.is_some());
+        Ok(here)
+    }
+
+    #[test]
+    fn the_mystic_elevator_takes_whoever_is_in_it_to_a_place_that_is_picked() -> TestResult {
+        let mut game = three_players()?;
+        // Whatever is rolled, it goes to the upper floor.
+        let here = elevator_to(&mut game, vec![Area::SecondFloor])?;
+        let (data, table, rng, map) = &mut game;
         map.answer(Answer::Roll, rng);
         assert!(matches!(map.targeting(), Some(cards::Target::Spot(_))));
         let spots = map.house.spots_for(here, &[Area::SecondFloor]);
@@ -1616,7 +1672,12 @@ mod tests {
         point_at(map, area, spot)?;
         map.click(data, table, rng, VIEWPORT)?;
         assert_eq!(map.house.find("mystic_elevator"), Some((area, spot)));
-        assert!(map.house.board(hall.0).and_then(|b| b.room(pos)).is_none());
+        assert!(
+            map.house
+                .board(here.0)
+                .and_then(|b| b.room(here.1))
+                .is_none()
+        );
         assert_eq!(map.room_of(0), Some((area, spot)));
         assert!(!map.fixtures.contains_key(&here));
         assert_eq!(map.fixtures[&(area, spot)].len(), 1);
@@ -1625,22 +1686,210 @@ mod tests {
     }
 
     #[test]
-    fn falling_puts_a_new_room_on_the_board_below_and_the_faller_in_it() -> TestResult {
+    fn a_rolled_elevator_cannot_be_cancelled_and_shows_its_roll_meanwhile() -> TestResult {
+        let mut game = three_players()?;
+        elevator_to(&mut game, vec![Area::SecondFloor])?;
+        let (_, _, rng, map) = &mut game;
+        map.answer(Answer::Roll, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        assert!(matches!(map.targeting(), Some(cards::Target::Spot(_))));
+        // The dice are kept to show beside the pick, with what they came to.
+        assert!(map.dice.is_some());
+        let resolution = &map.card.as_ref().ok_or("no card")?.resolution;
+        let said = crate::card_view::target_context(resolution, Some("Pat"));
+        assert!(said.is_some_and(|said| said.starts_with("Pat rolled ")));
+        Ok(())
+    }
+
+    #[test]
+    fn an_elevator_with_nowhere_to_go_stays_put_and_says_so() -> TestResult {
+        let mut game = three_players()?;
+        let here = elevator_to(&mut game, Vec::new())?;
+        let (_, _, rng, map) = &mut game;
+        map.answer(Answer::Roll, rng);
+        assert_eq!(map.targeting(), None);
+        let resolution = &map.card.as_ref().ok_or("card put away")?.resolution;
+        assert!(resolution.is_done());
+        assert!(!resolution.is_cancelled());
+        assert_eq!(resolution.notes(), ["Nowhere for it to go"]);
+        assert_eq!(map.house.find("mystic_elevator"), Some(here));
+        Ok(())
+    }
+
+    #[test]
+    fn the_view_glides_to_whoever_a_card_moved_once_it_is_put_away() -> TestResult {
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
-        let before = map
+        map.update(0.0, VIEWPORT, rng);
+        map.camera.zoom_by(4.0, VIEWPORT / 2.0, VIEWPORT);
+        fall_into_basement(&mut game)?;
+        let (_, _, rng, map) = &mut game;
+        let layout = Layout::new(&map.house);
+        let goal = Spot::of(&layout, &map.party[0].mob)
+            .ok_or("not on the board")?
+            .center();
+        let mut far = map.camera().center.distance(goal);
+        assert!(far > 100.0, "{far}");
+        // Not at once, but steadily.
+        map.update(0.1, VIEWPORT, rng);
+        let step = map.camera().center.distance(goal);
+        assert!(step < far && step > 0.0, "{step} {far}");
+        for _ in 0..600 {
+            map.update(0.1, VIEWPORT, rng);
+            let now = map.camera().center.distance(goal);
+            assert!(now <= far + 1e-3, "{now} {far}");
+            far = now;
+        }
+        assert!(far < 1.0, "{far}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_death_is_announced_on_the_status_line_for_a_while() -> TestResult {
+        let mut game = three_players()?;
+        let (_, _, rng, map) = &mut game;
+        map.party[1].stats.might.adjust(-100);
+        let name = map.party[1].character.name.clone();
+        map.bury();
+        assert!(map.party[1].dead);
+        let said = map.notice().ok_or("no notice")?;
+        assert!(said.starts_with(&format!("{name} has died: ")), "{said}");
+        // It goes some time after.
+        map.update(100.0, VIEWPORT, rng);
+        assert_eq!(map.notice(), None);
+        Ok(())
+    }
+
+    /// The first player falls from the elevator's room into a new one that they put in
+    /// the first place that is lit. Returns where it went, with the card put away.
+    fn fall_into_basement(game: &mut Game) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
+        elevator_doing(
+            game,
+            data::Effect::Fall {
+                area: Area::Basement,
+            },
+        )?;
+        let (data, table, rng, map) = game;
+        map.answer(Answer::Roll, rng);
+        assert_eq!(
+            map.targeting(),
+            Some(cards::Target::NewRoom(Area::Basement))
+        );
+        let tile = map.falling.clone().ok_or("nothing drawn")?.tile;
+        let spots = map.house.spots_in(&tile, Area::Basement);
+        let &(spot, _) = spots.first().ok_or("nowhere to put it")?;
+        point_at(map, Area::Basement, spot)?;
+        map.click(data, table, rng, VIEWPORT)?;
+        let card = map.card.as_ref().ok_or("no card")?;
+        assert!(card.resolution.is_done());
+        // The new room may have a card of its own and rules for when the turn ends, which
+        // are not what is looked at here.
+        map.queue.clear();
+        map.lingering = false;
+        map.moves_left = 3;
+        for _ in 0..100 {
+            map.update(0.1, VIEWPORT, rng);
+        }
+        map.dismiss(rng);
+        assert!(map.card.is_none());
+        Ok((Area::Basement, spot))
+    }
+
+    #[test]
+    fn falling_puts_the_drawn_room_where_the_player_picks_and_the_faller_in_it() -> TestResult {
+        let mut game = three_players()?;
+        let before = game
+            .3
             .house
             .board(Area::Basement)
             .map_or(0, |b| b.rooms().count());
-        map.fall(0, Area::Basement, rng);
+        let (area, spot) = fall_into_basement(&mut game)?;
+        let map = &game.3;
         let after = map
             .house
             .board(Area::Basement)
             .map_or(0, |b| b.rooms().count());
         assert_eq!(after, before + 1);
-        let there = map.room_of(0).ok_or("nowhere")?;
-        assert_eq!(there.0, Area::Basement);
-        assert_ne!(there.1, Pos::ORIGIN);
+        assert_eq!(map.room_of(0), Some((area, spot)));
+        assert!(map.falling.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_fall_cannot_be_cancelled_and_only_lit_places_take_the_room() -> TestResult {
+        let mut game = three_players()?;
+        elevator_doing(
+            &mut game,
+            data::Effect::Fall {
+                area: Area::Basement,
+            },
+        )?;
+        let (data, table, rng, map) = &mut game;
+        map.answer(Answer::Roll, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        assert_eq!(
+            map.targeting(),
+            Some(cards::Target::NewRoom(Area::Basement))
+        );
+        // Not a place it fits: nothing happens.
+        let rooms = map
+            .house
+            .board(Area::Basement)
+            .map_or(0, |b| b.rooms().count());
+        point_at(map, Area::Basement, Pos::ORIGIN)?;
+        map.click(data, table, rng, VIEWPORT)?;
+        assert!(map.falling.is_some());
+        let now = map
+            .house
+            .board(Area::Basement)
+            .map_or(0, |b| b.rooms().count());
+        assert_eq!(now, rooms);
+        // The room can be turned only to ways that fit.
+        map.key(Key::TurnRight, true, false, VIEWPORT, rng);
+        let fitting = {
+            let tile = &map.falling.as_ref().ok_or("gone")?.tile;
+            map.house
+                .board(Area::Basement)
+                .map(|board| board.openings())
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|pos| map.house.fitting_turns(tile, Area::Basement, pos))
+                .collect::<Vec<u8>>()
+        };
+        let after = map.falling.as_ref().map(|falling| falling.turns);
+        assert!(after.is_some_and(|turns| fitting.contains(&turns)));
+        Ok(())
+    }
+
+    #[test]
+    fn with_no_room_left_to_draw_a_room_in_play_is_picked_to_fall_to() -> TestResult {
+        let mut game = three_players()?;
+        // Use up every room that could be drawn for the basement.
+        while game
+            .3
+            .house
+            .draw_anywhere(Area::Basement, &mut game.2)
+            .is_some()
+        {}
+        elevator_doing(
+            &mut game,
+            data::Effect::Fall {
+                area: Area::Basement,
+            },
+        )?;
+        let (data, table, rng, map) = &mut game;
+        map.answer(Answer::Roll, rng);
+        let basement = cards::Target::Room {
+            area: Some(Area::Basement),
+            optional: false,
+        };
+        assert_eq!(map.targeting(), Some(basement));
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        assert!(map.targeting().is_some());
+        let landing = (Area::Basement, Pos::ORIGIN);
+        point_at(map, landing.0, landing.1)?;
+        map.click(data, table, rng, VIEWPORT)?;
+        assert_eq!(map.room_of(0), Some(landing));
         Ok(())
     }
 

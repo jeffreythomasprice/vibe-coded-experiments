@@ -223,6 +223,81 @@ fn nothing_can_be_drawn_for_a_spot_nothing_fits() -> TestResult {
 }
 
 #[test]
+fn a_room_drawn_to_be_put_anywhere_fits_somewhere_and_goes_where_told() -> TestResult {
+    let data = data()?;
+    let mut rng = rng();
+    let mut house = house(&data, &[Side::East])?;
+    // Drawn from the end: the room for the basement is passed over.
+    house.deck = vec![
+        tile(
+            "abandoned_room",
+            &[Area::GroundFloor],
+            &[Side::West, Side::North],
+        ),
+        tile("crypt", &[Area::Basement], &[Side::North]),
+    ];
+    let drawn = house
+        .draw_anywhere(Area::GroundFloor, &mut rng)
+        .ok_or("nothing drawn")?;
+    assert_eq!(drawn.room, "abandoned_room");
+    assert_eq!(house.discard_len(), 1);
+    let spots = house.spots_in(&drawn, Area::GroundFloor);
+    assert_eq!(spots.len(), 1);
+    let (pos, turns) = spots[0];
+    assert_eq!(pos, EAST_OF_START);
+    assert!(
+        house
+            .fitting_turns(&drawn, Area::GroundFloor, pos)
+            .contains(&turns)
+    );
+    // Nowhere else, and not turned so that no door meets.
+    let nowhere = Pos { x: 5, y: 5 };
+    assert!(
+        house
+            .fitting_turns(&drawn, Area::GroundFloor, nowhere)
+            .is_empty()
+    );
+    let bad = (0..4).find(|turns| {
+        !house
+            .fitting_turns(&drawn, Area::GroundFloor, pos)
+            .contains(turns)
+    });
+    let bad = bad.ok_or("every turn fits")?;
+    let refused = house.place_in(
+        &data,
+        &drawn,
+        Placement {
+            area: Area::GroundFloor,
+            pos,
+            turns: bad,
+        },
+        &mut rng,
+    );
+    assert!(matches!(refused, Err(HouseError::Illegal(_))));
+    house.place_in(
+        &data,
+        &drawn,
+        Placement {
+            area: Area::GroundFloor,
+            pos,
+            turns,
+        },
+        &mut rng,
+    )?;
+    assert_eq!(house.find("abandoned_room"), Some((Area::GroundFloor, pos)));
+    Ok(())
+}
+
+#[test]
+fn nothing_is_drawn_to_be_put_anywhere_when_nothing_fits() -> TestResult {
+    let data = data()?;
+    let mut house = house(&data, &[Side::East])?;
+    house.deck = vec![tile("crypt", &[Area::Basement], &[Side::North])];
+    assert!(house.draw_anywhere(Area::GroundFloor, &mut rng()).is_none());
+    Ok(())
+}
+
+#[test]
 fn the_game_ends_when_no_rooms_are_left() -> TestResult {
     let data = data()?;
     let mut house = house(&data, &[Side::East])?;

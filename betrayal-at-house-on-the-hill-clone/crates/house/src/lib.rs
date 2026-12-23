@@ -65,14 +65,6 @@ pub struct Placement {
     pub turns: u8,
 }
 
-/// A room put down by [`House::place_anywhere`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fell {
-    pub pos: Pos,
-    /// The other rooms that were made again, for stairs to it.
-    pub changed: Vec<(Area, Pos)>,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum HouseError {
     #[error("no room will ever fit there")]
@@ -352,15 +344,24 @@ impl House {
             .collect()
     }
 
-    /// Draws rooms until one fits somewhere on the board of `area`, discarding the rest,
-    /// and puts it down at a random such place. `None` if no room left fits anywhere.
-    /// Also returns the other rooms that were made again.
-    pub fn place_anywhere(
-        &mut self,
-        data: &GameData,
-        area: Area,
-        rng: &mut fastrand::Rng,
-    ) -> Result<Option<Fell>, HouseError> {
+    /// The ways of turning `tile` that fit at `pos` on the board of `area`, if it is a
+    /// place next to a placed room. Clockwise quarter turns, in order.
+    pub fn fitting_turns(&self, tile: &Tile, area: Area, pos: Pos) -> Vec<u8> {
+        let Some(board) = self.board(area) else {
+            return Vec::new();
+        };
+        if !tile.areas.contains(&area) || !board.openings().contains(&pos) {
+            return Vec::new();
+        }
+        (0..4)
+            .filter(|&turns| board.accepts(pos, &tile.turned(turns)))
+            .collect()
+    }
+
+    /// Draws rooms until one fits somewhere on the board of `area`, discarding the rest.
+    /// The room is not put down: that is for [`Self::place_in`], at a place from
+    /// [`Self::spots_in`]. `None` if no room left fits anywhere.
+    pub fn draw_anywhere(&mut self, area: Area, rng: &mut fastrand::Rng) -> Option<Tile> {
         loop {
             let tile = if let Some(tile) = self.deck.pop() {
                 tile
@@ -373,16 +374,30 @@ impl House {
                 rng.shuffle(&mut self.deck);
                 continue;
             } else {
-                return Ok(None);
+                return None;
             };
-            let spots = self.spots_in(&tile, area);
-            let Some(&(pos, turns)) = rng.choice(&spots) else {
+            if self.spots_in(&tile, area).is_empty() {
                 self.discard.push(tile);
                 continue;
-            };
-            let changed = self.put(data, tile.turned(turns), area, pos, rng)?;
-            return Ok(Some(Fell { pos, changed }));
+            }
+            return Some(tile);
         }
+    }
+
+    /// Puts a tile that was drawn by [`Self::draw_anywhere`] down at `pos` on the board of
+    /// `area`, turned, wherever it fits. Returns the other rooms that were made again.
+    pub fn place_in(
+        &mut self,
+        data: &GameData,
+        tile: &Tile,
+        placement: Placement,
+        rng: &mut fastrand::Rng,
+    ) -> Result<Vec<(Area, Pos)>, HouseError> {
+        let Placement { area, pos, turns } = placement;
+        if !self.fitting_turns(tile, area, pos).contains(&(turns % 4)) {
+            return Err(HouseError::Illegal(placement));
+        }
+        self.put(data, tile.turned(turns), area, pos, rng)
     }
 
     /// Gives back a drawn tile that was not used, to be drawn again some time.

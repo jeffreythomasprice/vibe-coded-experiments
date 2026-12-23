@@ -42,7 +42,7 @@ pub fn describe(effect: &Effect) -> String {
         Effect::LoseItem => "lose an item".to_owned(),
         Effect::Move { to } => match to {
             Destination::RandomRoom => "go to another room on this floor",
-            Destination::Basement => "fall to the basement",
+            Destination::Basement => "fall to a room of your choice in the basement",
             Destination::Choose => "go to any room on this floor",
         }
         .to_owned(),

@@ -16,6 +16,8 @@ const PAN_SPEED: f32 = 900.0;
 pub struct CameraController {
     camera: Camera,
     content: Rect,
+    /// Where the view is gliding to, and how fast in world pixels a second.
+    glide: Option<(Vec2, f32)>,
 }
 
 impl CameraController {
@@ -27,6 +29,7 @@ impl CameraController {
                 zoom: 1.0,
             },
             content,
+            glide: None,
         }
     }
 
@@ -56,6 +59,7 @@ impl CameraController {
     /// Multiplies the zoom by `factor`, keeping the world point at the screen position
     /// `anchor` where it is, as far as the pan limits allow.
     pub fn zoom_by(&mut self, factor: f32, anchor: Vec2, viewport: Vec2) {
+        self.glide = None;
         let held = self.camera.screen_to_world(anchor, viewport);
         let (min, max) = self.zoom_limits(viewport);
         self.camera.zoom = (self.camera.zoom * factor).clamp(min, max);
@@ -65,12 +69,16 @@ impl CameraController {
 
     /// Moves the content with a pointer that moved by `delta` device pixels.
     pub fn drag(&mut self, delta: Vec2, viewport: Vec2) {
+        self.glide = None;
         self.camera.center -= delta / self.camera.zoom;
         self.clamp(viewport);
     }
 
     /// Moves the view towards `direction` for `dt` seconds.
     pub fn pan(&mut self, direction: Vec2, dt: f32, viewport: Vec2) {
+        if direction != Vec2::ZERO {
+            self.glide = None;
+        }
         let step = direction.normalize_or_zero() * PAN_SPEED * dt;
         self.camera.center += step / self.camera.zoom;
         self.clamp(viewport);
@@ -78,8 +86,41 @@ impl CameraController {
 
     /// Looks at `world`, or as near to it as the limits allow.
     pub fn center_on(&mut self, world: Vec2, viewport: Vec2) {
+        self.glide = None;
         self.camera.center = world;
         self.clamp(viewport);
+    }
+
+    /// Starts moving the view to `world` at `speed` world pixels a second, which
+    /// [`Self::update`] carries on. Any move by hand or jump to somewhere else ends it.
+    pub fn glide_to(&mut self, world: Vec2, speed: f32) {
+        self.glide = Some((world, speed));
+    }
+
+    /// Whether the view is still on its way somewhere.
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// Carries a glide on for `dt` seconds. It ends on arrival, or where the limits stop
+    /// the view short of its goal.
+    pub fn update(&mut self, dt: f32, viewport: Vec2) {
+        let Some((goal, speed)) = self.glide else {
+            return;
+        };
+        let before = self.camera.center;
+        let left = goal - before;
+        let step = speed * dt;
+        if left.length() <= step {
+            self.camera.center = goal;
+            self.glide = None;
+        } else {
+            self.camera.center = before + left.normalize_or_zero() * step;
+        }
+        self.clamp(viewport);
+        if step > 0.0 && self.camera.center.abs_diff_eq(before, 1e-3) {
+            self.glide = None;
+        }
     }
 
     /// Brings the zoom and position back within their limits: the view stays inside the
@@ -205,6 +246,54 @@ mod tests {
         controller.drag(vec2(30.0, -20.0), VIEWPORT);
         let after = controller.camera().world_to_screen(Vec2::ZERO, VIEWPORT);
         assert!((after - before).abs_diff_eq(vec2(30.0, -20.0), 1.0));
+    }
+
+    #[test]
+    fn gliding_arrives_without_overshooting() {
+        let mut controller = controller();
+        controller.zoom_by(4.0, VIEWPORT / 2.0, VIEWPORT);
+        controller.center_on(vec2(500.0, 500.0), VIEWPORT);
+        controller.glide_to(vec2(700.0, 500.0), 100.0);
+        controller.update(1.0, VIEWPORT);
+        assert_eq!(controller.camera().center, vec2(600.0, 500.0));
+        assert!(controller.gliding());
+        controller.update(5.0, VIEWPORT);
+        assert_eq!(controller.camera().center, vec2(700.0, 500.0));
+        assert!(!controller.gliding());
+    }
+
+    #[test]
+    fn a_glide_stops_where_the_limits_do() {
+        let mut controller = controller();
+        controller.zoom_by(4.0, VIEWPORT / 2.0, VIEWPORT);
+        controller.center_on(vec2(1300.0, 500.0), VIEWPORT);
+        controller.glide_to(vec2(1600.0, 500.0), 100.0);
+        for _ in 0..10 {
+            controller.update(1.0, VIEWPORT);
+        }
+        // Half of the 400 by 300 view in from the edge.
+        assert_eq!(controller.camera().center, vec2(1400.0, 500.0));
+        assert!(!controller.gliding());
+    }
+
+    #[test]
+    fn taking_hold_ends_a_glide() {
+        for hold in 0..3 {
+            let mut controller = controller();
+            controller.zoom_by(4.0, VIEWPORT / 2.0, VIEWPORT);
+            controller.glide_to(vec2(1000.0, 900.0), 100.0);
+            match hold {
+                0 => controller.drag(vec2(1.0, 0.0), VIEWPORT),
+                1 => controller.pan(vec2(1.0, 0.0), 0.01, VIEWPORT),
+                _ => controller.center_on(vec2(600.0, 600.0), VIEWPORT),
+            }
+            assert!(!controller.gliding(), "{hold}");
+        }
+        // Standing still with nothing held does not.
+        let mut controller = controller();
+        controller.glide_to(vec2(1000.0, 900.0), 100.0);
+        controller.pan(Vec2::ZERO, 0.01, VIEWPORT);
+        assert!(controller.gliding());
     }
 
     #[test]

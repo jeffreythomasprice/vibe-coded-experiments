@@ -83,7 +83,7 @@
       ]
     },
     "Destination": {
-      "description": "Where a card sends a character: a random room on their board, a random room of the basement, or a placed room they pick on their board.",
+      "description": "Where a card sends a character: a random room on their board, a placed room of the basement that they pick, or a placed room they pick on their board.",
       "type": "string",
       "enum": [
         "random_room",
@@ -377,7 +377,7 @@
           }
         },
         {
-          "description": "Falls to a new room drawn onto the board of this area, where it fits.",
+          "description": "Falls to a new room drawn for the board of this area, which the player puts down where it fits. With no room left to draw, they pick one that is there.",
           "type": "object",
           "additionalProperties": false,
           "required": [

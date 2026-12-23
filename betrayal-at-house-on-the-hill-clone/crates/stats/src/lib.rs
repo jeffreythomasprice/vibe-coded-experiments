@@ -155,7 +155,12 @@ impl Stats {
 
     /// Whether any stat has run out.
     pub fn is_dead(&self) -> bool {
-        Stat::ALL.into_iter().any(|stat| self.get(stat).is_dead())
+        self.dead_stat().is_some()
+    }
+
+    /// The first stat that has run out, if any.
+    pub fn dead_stat(&self) -> Option<Stat> {
+        Stat::ALL.into_iter().find(|&stat| self.get(stat).is_dead())
     }
 }
 

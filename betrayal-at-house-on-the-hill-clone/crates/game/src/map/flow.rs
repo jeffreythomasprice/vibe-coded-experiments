@@ -10,11 +10,12 @@ use data::{
     Area, CardKind, Destination, Effect, Fixture, GameData, Hindrance, ItemUse, Trigger, Who,
 };
 use glam::{Vec2, vec2};
-use house::{Fell, Location, Pos};
+use house::{Location, Placement, Pos, Tile};
 
+use super::reveal::NOTICE_TIME;
 use super::{Map, Member, Reveal};
 use crate::gfx::{SpriteTable, TILE};
-use crate::layout::Layout;
+use crate::layout::{Layout, ROOM};
 use crate::ui::dice::DiceRoll;
 use crate::ui::{self, layout, ui_scale};
 
@@ -31,6 +32,14 @@ pub(crate) struct Lasting<T> {
     /// picture of their own.
     pub printed: bool,
     pub rule: T,
+}
+
+/// A room drawn for someone to fall into, which the player is putting down.
+#[derive(Debug, Clone)]
+pub(crate) struct Falling {
+    pub tile: Tile,
+    /// How far it is turned, in clockwise quarter turns.
+    pub turns: u8,
 }
 
 /// How much of a wall cell a room effect's picture fills, so it never reaches the next cell.
@@ -356,6 +365,97 @@ impl Map {
             self.carry_out(command, drawer, rng);
         }
         self.bury();
+        self.prepare_pick(rng);
+    }
+
+    /// Gets ready for what the open card wants picked. A room that was to move, with
+    /// nowhere that it can: it stays, and the card says so. A fall into a new room draws
+    /// it, and brings the view to where it can go; with none left to draw, the card asks
+    /// for a room that is there instead.
+    fn prepare_pick(&mut self, rng: &mut fastrand::Rng) {
+        let member = self.card.as_ref().and_then(|card| card.resolution.member());
+        match self.targeting() {
+            Some(Target::Spot(areas)) => {
+                let Some(here) = member.and_then(|member| self.room_of(member)) else {
+                    return;
+                };
+                let from = self.spot_source(here);
+                if self.house.spots_for(from, &areas).is_empty() {
+                    self.answer(Answer::Nowhere, rng);
+                }
+            }
+            Some(Target::NewRoom(area)) if self.falling.is_none() => {
+                let Some(tile) = self.house.draw_anywhere(area, rng) else {
+                    self.answer(Answer::Nowhere, rng);
+                    return;
+                };
+                let spots = self.house.spots_in(&tile, area);
+                let turns = spots.first().map_or(0, |&(_, turns)| turns);
+                let layout = Layout::new(&self.house);
+                if let Some(column) = layout.column(area) {
+                    let centers: Vec<Vec2> = spots
+                        .iter()
+                        .map(|&(pos, _)| column.origin(pos) + Vec2::splat(ROOM / 2.0))
+                        .collect();
+                    let sum: Vec2 = centers.iter().copied().sum();
+                    self.camera
+                        .glide_to(sum / centers.len().max(1) as f32, super::GLIDE_SPEED);
+                }
+                self.falling = Some(Falling { tile, turns });
+            }
+            _ => {}
+        }
+    }
+
+    /// Turns the room just drawn, or the one that is to be fallen into.
+    pub(super) fn turn_either(&mut self, quarter_turns: u8, viewport: Vec2) {
+        if self.falling.is_some() {
+            self.turn_falling(quarter_turns, viewport);
+        } else {
+            self.turn_drawn(quarter_turns);
+        }
+    }
+
+    /// Turns the room to be fallen into to the next way that fits where the pointer is,
+    /// or else anywhere.
+    fn turn_falling(&mut self, quarter_turns: u8, viewport: Vec2) {
+        let (Some(Target::NewRoom(area)), Some(falling)) = (self.targeting(), &self.falling) else {
+            return;
+        };
+        let layout = Layout::new(&self.house);
+        let over = self
+            .pointer_on_map(viewport)
+            .map(|at| self.camera().screen_to_world(at, viewport))
+            .and_then(|world| layout.pick(world))
+            .filter(|&(on, _)| on == area)
+            .map(|(_, pos)| self.house.fitting_turns(&falling.tile, area, pos))
+            .filter(|fitting| !fitting.is_empty());
+        let fitting = over.unwrap_or_else(|| {
+            let openings = self.house.board(area).map(|board| board.openings());
+            openings
+                .into_iter()
+                .flatten()
+                .flat_map(|pos| self.house.fitting_turns(&falling.tile, area, pos))
+                .collect()
+        });
+        let next = (1..4)
+            .map(|step| (falling.turns + quarter_turns * step) % 4)
+            .find(|turns| fitting.contains(turns));
+        if let (Some(turns), Some(falling)) = (next, &mut self.falling) {
+            falling.turns = turns;
+        }
+    }
+
+    /// How the room to be fallen into would lie at `pos`: as it is turned if it fits
+    /// so, else the first way that does.
+    pub(crate) fn falling_turns_at(&self, area: Area, pos: Pos) -> Option<u8> {
+        let falling = self.falling.as_ref()?;
+        let fitting = self.house.fitting_turns(&falling.tile, area, pos);
+        if fitting.contains(&falling.turns) {
+            Some(falling.turns)
+        } else {
+            fitting.first().copied()
+        }
     }
 
     /// Passes a player's decision to the open card.
@@ -472,13 +572,13 @@ impl Map {
                 }
             }
             CommandKind::MoveToRoom(room) => self.move_to_room(member, &room, rng),
-            CommandKind::Fall(area) => self.fall(member, area, rng),
         }
     }
 
     /// Marks as dead anyone whose stats have run out. They leave the board and the turn
     /// order, but what they had can still be looked at.
     pub(super) fn bury(&mut self) {
+        let mut deaths = Vec::new();
         for index in 0..self.party.len() {
             let Some(member) = self.party.get_mut(index) else {
                 continue;
@@ -487,6 +587,11 @@ impl Map {
                 continue;
             }
             tracing::info!(name = %member.character.name, "has died");
+            let name = &member.character.name;
+            deaths.push(match member.stats.dead_stat() {
+                Some(stat) => format!("{name} has died: {} ran out", stat.name()),
+                None => format!("{name} has died"),
+            });
             member.dead = true;
             member.conditions.clear();
             for id in member.inventory.ids() {
@@ -496,6 +601,15 @@ impl Map {
             self.queue.retain(|source| match source {
                 Source::Draw { member, .. } | Source::Face { member, .. } => *member != index,
             });
+        }
+        // Said on the card, and after it is put away, on the status line.
+        for death in &deaths {
+            if let Some(card) = &mut self.card {
+                card.resolution.note(death.clone());
+            }
+        }
+        if !deaths.is_empty() {
+            self.notice = Some((deaths.join(". "), NOTICE_TIME));
         }
     }
 
@@ -596,22 +710,22 @@ impl Map {
         }
     }
 
-    /// The member falls into a new room, drawn onto the board of `area` where it fits.
-    /// With nowhere for one to go, they land in a room that is there.
-    pub(super) fn fall(&mut self, member: usize, area: Area, rng: &mut fastrand::Rng) {
-        match self.house.place_anywhere(&self.data, area, rng) {
-            Ok(Some(Fell { pos, changed })) => {
-                self.made_again(area, &changed, rng);
-                self.add_rules(area, pos);
-                self.drop_into(member, area, pos, rng);
-                self.discover(member, area, pos);
-                if member == self.active && self.room_has_card(&self.room_name(area, pos)) {
-                    self.moves_left = 0;
-                    self.lingering = true;
-                }
-            }
-            Ok(None) => self.move_member(member, Destination::Basement, rng),
-            Err(error) => tracing::warn!(%error, "cannot fall to a new room"),
+    /// The member has fallen into the new room just put down at `pos`.
+    fn landed(
+        &mut self,
+        member: usize,
+        area: Area,
+        pos: Pos,
+        changed: &[(Area, Pos)],
+        rng: &mut fastrand::Rng,
+    ) {
+        self.made_again(area, changed, rng);
+        self.add_rules(area, pos);
+        self.drop_into(member, area, pos, rng);
+        self.discover(member, area, pos);
+        if member == self.active && self.room_has_card(&self.room_name(area, pos)) {
+            self.moves_left = 0;
+            self.lingering = true;
         }
     }
 
@@ -825,17 +939,41 @@ impl Map {
         };
         let layout = Layout::new(&self.house);
         match self.targeting() {
-            Some(Target::Room) => {
+            Some(Target::Room { area: onto, .. }) => {
+                let on = onto.unwrap_or(here.0);
                 let picked = layout.pick(world).filter(|&(area, pos)| {
                     let board = self.house.board(area);
-                    area == here.0 && board.is_some_and(|board| board.room(pos).is_some())
+                    area == on && board.is_some_and(|board| board.room(pos).is_some())
                 });
                 let Some((area, pos)) = picked else {
                     return;
                 };
-                if let Some(target) = self.cell_in(index, area, pos, rng) {
+                if onto.is_some() {
+                    // Another floor is fallen to, not walked to.
+                    self.drop_into(index, area, pos, rng);
+                } else if let Some(target) = self.cell_in(index, area, pos, rng) {
                     self.send(index, target);
                     self.arrive(index, area, pos);
+                }
+            }
+            Some(Target::NewRoom(area)) => {
+                let picked = layout
+                    .pick(world)
+                    .filter(|&(on, _)| on == area)
+                    .and_then(|(_, pos)| Some((pos, self.falling_turns_at(area, pos)?)));
+                let (Some((pos, turns)), Some(falling)) = (picked, self.falling.clone()) else {
+                    return;
+                };
+                let placement = Placement { area, pos, turns };
+                match self.house.place_in(data, &falling.tile, placement, rng) {
+                    Ok(changed) => {
+                        self.falling = None;
+                        self.landed(index, area, pos, &changed, rng);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot put the room there");
+                        return;
+                    }
                 }
             }
             Some(Target::Doorway) => {
@@ -947,6 +1085,7 @@ impl Map {
             {
                 member.mob.teleport(target);
                 member.entered_by = None;
+                self.look.get_or_insert(index);
             }
         }
         self.made_again(to.0, changed, rng);
