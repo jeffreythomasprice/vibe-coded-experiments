@@ -15,11 +15,13 @@ grand_staircase = "A wide wooden staircase with curved banisters, seen from the 
 wall_sconce = "An iron wall bracket holding one thick lit candle with a bright orange flame and dripping wax. No wall behind it."
 blocked_door = "A wide, low double wooden doorway nailed shut with several rough planks crossed over it, with visible nail heads. Seen flat from the front, filling the whole width. Only the door and planks, no wall or bricks around it."
 # card icons
-skeleton_key = "A chunky dark iron key with a very thick shaft, two large square teeth and a big white skull as its bow."
-planchette = "A solid flat brown wooden heart shape, point upward, with one round glass lens in the middle. A plain smooth surface with no stripes."
-whispering_choir = "Three separate pale blue ghost heads side by side, each with two black eyes and a round open black mouth."
-falling_plaster = "Several large jagged white chunks of ceiling tumbling downward with small motion lines above them. No paper or sheet."
-scrawled_note = "A torn yellow paper pinned with a nail, covered in a few jagged black zigzag lines. Absolutely no letters or words."
+angry_being = "A snarling monster head of dripping dark green slime, solid and opaque, with big glowing orange eyes and a wide mouth of white teeth. The whole head fills the picture."
+spider = "One big solid black spider with eight thick legs and red eyes, hanging from a single white thread. Nothing else, no background."
+something_hidden = "A brown wooden wall panel slid halfway open, showing a black alcove with one bright golden object glinting inside. Strong dark and light contrast."
+the_walls = "A lumpy wall of dark red flesh with thick veins and a deep black opening in the middle. Strong dark and light contrast."
+silence = "A large golden bell with a big bold red X across it. Only the bell and the X, no hands."
+disquieting_sounds = "A broken drinking glass with sharp white shards flying apart, with three thick yellow sound arcs on each side. No background."
+image_in_the_mirror_left_of_you = "An oval mirror in a thick dark brown frame with black glass, the words THIS WILL HELP in bright white letters on it, and a golden key being pushed into the glass."
 # textures
 riveted_iron = "Large dark grey and rust-brown iron plates joined by rows of rivets. Not bricks."
 gravel_path = "Small grey pebbles with a few dull weeds. Dark and muted, not bright."

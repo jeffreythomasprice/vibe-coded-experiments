@@ -59,6 +59,9 @@ pub enum Source {
     Draw {
         kind: CardKind,
         member: usize,
+        /// The id of the room it is for, when that is not where they will be when it is
+        /// opened.
+        room: Option<String>,
     },
     Face {
         face: Box<Face>,

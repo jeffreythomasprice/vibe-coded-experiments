@@ -70,6 +70,9 @@ The new pure rules live in `crates/rules`: `roll`, `damage`, `combat`, `haunt`, 
 
 ## Cards and items (pp. 10–12)
 
+Every card drawn is kept with its room, who drew it and what was rolled (`history.rs`), to
+be read again from the room.
+
 | Rule | | Where |
 |---|---|---|
 | Event: read, follow, discard unless ongoing | ✅ | `cards::Resolution` |

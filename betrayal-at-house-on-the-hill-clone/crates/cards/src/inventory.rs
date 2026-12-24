@@ -14,6 +14,7 @@ pub struct Item {
     /// The card's id.
     pub id: String,
     pub name: String,
+    pub flavor: String,
     pub text: String,
     pub use_: ItemUse,
     /// Whether it is an omen card rather than an item card.
@@ -137,6 +138,7 @@ impl Item {
         let (Card::Item {
             id,
             name,
+            flavor,
             text,
             use_,
             bonus,
@@ -167,6 +169,7 @@ impl Item {
         | Card::Omen {
             id,
             name,
+            flavor,
             text,
             use_,
             bonus,
@@ -200,6 +203,7 @@ impl Item {
         Some(Self {
             id: id.clone(),
             name: name.clone(),
+            flavor: flavor.clone().unwrap_or_default(),
             text: text.clone(),
             use_: *use_,
             omen,

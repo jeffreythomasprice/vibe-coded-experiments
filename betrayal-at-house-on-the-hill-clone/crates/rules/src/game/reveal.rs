@@ -392,11 +392,16 @@ impl Game {
     }
 
     /// Draws what the room has for the member who has just got into it: an event, an item
-    /// or an omen card, or nothing for a room without a symbol.
+    /// or an omen card, or nothing for a room without a symbol, which is said.
     pub(super) fn discover(&mut self, member: usize, area: Area, pos: Pos) {
         let room = self.room_name(area, pos);
-        if let Some(Some(kind)) = self.room_cards.get(&room).copied() {
-            self.queue.push_back(Source::Draw { kind, member });
+        match self.room_cards.get(&room).copied().flatten() {
+            Some(kind) => self.queue.push_back(Source::Draw {
+                kind,
+                member,
+                room: Some(room),
+            }),
+            None => self.events.push(Event::NothingDrawn { room }),
         }
     }
 

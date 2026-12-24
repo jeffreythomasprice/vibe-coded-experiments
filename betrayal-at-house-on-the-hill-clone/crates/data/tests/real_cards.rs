@@ -27,6 +27,8 @@ struct Printed {
     id: String,
     name: String,
     tag: Option<String>,
+    /// Empty for a card that prints none.
+    flavor: String,
     /// The lowest total of each row of the printed chart.
     thresholds: BTreeSet<u64>,
 }
@@ -62,6 +64,7 @@ fn printed(file: &str) -> Result<Vec<Printed>, Box<dyn Error>> {
             id: field("id").ok_or("a card without an id")?.to_owned(),
             name: field("name").ok_or("a card without a name")?.to_owned(),
             tag: field("tag").map(str::to_lowercase),
+            flavor: field("flavor").unwrap_or("").trim().to_owned(),
             thresholds,
         });
     }
@@ -227,5 +230,25 @@ fn printed_tags_agree_with_the_flags() -> Result<(), Box<dyn Error>> {
         }
     }
     assert_eq!(tagged, 8);
+    Ok(())
+}
+
+#[test]
+fn every_card_has_its_printed_flavor() -> Result<(), Box<dyn Error>> {
+    let data = data()?;
+    let mut checked = 0;
+    for (file, ..) in FILES {
+        for card in printed(file)? {
+            let id = RENAMED
+                .iter()
+                .find(|(from, _)| *from == card.id)
+                .map_or(card.id.as_str(), |(_, to)| *to);
+            let json = serde_json::to_value(data.card(id).ok_or("missing")?)?;
+            let have = json.get("flavor").and_then(Value::as_str).unwrap_or("");
+            assert_eq!(have, card.flavor, "{id}");
+            checked += usize::from(!have.is_empty());
+        }
+    }
+    assert_eq!(checked, 78);
     Ok(())
 }

@@ -68,7 +68,7 @@ const NAMED_FROM: f32 = 40.0;
 const ICON: f32 = 16.0;
 
 const HELP: &str = "Click a room: move there  Click a space: place room  Space: end turn  \
-    Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan  Click a portrait: stats and \
+    Q/E: turn  Wheel or -/=: zoom  Right-drag/arrows: pan  Right-click a room: its text and cards  Click a portrait: stats and \
     items  Esc: close";
 
 /// The text shown for what the pointer is over.
@@ -109,6 +109,11 @@ impl Screen {
         }
     }
 
+    /// The size of the screen in device pixels.
+    pub(crate) fn viewport(&self) -> Vec2 {
+        self.viewport
+    }
+
     /// Where a world point shows.
     fn at(&self, world: Vec2) -> Vec2 {
         (self.camera.world_to_screen(world, self.viewport) / self.scale).round()
@@ -122,27 +127,12 @@ impl Screen {
 
 /// One of the interface's icons over the stats, with the `origin` part of it at `at`.
 fn icon(list: &mut DrawList, id: SpriteId, at: Vec2, origin: Vec2, tint: Color) {
-    let Some(size) = list.sprite_size(id) else {
-        return;
-    };
-    let mut sprite = Sprite::new(id, at);
-    sprite.scale = Vec2::splat(ICON) / size;
-    sprite.origin = origin;
-    sprite.tint = tint;
-    sprite.layer = PANEL_LAYER;
-    list.sprite(sprite);
+    widgets::icon(list, id, at, origin, ICON, tint, PANEL_LAYER);
 }
 
-fn outline(list: &mut DrawList, min: Vec2, size: f32, width: f32, color: Color, layer: i32) {
-    let corners = [
-        min,
-        min + vec2(size, 0.0),
-        min + vec2(size, size),
-        min + vec2(0.0, size),
-    ];
-    for (i, &from) in corners.iter().enumerate() {
-        list.line(from, corners[(i + 1) % 4], width, color, layer);
-    }
+/// A square outline of `side` and line `width` with its corner at `min`.
+fn outline(list: &mut DrawList, min: Vec2, side: f32, width: f32, color: Color, layer: i32) {
+    widgets::outline_with(list, rect(min, Vec2::splat(side)), width, color, layer);
 }
 
 /// What each door of a room that would go at `pos` would lead to.
@@ -217,6 +207,7 @@ impl Map {
             hover.draw(ui, self.font, screen);
         }
         self.draw_card(ui, screen);
+        self.draw_reading(ui, screen);
         self.draw_fight(ui, screen);
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;
@@ -688,7 +679,7 @@ impl Map {
                 [200, 40, 40, 255]
             };
             let min = middle - size / 2.0;
-            ui.rect(min, size, color, UI_LAYER);
+            widgets::fill(ui, rect(min, size), color, UI_LAYER);
             let mut text = if each.monster.stunned {
                 format!("{}S", each.monster.token)
             } else {
@@ -712,7 +703,7 @@ impl Map {
                 continue;
             };
             let min = middle - size / 2.0;
-            ui.rect(min, size, [60, 90, 160, 255], UI_LAYER);
+            widgets::fill(ui, rect(min, size), [60, 90, 160, 255], UI_LAYER);
             let count = self.game.pile_at(area, pos).len();
             ui.text(
                 self.font,
@@ -770,18 +761,9 @@ impl Map {
             let start = top + vec2(STAT_NAMES + TRACK_STEP / 2.0, 18.0);
             self.draw_track(ui, start, member.stats.get(stat), look.color);
         }
-        if let Some(mut at) = panel.conditions {
-            for condition in &member.conditions {
-                ui.text(
-                    self.font,
-                    &condition.name,
-                    at,
-                    1.0,
-                    theme::DANGER,
-                    PANEL_LAYER,
-                );
-                at.y += 10.0;
-            }
+        if let Some(at) = panel.conditions {
+            let names: Vec<String> = member.conditions.iter().map(|c| c.name.clone()).collect();
+            ui::lines(ui, self.font, &names, at, theme::DANGER, PANEL_LAYER);
         }
         let pointer = self.cursor.map(|at| at / screen.scale);
         let mut hovered = None;
@@ -859,9 +841,7 @@ impl Map {
 
     fn draw_minimap(&self, ui: &mut DrawList, screen: &Screen, layout: &Layout) {
         let minimap = self.minimap(screen.viewport);
-        let pad = Vec2::splat(MINIMAP_PAD);
-        let panel = minimap.rect.size() + 2.0 * pad;
-        ui.rect(minimap.rect.min - pad, panel, BACKING, UI_LAYER);
+        widgets::border(ui, minimap.rect, MINIMAP_PAD, BACKING, UI_LAYER);
         let fill = |ui: &mut DrawList, min: Vec2, max: Vec2, color| {
             let (min, max) = (minimap.to_map(min), minimap.to_map(max));
             ui.rect(min, max - min, color, UI_LAYER);
@@ -915,17 +895,12 @@ impl Map {
                 3.0
             };
             let min = (minimap.to_map(spot.center()) - side / 2.0).round();
-            let edge = Vec2::ONE;
-            let framed = Vec2::splat(side) + 2.0 * edge;
-            ui.rect(min - edge, framed, MARK_EDGE, UI_LAYER);
-            ui.rect(min, Vec2::splat(side), look.color, UI_LAYER);
+            let mark = rect(min, Vec2::splat(side));
+            widgets::border(ui, mark, 1.0, MARK_EDGE, UI_LAYER);
+            widgets::fill(ui, mark, look.color, UI_LAYER);
         }
         let view = minimap.view(screen.camera, screen.viewport);
-        let [a, b] = [view.min, view.max];
-        let corners = [a, vec2(b.x, a.y), b, vec2(a.x, b.y)];
-        for (i, &from) in corners.iter().enumerate() {
-            ui.line(from, corners[(i + 1) % 4], 1.0, WHITE, UI_LAYER);
-        }
+        widgets::outline(ui, view, WHITE, UI_LAYER);
     }
 
     /// How far right the status at the top may reach: short of the minimap and its panel.
@@ -1046,24 +1021,27 @@ impl Map {
             // Whose turn it is, and who the pointer is on, stand out in their color.
             let marked = index == self.game.active || hovered == Some(index);
             let (edge, color) = if marked {
-                (Vec2::splat(4.0), lighten(look.color, 0.3))
+                (4.0, lighten(look.color, 0.3))
             } else {
-                (Vec2::splat(2.0), look.color)
+                (2.0, look.color)
             };
-            ui.rect(min - edge, Vec2::splat(size) + 2.0 * edge, color, UI_LAYER);
+            widgets::border(ui, rect(min, Vec2::splat(size)), edge, color, UI_LAYER);
             let mut portrait = Sprite::new(look.character.portrait, min);
             portrait.scale = Vec2::splat(size / PORTRAIT);
             portrait.layer = UI_LAYER;
             ui.sprite(portrait);
-            if member.dead
-                && let Some(natural) = ui.sprite_size(self.skull)
-            {
-                let shown = size * 0.6;
-                let mut skull = Sprite::new(self.skull, min + Vec2::splat(size / 2.0));
-                skull.origin = vec2(0.5, 0.5);
-                skull.scale = Vec2::splat(shown) / natural;
-                skull.layer = UI_LAYER;
-                ui.sprite(skull);
+            if member.dead {
+                let middle = min + Vec2::splat(size / 2.0);
+                let tint = WHITE;
+                widgets::icon(
+                    ui,
+                    self.skull,
+                    middle,
+                    vec2(0.5, 0.5),
+                    size * 0.6,
+                    tint,
+                    UI_LAYER,
+                );
             }
         }
         let under_active = vec2(8.0 + PORTRAIT / 2.0, 8.0 + PORTRAIT + 5.0);
@@ -1079,30 +1057,29 @@ impl Map {
             .looks
             .get(self.game.active)
             .map_or(WHITE, |member| lighten(member.color, 0.3));
-        for (row, line) in name.iter().enumerate() {
-            let at = vec2(left, name_top + 10.0 * row as f32);
-            ui.text(self.font, line, at, 1.0, name_color, UI_LAYER);
-        }
-        for (row, line) in lines.iter().enumerate() {
-            let at = vec2(8.0, below + 10.0 * scale * row as f32);
-            ui.text(self.font, line, at, scale, WHITE, UI_LAYER);
-        }
-        for (row, line) in counts.iter().enumerate() {
-            let at = vec2(8.0, text + 10.0 * row as f32);
-            ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
-        }
+        ui::lines(
+            ui,
+            self.font,
+            &name,
+            vec2(left, name_top),
+            name_color,
+            UI_LAYER,
+        );
+        ui::scaled_lines(
+            ui,
+            self.font,
+            &lines,
+            vec2(8.0, below),
+            scale,
+            WHITE,
+            UI_LAYER,
+        );
+        ui::lines(ui, self.font, &counts, vec2(8.0, text), WHITE, UI_LAYER);
 
         let help = wrap(ui.table(), self.font, HELP, 1.0, size.x - 16.0);
         let top = size.y - 10.0 * help.len() as f32 - 6.0;
-        ui.rect(
-            vec2(0.0, top - 6.0),
-            vec2(size.x, size.y - top + 6.0),
-            BACKING,
-            UI_LAYER,
-        );
-        for (row, line) in help.iter().enumerate() {
-            let at = vec2(8.0, (top + 10.0 * row as f32).round());
-            ui.text(self.font, line, at, 1.0, WHITE, UI_LAYER);
-        }
+        let backing = rect(vec2(0.0, top - 6.0), vec2(size.x, size.y - top + 6.0));
+        widgets::fill(ui, backing, BACKING, UI_LAYER);
+        ui::lines(ui, self.font, &help, vec2(8.0, top), WHITE, UI_LAYER);
     }
 }

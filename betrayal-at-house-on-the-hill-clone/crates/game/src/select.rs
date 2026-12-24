@@ -8,7 +8,8 @@ use glam::{Vec2, vec2};
 
 use crate::colors::{base, darken, lighten, shaded};
 use crate::gfx::{Color, DrawList, FontId, Sprite, SpriteId, SpriteTable, WHITE};
-use crate::ui::widgets::{Button, Style};
+use crate::ui::layout::rect;
+use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{UI_LAYER, contains, label, ui_scale, wrap};
 
 const TITLE: &str = "Choose who will enter the house";
@@ -195,13 +196,9 @@ impl CharacterSelect {
             } else {
                 darken(color, UNSELECTED_DARKEN)
             };
-            let width = Vec2::splat(if selected { 4.0 } else { 2.0 });
-            ui.rect(
-                corner - width,
-                Vec2::splat(PORTRAIT) + 2.0 * width,
-                edge,
-                UI_LAYER,
-            );
+            let width = if selected { 4.0 } else { 2.0 };
+            let frame = rect(corner, Vec2::splat(PORTRAIT));
+            widgets::border(ui, frame, width, edge, UI_LAYER);
             let mut portrait = Sprite::new(entry.portrait, corner);
             portrait.layer = UI_LAYER;
             if !selected && !hovered(cell) {
@@ -212,9 +209,8 @@ impl CharacterSelect {
             let middle = cell.min.x + CELL.x / 2.0;
             let name = wrap(ui.table(), self.font, &entry.name, 1.0, CELL.x - 8.0);
             for (row, line) in name.iter().enumerate() {
-                let x = middle - ui.text_width(self.font, line, 1.0) / 2.0;
                 let y = corner.y + PORTRAIT + 8.0 + 10.0 * row as f32;
-                ui.text(self.font, line, vec2(x, y).round(), 1.0, WHITE, UI_LAYER);
+                widgets::text_centered(ui, self.font, line, vec2(middle, y), 1.0, WHITE, UI_LAYER);
             }
         }
 

@@ -12,6 +12,7 @@ pub mod map;
 mod map_view;
 mod minimap;
 mod panel_view;
+mod room_card_view;
 mod room_view;
 mod select;
 mod ui;

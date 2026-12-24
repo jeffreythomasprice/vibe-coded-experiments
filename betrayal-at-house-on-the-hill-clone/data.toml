@@ -3540,6 +3540,7 @@ text = "Items dropped in a room. Anyone in the room can pick them up."
 kind = "event"
 id = "what_the"
 name = "What the ...?"
+flavor = 'As you look back the way you came, you see ... nothing. Just empty fog and mist where a room used to be.'
 text = '''Pick up the tile for the room you are in (after setting everything on it aside). Put it somewhere else on the same floor of the house so its door is attached to a different unexplored doorway (and put back everything you set aside). If there isn't an unexplored doorway on this floor, move the room to a different floor.'''
 icon = "A square room tile pulled out of fog, leaving an empty hole of swirling mist."
 effects = [
@@ -3550,6 +3551,7 @@ effects = [
 kind = "event"
 id = "rotten"
 name = "Rotten"
+flavor = '''The smell in this room, it's horrible. Smells like death, like blood. A slaughterhouse smell.'''
 text = '''You must attempt a Sanity roll:
 5+ Troubling odors, nothing more. Gain 1 Sanity.
 2-4 Lose 1 Might.
@@ -3580,6 +3582,7 @@ outcomes = [
 kind = "event"
 id = "possession"
 name = "Possession"
+flavor = 'A shadow separates from the wall. As you stand in shock, the shadow surrounds you and chills you to the core.'
 text = '''You must choose any one trait and attempt a roll for that trait:
 4+ You resist the shadow's corruption. Gain 1 in a trait of your choice.
 0-3 The shadow drains your energy. The chosen trait drops to its lowest value. (It doesn't drop to the skull.) If that trait is already at its lowest value, lower a different trait to its lowest value.'''
@@ -3598,6 +3601,7 @@ outcomes = [
 kind = "event"
 id = "a_moment_of_hope"
 name = "A Moment of Hope"
+flavor = 'Something feels strangely right about this room. Something is resisting the evil of the house.'
 text = '''Place the Blessing token in this room.
 
 Each hero rolls 1 additional die (maximum of 8 dice) on all trait rolls while in this room.'''
@@ -3610,6 +3614,7 @@ effects = [
 kind = "event"
 id = "whoops"
 name = "Whoops!"
+flavor = '''You feel a body under your foot. Before you can leap away from it, you're knocked over. A giggling voice runs away from you.'''
 text = '''Turn over all your item cards (not your omen cards) and shuffle them. The player to your right randomly discards one of them. Then turn your item cards face up again.'''
 icon = "A spilled pile of old items tumbling from a toppled shelf."
 effects = [
@@ -3620,6 +3625,7 @@ effects = [
 kind = "event"
 id = "mists_from_the_walls"
 name = "Mists from the Walls"
+flavor = 'Mists pour out from the walls. There are faces in the mist, human and ... inhuman.'
 text = '''Each explorer in the basement must attempt a Sanity roll:
 4+ The faces are tricks of light and shadow. All is well.
 1-3 Take 1 die of mental damage (and 1 additional die of damage if that explorer is in a room with an event symbol).
@@ -3643,6 +3649,7 @@ outcomes = [
 kind = "event"
 id = "debris"
 name = "Debris"
+flavor = 'Plaster falls from the walls and ceiling.'
 text = '''You must attempt a Speed roll:
 3+ You dodge the plaster. Gain 1 Speed.
 1-2 You're buried in debris. Take 1 die of physical damage.
@@ -3672,6 +3679,7 @@ condition = { freeable_by_others = { check = "might", at_least = 4, max_attempts
 kind = "event"
 id = "burning_man"
 name = "Burning Man"
+flavor = 'A man on fire runs through the room. His skin bubbles and cracks, falling away from him and leaving a fiery skull that clatters to the ground, bounces, rolls, and disappears.'
 text = '''You must attempt a Sanity roll:
 4+ You feel a little hot under the collar, but otherwise fine. Gain 1 Sanity.
 2-3 Out, out, you must get out. Put your explorer in the Entrance Hall.
@@ -3695,6 +3703,7 @@ outcomes = [
 kind = "event"
 id = "creepy_crawlies"
 name = "Creepy Crawlies"
+flavor = 'A thousand bugs spill out on your skin, under your clothes, and in your hair.'
 text = '''You must attempt a Sanity roll:
 5+ You blink, and they're gone.
 1-4 Lose 1 Sanity.
@@ -3715,6 +3724,7 @@ outcomes = [
 kind = "event"
 id = "grave_dirt"
 name = "Grave Dirt"
+flavor = 'This room is covered in a thick layer of dirt. You cough as it gets on your skin and in your lungs.'
 text = '''You must attempt a Might roll:
 4+ You shake it off. Gain 1 Might.
 0-3 Something is wrong. Keep this card. Take 1 point of physical damage at the start of each of your turns. Discard this card if an item card increases one of your traits or if you end your turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio, or Tower.'''
@@ -3736,6 +3746,7 @@ condition = { each_turn = [
 kind = "event"
 id = "it_is_meant_to_be"
 name = "It Is Meant to Be"
+flavor = 'You collapse to the floor, visions of future events pouring through your head.'
 text = '''Choose one of these 2 options:
 - You can look at the top 3 tiles or cards of any one stack. If you do, rearrange those 3 tiles or cards in any order and put them back on top. Do not tell anyone the results.
 - You can choose instead to roll 4 dice and write down the result. For one future die roll of your choice that you attempt, you can use that number instead of rolling. If that number is higher than the maximum possible result, use the maximum possible result instead.'''
@@ -3751,6 +3762,7 @@ effects = [
 kind = "event"
 id = "secret_stairs"
 name = "Secret Stairs"
+flavor = '''A horrible creaking sound echoes around you. You've discovered a secret stairwell.'''
 text = '''Put one Secret Stairs token in this room and a second Secret Stairs token in an existing room on another floor. Moving from one Secret Stairs token to the other counts as moving one space. (The stairs don't count as a space.)
 
 You can follow the stairs right now, even if you don't have any movement left. If you do follow them this turn, draw an event card in the new room.'''
@@ -3763,6 +3775,7 @@ effects = [
 kind = "event"
 id = "drip"
 name = "Drip ... Drip ... Drip ..."
+flavor = 'A rhythmic sound that needles at your brain.'
 text = '''Put the Drip token in this room.
 
 Each explorer rolls 1 fewer die (minimum of 1) on all trait rolls while in this room.'''
@@ -3775,6 +3788,9 @@ effects = [
 kind = "event"
 id = "jonahs_turn"
 name = "Jonah's Turn"
+flavor = '''Two boys are playing with a wooden top. "Would you like a turn, Jonah?" one asks.
+
+"No," says Jonah, "I want all the turns." Jonah takes the top and hits the other boy in the face. The boy falls. Jonah keeps hitting him as they fade from view.'''
 text = '''If an explorer has the Puzzle Box, that explorer discards that item and draws a replacement item for it. If this happens, you gain 1 Sanity; otherwise, you take 1 die of mental damage.'''
 icon = "A wooden spinning top on a dusty floor beside a small shoe."
 effects = [
@@ -3785,6 +3801,7 @@ effects = [
 kind = "event"
 id = "hideous_shriek"
 name = "Hideous Shriek"
+flavor = 'It starts like a whisper, but ends in a soul-rending shriek.'
 text = '''Each explorer must attempt a Sanity roll:
 4+ You resist the sound.
 1-3 Take 1 die of mental damage.
@@ -3808,6 +3825,7 @@ outcomes = [
 kind = "event"
 id = "funeral"
 name = "Funeral"
+flavor = '''You see an open coffin. You're inside it.'''
 text = '''You must attempt a Sanity roll:
 4+ You blink, and it's gone. Gain 1 Sanity.
 2-3 The vision disturbs you. Lose 1 Sanity.
@@ -3832,6 +3850,7 @@ outcomes = [
 kind = "event"
 id = "the_beckoning"
 name = "The Beckoning"
+flavor = 'Outside. You must get outside. Fly to freedom!'
 text = '''Each explorer in the Gardens, Graveyard, Tower, on the Balcony, or in a room with an outside-facing window must attempt a Sanity roll:
 3+ You back away from the ledge.
 0-2 You jump to the Patio. (If it isn't in the house, search the room stack for it, put it in the house, and shuffle that stack.) Put your explorer there and take 1 die of physical damage.
@@ -3853,6 +3872,7 @@ outcomes = [
 kind = "event"
 id = "bloody_vision"
 name = "Bloody Vision"
+flavor = 'The walls of this room are damp with blood. The blood drips from the ceiling, down the walls, over the furniture, and onto your shoes. In a blink, it is gone.'
 text = '''You must attempt a Sanity roll:
 4+ You steel yourself. Gain 1 Sanity.
 2-3 Lose 1 Sanity.
@@ -3895,6 +3915,7 @@ effects = [
 kind = "event"
 id = "the_lost_one"
 name = "The Lost One"
+flavor = 'A woman wearing a Civil War dress beckons to you. You fall into a trance.'
 text = '''You must attempt a Knowledge roll. If the result is 5 or more, you break out of your trance and gain 1 Knowledge; otherwise, roll 3 dice to see where the Lost One leads you:
 6 Put your explorer in the Entrance Hall.
 4-5 Put your explorer in the Upper Landing.
@@ -3922,6 +3943,7 @@ outcomes = [
 kind = "event"
 id = "skeletons"
 name = "Skeletons"
+flavor = 'Mother and child, still embracing.'
 text = '''Put the Skeletons token in this room. Take 1 die of mental damage.
 
 Once during an explorer's turn, that explorer can attempt a Sanity roll to search the Skeletons:
@@ -3939,6 +3961,7 @@ effects = [
 kind = "event"
 id = "disquieting_sounds"
 name = "Disquieting Sounds"
+flavor = '''A baby's cry, lost and abandoned. A scream. The crack of breaking glass. Then silence.'''
 text = '''Roll 6 dice. If you roll equal to or more than the number of omens that have been revealed, you gain 1 Sanity. If not, take 1 die of mental damage.'''
 icon = "A cracked ear trumpet against a wall with faint sound waves leaking out."
 effects = [
@@ -3949,6 +3972,7 @@ effects = [
 kind = "event"
 id = "something_hidden"
 name = "Something Hidden"
+flavor = '''There's something odd about this room, but what? It's tickling the back of your mind.'''
 text = '''If you want to try to figure out what's odd, attempt a Knowledge roll:
 4+ A section of wall slides away, revealing an alcove. Draw an item card.
 0-3 You can't figure it out, and that makes you a bit crazy. Lose 1 Sanity.'''
@@ -3968,6 +3992,7 @@ outcomes = [
 kind = "event"
 id = "closet_door"
 name = "Closet Door"
+flavor = 'That closet door is open ... just a crack. There must be something inside.'
 text = '''Put the Closet token in this room.
 
 Once during an explorer's turn, that explorer can roll 2 dice to open the Closet:
@@ -3983,6 +4008,7 @@ effects = [
 kind = "event"
 id = "angry_being"
 name = "Angry Being"
+flavor = 'It emerges from the slime on the wall next to you.'
 text = '''You must attempt a Speed roll:
 5+ You get away. Gain 1 Speed.
 2-4 Take 1 die of mental damage.
@@ -4006,6 +4032,7 @@ outcomes = [
 kind = "event"
 id = "silence"
 name = "Silence"
+flavor = 'Underground, everything goes silent. Even the sound of breathing is gone.'
 text = '''Each explorer in the basement must attempt a Sanity roll:
 4+ You wait calmly for your hearing to return.
 1-3 You scream a silent scream. Take 1 die of mental damage.
@@ -4029,6 +4056,7 @@ outcomes = [
 kind = "event"
 id = "spider"
 name = "Spider"
+flavor = 'A spider the size of a fist lands on your shoulder ... and crawls into your hair.'
 text = '''You must attempt a Speed roll to brush it away or a Sanity roll to stand still:
 4+ It's gone. Gain 1 in the trait you used to attempt this roll.
 1-3 It bites you. Take 1 die of physical damage.
@@ -4051,6 +4079,7 @@ outcomes = [
 kind = "event"
 id = "locked_safe"
 name = "Locked Safe"
+flavor = 'Behind a portrait is a wall safe. It is trapped, of course.'
 text = '''Put the Safe token in this room.
 
 Once during an explorer's turn, that explorer can attempt a Knowledge roll to open the Safe:
@@ -4066,6 +4095,7 @@ effects = [
 kind = "event"
 id = "groundskeeper"
 name = "Groundskeeper"
+flavor = 'You turn to see a man in groundskeeper clothing. He raises his shovel and charges. Inches from your face, he disappears, leaving muddy footprints, and nothing more.'
 text = '''You must attempt a Knowledge roll. (An explorer in the Gardens rolls 2 fewer dice on this roll.)
 4+ You find something in the mud. Draw an item card.
 0-3 The groundskeeper reappears and strikes you in the face with the shovel. The player on your right rolls a Might 4 attack for the Groundskeeper. You defend against this attack as normal, by rolling dice equal to your Might.'''
@@ -4085,6 +4115,7 @@ outcomes = [
 kind = "event"
 id = "webs"
 name = "Webs"
+flavor = '''Casually, you reach up to brush some webs aside ... but they won't brush away. They cling.'''
 text = '''You must attempt a Might roll:
 4+ You break free. Gain 1 Might and discard this card.
 0-3 You're stuck. Keep this card.
@@ -4108,6 +4139,7 @@ condition = { freeable_by_others = { check = "might", at_least = 4, max_attempts
 kind = "event"
 id = "footsteps"
 name = "Footsteps"
+flavor = 'The floorboards slowly creak. Dust rises. Footprints appear on the dirty floor. And then, as they reach you, they are gone.'
 text = '''Roll 1 die. (An explorer in the Chapel rolls 1 additional die on this roll.)
 4 You and the nearest explorer gain 1 Might.
 3 You gain 1 Might, and the nearest explorer loses 1 Sanity.
@@ -4141,6 +4173,7 @@ outcomes = [
 kind = "event"
 id = "something_slimy"
 name = "Something Slimy"
+flavor = '''What's around your ankle? A bug? A tentacle? A dead hand clawing?'''
 text = '''You must attempt a Speed roll:
 4+ You break free. Gain 1 Speed.
 1-3 Lose 1 Might.
@@ -4180,6 +4213,7 @@ effects = [
 kind = "event"
 id = "lights_out"
 name = "Lights Out"
+flavor = '''Your flashlight goes out. Don't worry, someone else has batteries.'''
 text = '''Keep this card. You can move only 1 space each turn until you end your turn in the same room as another explorer. At the end of that turn, discard this card. Then you can move normally again.
 
 If you have the Candle or end your turn in the Furnace Room, discard this card.'''
@@ -4190,6 +4224,7 @@ condition = { movement = "one_room", cured_by = { rooms = ["furnace_room"], hold
 kind = "event"
 id = "hanged_men"
 name = "Hanged Men"
+flavor = 'A breeze chills the room. Before you, three men hang from frayed ropes. They stare at you with cold, dead eyes. The trio swing silently, then fade into dust that falls to the ground. You start to choke.'
 text = '''You must attempt a roll for each trait:
 2+ That trait is unaffected.
 0-1 Lose 1 from that trait.
@@ -4204,6 +4239,7 @@ effects = [
 kind = "event"
 id = "revolving_wall"
 name = "Revolving Wall"
+flavor = 'The wall spins to another place.'
 text = '''Place the Wall Switch token on a wall without an exit in this room or a corner of this room. If there isn't a room on the other side of the Wall Switch, draw room tiles until you find one for this floor, then put it in the house. (If there are no more rooms on this floor, discard this card.) Then put your explorer in that room.
 
 Once during an explorer's turn, if that explorer is in either room, he or she can attempt a Knowledge roll to use the Wall Switch:
@@ -4218,6 +4254,7 @@ effects = [
 kind = "event"
 id = "mystic_slide"
 name = "Mystic Slide"
+flavor = 'The floor falls from under you.'
 text = '''If you're in the basement, this event affects the next explorer to your left not in the basement. Discard this card if all of the explorers are in the basement.
 
 Place the Slide token in this room, then attempt a Might roll to use the Slide.
@@ -4236,6 +4273,7 @@ effects = [
 kind = "event"
 id = "creepy_puppet"
 name = "Creepy Puppet"
+flavor = 'You see one of those dolls that give you the willies. It jumps at you with a tiny spear.'
 text = '''The player on your right rolls a Might 4 attack for the Creepy Puppet. You defend against this attack as normal, by rolling dice equal to your Might.
 
 If you take any damage from this attack, the explorer with the Spear gains 2 Might (unless you have the Spear).'''
@@ -4249,6 +4287,7 @@ effects = [
 kind = "event"
 id = "phone_call"
 name = "Phone Call"
+flavor = 'A phone rings in the room. You feel compelled to answer it.'
 text = '''Roll 2 dice. A sweet little granny voice says:
 4 "Tea and cakes! Tea and cakes! You always were my favorite!" Gain 1 Sanity.
 3 "I'm always here for you, Pattycakes. Watching ... " Gain 1 Knowledge.
@@ -4275,6 +4314,9 @@ outcomes = [
 kind = "event"
 id = "the_voice"
 name = "The Voice"
+flavor = '''"I'm under the floor, buried under the floor ... "
+
+The voice whispers once, then is gone.'''
 text = '''You must attempt a Knowledge roll:
 4+ You find something under the floor. Draw an item card.
 0-3 You dig and search for the voice, but to no avail.'''
@@ -4291,6 +4333,7 @@ outcomes = [
 kind = "event"
 id = "secret_passage"
 name = "Secret Passage"
+flavor = 'A section of the wall slides away. Behind it, a moldy tunnel awaits.'
 text = '''Put a Secret Passage token in this room. Roll 3 dice and place the second Secret Passage token in:
 6 Any existing room.
 4-5 Any existing upper floor room.
@@ -4323,6 +4366,7 @@ outcomes = [
 kind = "event"
 id = "the_walls"
 name = "The Walls"
+flavor = 'This room is warm. Flesh-like walls pulse with a steady heartbeat. Your own heart beats with the rhythm of the house. You are drawn into the walls ... and emerge somewhere else.'
 text = '''You must draw the next room tile and put it in the house. Put your explorer in that room.'''
 icon = "Blank walls with the faint outline of a door that was not there before."
 effects = [
@@ -4333,6 +4377,7 @@ effects = [
 kind = "event"
 id = "night_view"
 name = "Night View"
+flavor = 'You see a vision of a ghostly couple walking the grounds, silently strolling in their wedding best.'
 text = '''You must attempt a Knowledge roll:
 5+ You recognize the ghosts as former inhabitants of the house. You call their names, and they turn to you, whispering dark secrets of the house. Gain 1 Knowledge.
 0-4 You pull back in horror, unable to watch.'''
@@ -4349,6 +4394,7 @@ outcomes = [
 kind = "event"
 id = "smoke"
 name = "Smoke"
+flavor = 'Smoke billows around you. You cough, wiping away tears.'
 text = '''Put the Smoke token in this room. The Smoke blocks line of sight from adjacent rooms. An explorer rolls 2 fewer dice (minimum of 1 die) on all trait rolls while in this room.'''
 icon = "Thick black smoke billowing through a room."
 effects = [
@@ -4359,6 +4405,7 @@ effects = [
 kind = "event"
 id = "shrieking_wind"
 name = "Shrieking Wind"
+flavor = 'The wind picks up, a slow crescendo to a screeching howl.'
 text = '''Each explorer in the Gardens, Graveyard, Patio, Tower, on the Balcony, or in a room with an outside-facing window, must attempt a Might roll:
 5+ You keep your footing.
 3-4 The wind knocks you down. Take 1 die of physical damage.
@@ -4390,6 +4437,7 @@ outcomes = [
 kind = "item"
 id = "amulet_of_the_ages"
 name = "Amulet of the Ages"
+flavor = 'Ancient silver and inlaid gems, inscribed with blessings.'
 text = '''Gain 1 Might, 1 Speed, 1 Knowledge, and 1 Sanity now.
 Lose 3 Might, 3 Speed, 3 Knowledge, and 3 Sanity if you lose the Amulet.'''
 icon = "An ancient golden amulet set with a glowing green stone, on a chain."
@@ -4411,6 +4459,7 @@ on_lose = [
 kind = "item"
 id = "dark_dice"
 name = "Dark Dice"
+flavor = 'Are you feeling lucky?'
 text = '''Once per turn, you can roll 3 dice:
 6 Move to the location of any explorer not revealed as a traitor.
 5 Move one other explorer in the same room into an adjacent room.
@@ -4451,6 +4500,7 @@ outcomes = [
 kind = "item"
 id = "bell"
 name = "Bell"
+flavor = 'A brass bell that makes a resonant clang.'
 text = '''Gain 1 Sanity now.
 Lose 1 Sanity if you lose the Bell.
 Once during your turn after the haunt is revealed, you can attempt a Sanity roll to use the Bell:
@@ -4474,6 +4524,7 @@ outcomes = [
 kind = "item"
 id = "sacrificial_dagger"
 name = "Sacrificial Dagger"
+flavor = 'A twisted shard of iron covered in mysterious symbols and stained with blood.'
 text = '''When making a Might attack with this weapon, you roll 3 extra dice (maximum of 8 dice), but you must make a Knowledge roll first:
 6+ No effect.
 3-5 Lose 1 from a mental trait.
@@ -4498,6 +4549,7 @@ outcomes = [
 kind = "item"
 id = "rabbits_foot"
 name = "Rabbit's Foot"
+flavor = 'Not so lucky for the rabbit.'
 text = '''Once during your turn, you can reroll 1 die. You must keep the second roll.'''
 icon = "A worn rabbit foot on a small chain keyring."
 use = "passive"
@@ -4507,6 +4559,7 @@ roll_aids = [{ aid = "reroll", dice = "one", once_per_turn = true }]
 kind = "item"
 id = "blood_dagger"
 name = "Blood Dagger"
+flavor = 'A nasty weapon. Needles and tubes extend from the handle . . . and plunge right into your veins.'
 text = '''You roll 3 additional dice (maximum of 8 dice) when making a Might attack with this weapon. If you do, lose 1 Speed.
 You can't use another weapon while you're using this one.
 This item can't be traded or dropped. If it's stolen, take 2 dice of physical damage.'''
@@ -4521,6 +4574,7 @@ steal_penalty = [{ do = "damage", kind = "physical", dice = 2 }]
 kind = "item"
 id = "adrenaline_shot"
 name = "Adrenaline Shot"
+flavor = 'A syringe containing a strange fluorescent liquid.'
 text = '''Before you attempt a trait roll, you can use this item to add 4 to the result of that roll.
 Discard this item after you use it.'''
 icon = "A syringe filled with bright amber liquid."
@@ -4531,6 +4585,7 @@ roll_aids = [{ aid = "add_to_result", amount = 4, kinds = ["trait"], discard_aft
 kind = "item"
 id = "lucky_stone"
 name = "Lucky Stone"
+flavor = 'A smooth, ordinary-looking rock. You sense it will bring you good fortune.'
 text = '''After you attempt a roll of any kind, you can rub the stone once to reroll any number of those dice.
 Discard this item after you use it.'''
 icon = "A smooth white pebble with a swirl, worn by handling."
@@ -4541,6 +4596,7 @@ roll_aids = [{ aid = "reroll", dice = "any", discard_after_use = true }]
 kind = "item"
 id = "puzzle_box"
 name = "Puzzle Box"
+flavor = 'There must be a way to open it.'
 text = '''Once during your turn, you can attempt a Knowledge roll to open the box:
 6+ You open the box. Draw 2 item cards and discard the Puzzle Box.
 0-5 You just can't get it open.'''
@@ -4560,6 +4616,7 @@ outcomes = [
 kind = "item"
 id = "axe"
 name = "Axe"
+flavor = 'Very sharp.'
 text = '''You roll 1 additional die (maximum of 8 dice) when making a Might attack with this weapon.
 You can't use another weapon while you're using this one.'''
 icon = "A heavy woodsman axe with a worn handle."
@@ -4570,6 +4627,7 @@ weapon = { stat = "might", extra_dice = 1 }
 kind = "item"
 id = "angel_feather"
 name = "Angel Feather"
+flavor = 'A perfect feather fluttering in your hand.'
 text = '''When you attempt a roll of any kind, you can call out a number from 0 to 8. Use that number instead of rolling the dice.
 Discard this item after you use it.'''
 icon = "A single glowing white feather."
@@ -4580,6 +4638,7 @@ roll_aids = [{ aid = "call_number", discard_after_use = true }]
 kind = "item"
 id = "idol"
 name = "Idol"
+flavor = '''Perhaps it's chosen you for some greater purpose. Like human sacrifice.'''
 text = '''Once per turn, you can rub the Idol before making any trait, combat, or event roll to add 2 dice to the roll (to a maximum of 8 dice). Each time you do, lose 1 Sanity.'''
 icon = "A squat carved stone idol with gleaming gemstone eyes."
 use = "passive"
@@ -4589,6 +4648,7 @@ roll_aids = [{ aid = "add_dice", count = 2, cost = [{ do = "lose", stat = "sanit
 kind = "item"
 id = "music_box_card"
 name = "Music Box"
+flavor = 'A hand-crafted antique. It plays a haunting melody that gets stuck in your head.'
 text = '''Once per turn, you can open or close the Music Box.
 While the Music Box is open, any explorer or monster with a Sanity trait that enters or starts its turn in the same room must make a Sanity roll of 4+. If the roll fails, the explorer or monster ends its turn as it is mesmerized by the music.
 If an explorer or monster carrying the Music Box is mesmerized, it drops the Music Box. If the Music Box is open when it is dropped, it remains open.'''
@@ -4601,6 +4661,7 @@ effects = [{ do = "script", id = "music_box_toggle" }]
 kind = "item"
 id = "healing_salve"
 name = "Healing Salve"
+flavor = 'A sticky paste in a shallow bowl.'
 text = '''You can apply the Healing Salve to yourself or to another living explorer in the same room. If that explorer's Might or Speed is below its starting value, raise one or both traits to its starting value.
 Discard this item after you use it.'''
 icon = "A small glass jar of green herbal ointment."
@@ -4611,6 +4672,7 @@ effects = [{ do = "raise_to_start", stats = ["might", "speed"], target = "self_o
 kind = "item"
 id = "medical_kit"
 name = "Medical Kit"
+flavor = '''A doctor's bag, depleted in some critical resources.'''
 text = '''Once during your turn, you can attempt a Knowledge roll to heal yourself or another explorer in the same room:
 8+ Gain up to 3 points of physical traits.
 6-7 Gain up to 2 points of physical traits.
@@ -4637,6 +4699,7 @@ outcomes = [
 kind = "item"
 id = "candle"
 name = "Candle"
+flavor = '''It makes the shadows move—at least, you hope it's doing that.'''
 text = '''If you draw an event card, roll 1 additional die (maximum of 8 dice) for that event's trait rolls.
 If you have the Bell, Book, and Candle, gain 2 in each trait. The first time you lose one of those 3 items later in the game, lose 2 from each trait.'''
 icon = "A tall tallow candle burning with a steady flame in a brass holder."
@@ -4648,6 +4711,7 @@ set_bonus = { items = ["bell", "book", "candle"], amount = 2 }
 kind = "item"
 id = "pickpockets_gloves"
 name = "Pickpocket's Gloves"
+flavor = 'Helping yourself has never seemed so easy.'
 text = '''When you are in the same room as another explorer, you can discard this item to take any item that explorer is carrying.'''
 icon = "A pair of thin black leather gloves."
 use = "on_demand"
@@ -4657,6 +4721,7 @@ effects = [{ do = "steal_item" }]
 kind = "item"
 id = "armor"
 name = "Armor"
+flavor = '''It's just prop armor from a Renaissance fair, but it's still metal.'''
 text = '''Any time (not just once per turn) you take physical damage, take 1 less point of damage.
 This item can't be stolen.'''
 icon = "A suit of rusted plate armor breastplate."
@@ -4668,6 +4733,7 @@ stealable = false
 kind = "item"
 id = "revolver"
 name = "Revolver"
+flavor = 'An old, potent-looking weapon.'
 text = '''You can use the Revolver to attack with Speed instead of Might. (Your opponent then defends with Speed and takes physical damage.)
 Roll 1 additional die on your Speed attack roll (maximum of 8 dice).
 With the Revolver, you can attack anyone in the same room or within line of sight (through an uninterrupted straight line of doors). If you attack someone in another room and lose, you don't take damage.
@@ -4680,6 +4746,7 @@ weapon = { stat = "speed", extra_dice = 1, ranged = true }
 kind = "item"
 id = "smelling_salts"
 name = "Smelling Salts"
+flavor = '''Whew, that's a lungful.'''
 text = '''If your or another living explorer's Knowledge is below its starting value, and you're in the same room, you can raise that trait to its starting value by using the Smelling Salts.
 Discard this item after you use it.'''
 icon = "A little glass vial with a cork stopper, vapors curling out."
@@ -4690,6 +4757,7 @@ effects = [{ do = "raise_to_start", stats = ["knowledge"], target = "self_or_oth
 kind = "item"
 id = "dynamite"
 name = "Dynamite"
+flavor = '''The fuse isn't lit . . . yet.'''
 text = '''Instead of attacking, you can throw the Dynamite through a connecting door into an adjacent room. Each explorer and monster with Might and Speed traits in that room must attempt a Speed roll:
 5+ Take no damage from Dynamite.
 0-4 Take 4 points of physical damage.
@@ -4705,6 +4773,7 @@ effects = [{ do = "area_roll", stat = "speed", adjacent = true, outcomes = [
 kind = "item"
 id = "bottle"
 name = "Bottle"
+flavor = 'An opaque vial containing a black liquid.'
 text = '''Once during your turn after the haunt is revealed, you can roll 3 dice and drink from the Bottle:
 6 Choose a room and put your explorer there.
 5 Gain 2 Might and 2 Speed.
@@ -4756,6 +4825,7 @@ outcomes = [
 kind = "omen"
 id = "medallion"
 name = "Medallion"
+flavor = 'A medallion inscribed with a pentagram.'
 text = '''You are immune to the effects of the Pentagram Chamber, Crypt, and Graveyard.
 
 Make a haunt roll now.'''
@@ -4767,6 +4837,7 @@ immune_in = ["pentagram_chamber", "crypt", "graveyard"]
 kind = "omen"
 id = "dog"
 name = "Dog"
+flavor = 'This mangy dog seems friendly. At least you hope it is.'
 text = '''Gain 1 Might and 1 Sanity now.
 
 Lose 1 Might and 1 Sanity if you lose custody of the Dog.
@@ -4792,6 +4863,7 @@ effects = [{ do = "script", id = "dog_errand" }]
 kind = "omen"
 id = "spirit_board_card"
 name = "Spirit Board"
+flavor = 'A board with letters and numbers to call the dead.'
 text = '''Before you move during your turn, you can look at the top tile of the room stack.
 
 If you use the Spirit Board after the haunt has been revealed, the traitor can move any number of monsters 1 space closer to you. (If you are the traitor, you don't have to move those monsters.) If there is no traitor, all monsters move 1 space closer to you.
@@ -4806,6 +4878,7 @@ effects = [{ do = "peek_stack", stack = "room", count = 1 }, { do = "if", test =
 kind = "omen"
 id = "spear"
 name = "Spear"
+flavor = 'A weapon pulsing with power.'
 text = '''You roll 2 additional dice (maximum of 8 dice) when making a Might attack with this weapon.
 
 You can't use another weapon while you're using this one.
@@ -4819,6 +4892,7 @@ weapon = { stat = "might", extra_dice = 2 }
 kind = "omen"
 id = "bite"
 name = "Bite"
+flavor = 'A growl, the scent of death. Pain. Darkness. Gone.'
 text = '''When you draw this card, something bites you. The player on your right rolls a Might 4 attack against you for the mysterious something (before it runs away into the darkness). You defend against this attack as normal, by rolling dice equal to your Might.
 
 This omen can't be dropped, traded, or stolen.
@@ -4835,6 +4909,7 @@ on_gain = [{ do = "attack", strength = 4, stat = "might" }]
 kind = "omen"
 id = "madman"
 name = "Madman"
+flavor = 'A raving, frothing madman.'
 text = '''Gain 2 Might and lose 1 Sanity now.
 
 Lose 2 Might and gain 1 Sanity if you lose custody of the Madman.
@@ -4854,6 +4929,7 @@ stealable = false
 kind = "omen"
 id = "holy_symbol"
 name = "Holy Symbol"
+flavor = 'A symbol of calm in an unsettling world.'
 text = '''Gain 2 Sanity now.
 
 Lose 2 Sanity if you lose the Holy Symbol.
@@ -4867,6 +4943,7 @@ bonus = [{ stat = "sanity", amount = 2 }]
 kind = "omen"
 id = "skull_card"
 name = "Skull"
+flavor = 'A skull, cracked and missing teeth.'
 text = '''If you take mental damage, you can take all of it as physical damage instead.
 
 Make a haunt roll now.'''
@@ -4878,6 +4955,7 @@ mental_as_physical = true
 kind = "omen"
 id = "mask"
 name = "Mask"
+flavor = 'A somber mask to hide your intentions.'
 text = '''Once during your turn, you can attempt a Sanity roll to use the Mask:
 
 4+   You can put on or take off the Mask.
@@ -4901,6 +4979,7 @@ outcomes = [
 kind = "omen"
 id = "girl"
 name = "Girl"
+flavor = 'A girl. Trapped. Alone. You free her!'
 text = '''Gain 1 Sanity and 1 Knowledge now.
 
 Lose 1 Sanity and 1 Knowledge if you lose custody of the Girl.
@@ -4920,6 +4999,7 @@ stealable = false
 kind = "omen"
 id = "crystal_ball"
 name = "Crystal Ball"
+flavor = 'Hazy images appear in the glass.'
 text = '''Once during your turn after the haunt is revealed, you can attempt a Knowledge roll to peer into the Crystal Ball:
 
 4+   You see the truth. Search the item or event stack for a card of your choice. Shuffle that stack. Then place that card on top.
@@ -4948,6 +5028,7 @@ outcomes = [
 kind = "omen"
 id = "book"
 name = "Book"
+flavor = 'A diary or lab notes? Ancient script or modern ravings?'
 text = '''Gain 2 Knowledge now.
 
 Lose 2 Knowledge if you lose the Book.
@@ -4961,6 +5042,7 @@ bonus = [{ stat = "knowledge", amount = 2 }]
 kind = "omen"
 id = "ring"
 name = "Ring"
+flavor = 'A battered ring with an incomprehensible inscription.'
 text = '''If you attack an opponent that has a Sanity trait, you can attack with Sanity instead of Might. (Your opponent then defends with Sanity, and damage is mental instead of physical.)
 
 Make a haunt roll now.'''

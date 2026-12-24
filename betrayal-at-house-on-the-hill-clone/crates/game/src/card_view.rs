@@ -2,7 +2,7 @@
 
 use camera::Rect;
 use cards::{
-    Answer, Banner, Resolution, Step, Target, condition_rules, describe_all, fixture_rules,
+    Answer, Banner, Face, Resolution, Step, Target, condition_rules, describe_all, fixture_rules,
     item_rules, outcome_range, outcome_text,
 };
 use data::{DamageKind, Outcome, Stat};
@@ -28,6 +28,8 @@ pub(crate) enum Control {
     /// Gives the first of the two damaged stats this much of the damage.
     Share(u32),
     Continue,
+    /// From a card being read again to the room it came from.
+    Back,
 }
 
 /// One line of a card's chart, or of its rules.
@@ -45,6 +47,7 @@ pub(crate) struct CardLayout {
     banner: &'static str,
     name: (Vec<String>, Vec2),
     picture: Option<(SpriteId, Rect)>,
+    flavor: (Vec<String>, Vec2),
     text: (Vec<String>, Vec2),
     rows: Vec<Row>,
     pub(crate) status: (Vec<String>, Vec2),
@@ -69,6 +72,15 @@ pub(crate) struct CardContext<'a> {
     pub settled: bool,
     /// How many dice each stat the card may check would roll for whoever it waits on.
     pub dice: Vec<(Stat, u32)>,
+    /// The card is being read again, long after it was put away: it asks for nothing.
+    pub review: bool,
+}
+
+/// What is being laid out: a card in play, or only the face of one that nothing came of.
+#[derive(Clone, Copy)]
+struct Subject<'a> {
+    face: &'a Face,
+    resolution: Option<&'a Resolution>,
 }
 
 /// The chart of a face, with `lit` the row that was rolled.
@@ -87,11 +99,12 @@ fn chart(outcomes: &[Outcome], lit: Option<usize>) -> Vec<(String, String, bool)
 }
 
 /// The rows of rules on the face: ranges, what they say, and whether they are lit.
-fn rules(resolution: &Resolution, settled: bool) -> Vec<(String, String, bool)> {
-    let face = resolution.face();
+fn rules(subject: Subject, settled: bool) -> Vec<(String, String, bool)> {
+    let face = subject.face;
     let rule = |text: String| (String::new(), text, false);
-    let lit = resolution
-        .rolled()
+    let lit = subject
+        .resolution
+        .and_then(Resolution::rolled)
         .filter(|_| settled)
         .and_then(|rolled| rolled.outcome);
 
@@ -154,6 +167,9 @@ fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
         let total = cards::dice::total(&rolled.faces);
         let who = context.roller.unwrap_or("Someone");
         status.push(format!("{who} rolled {total}"));
+    }
+    if context.review {
+        return status;
     }
     let who = context.member.map_or("", |(name, _)| name);
     match resolution.step() {
@@ -220,15 +236,65 @@ fn controls(resolution: &Resolution, split: u32) -> Vec<(String, Style, Control)
 }
 
 impl CardLayout {
+    /// The card with its flavor, or without it if the card and its buttons would not
+    /// fit on the screen with it.
     pub fn new(
         resolution: &Resolution,
         context: &CardContext,
         table: &SpriteTable,
         viewport: Vec2,
     ) -> Self {
+        let subject = Subject {
+            face: resolution.face(),
+            resolution: Some(resolution),
+        };
+        Self::fitted(subject, context, table, viewport)
+    }
+
+    /// A card that was drawn and never resolved, to read.
+    pub fn of_face(
+        face: &Face,
+        context: &CardContext,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Self {
+        let subject = Subject {
+            face,
+            resolution: None,
+        };
+        Self::fitted(subject, context, table, viewport)
+    }
+
+    fn fitted(
+        subject: Subject,
+        context: &CardContext,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Self {
+        let full = Self::lay_out(subject, context, table, viewport, true);
+        if full.bottom() <= viewport.y / ui_scale(viewport) {
+            full
+        } else {
+            Self::lay_out(subject, context, table, viewport, false)
+        }
+    }
+
+    /// The lowest edge of the card or its buttons.
+    fn bottom(&self) -> f32 {
+        let buttons = self.buttons.iter().map(|(button, _)| button.rect.max.y);
+        buttons.fold(self.panel.max.y, f32::max)
+    }
+
+    fn lay_out(
+        subject: Subject,
+        context: &CardContext,
+        table: &SpriteTable,
+        viewport: Vec2,
+        flavored: bool,
+    ) -> Self {
         let font = context.font;
         let window = viewport / ui_scale(viewport);
-        let face = resolution.face();
+        let Subject { face, resolution } = subject;
         let inner = WIDTH - 2.0 * PAD;
         let left = ((window.x - WIDTH) / 2.0).round();
         // Laid out from zero, then moved to the middle once the height is known.
@@ -244,10 +310,21 @@ impl CardLayout {
             let at = vec2(row.min.x + (inner - PICTURE) / 2.0, row.min.y);
             (sprite, layout::rect(at.round(), Vec2::splat(PICTURE)))
         });
+        let flavor = if flavored {
+            wrapped(&face.flavor, 1.0, inner)
+        } else {
+            Vec::new()
+        };
+        // A card without any takes no room for it, nor the gap after.
+        let flavor_at = if flavor.is_empty() {
+            Vec2::ZERO
+        } else {
+            column.next(tall(&flavor)).min
+        };
         let text = wrapped(&face.text, 1.0, inner);
         let text_at = column.next(tall(&text)).min;
 
-        let rows: Vec<Row> = rules(resolution, context.settled)
+        let rows: Vec<Row> = rules(subject, context.settled)
             .into_iter()
             .map(|(range, text, lit)| {
                 let indent = if range.is_empty() { 0.0 } else { RANGE };
@@ -262,7 +339,8 @@ impl CardLayout {
             })
             .collect();
 
-        let status: Vec<String> = status(resolution, context)
+        let status: Vec<String> = resolution
+            .map_or_else(Vec::new, |resolution| status(resolution, context))
             .iter()
             .flat_map(|line| wrapped(line, 1.0, inner))
             .collect();
@@ -270,7 +348,9 @@ impl CardLayout {
 
         let mut buttons = Vec::new();
         let mut shares = Vec::new();
-        if let Step::Split { amount, stats, .. } = *resolution.step() {
+        if let Some(&Step::Split { amount, stats, .. }) = resolution.map(Resolution::step)
+            && !context.review
+        {
             let split = context.split.min(amount);
             for (i, stat) in stats.into_iter().enumerate() {
                 let share = if i == 0 { split } else { amount - split };
@@ -301,7 +381,10 @@ impl CardLayout {
         let height = (column.bottom() + PAD).round();
 
         // The buttons go under the card.
-        let controls = controls(resolution, context.split);
+        let controls = match resolution {
+            Some(resolution) if !context.review => controls(resolution, context.split),
+            _ => vec![("Back".to_owned(), Style::Go, Control::Back)],
+        };
         let widths: Vec<f32> = controls
             .iter()
             .map(|(text, ..)| (table.text_width(font, text, 1.0) + 20.0).max(70.0))
@@ -351,6 +434,7 @@ impl CardLayout {
             banner: face.banner.title(),
             name: (name, name_at + down),
             picture: picture.map(|(sprite, rect)| (sprite, moved(rect))),
+            flavor: (flavor, flavor_at + down),
             text: (text, text_at + down),
             rows: rows
                 .into_iter()
@@ -393,9 +477,7 @@ impl CardLayout {
         widgets::panel(list, self.panel, edge, CARD_LAYER);
         let middle = (self.panel.min.x + self.panel.max.x) / 2.0;
         let centered = |list: &mut DrawList, text: &str, y: f32, scale: f32, color: Color| {
-            let width = list.text_width(font, text, scale);
-            let at = vec2(middle - width / 2.0, y).round();
-            list.text(font, text, at, scale, color, CARD_LAYER);
+            widgets::text_centered(list, font, text, vec2(middle, y), scale, color, CARD_LAYER);
         };
         let top = self.panel.min.y + PAD;
         centered(list, self.banner, top, 1.0, theme::DIMMED);
@@ -406,15 +488,16 @@ impl CardLayout {
         if let Some((sprite, rect)) = self.picture {
             widgets::image(list, sprite, rect.min, rect.max - rect.min, CARD_LAYER);
         }
+        let (flavor, at) = &self.flavor;
+        ui::lines(list, font, flavor, *at, theme::DIMMED, CARD_LAYER);
         ui::lines(list, font, &self.text.0, self.text.1, WHITE, CARD_LAYER);
         for row in &self.rows {
-            let size = row.rect.max - row.rect.min;
             let fill = if row.lit {
                 theme::HIGHLIGHT
             } else {
                 theme::BACKING
             };
-            list.rect(row.rect.min, size, fill, CARD_LAYER);
+            widgets::fill(list, row.rect, fill, CARD_LAYER);
             if row.lit {
                 widgets::outline(list, row.rect, theme::ACCENT, CARD_LAYER);
             }

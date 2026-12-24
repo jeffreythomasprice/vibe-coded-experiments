@@ -239,7 +239,8 @@ impl App {
                 }
                 (MouseButton::Left, ElementState::Released) => graphics.demo.release(),
                 (MouseButton::Right, state) => {
-                    graphics.demo.set_dragging(state == ElementState::Pressed);
+                    let pressed = state == ElementState::Pressed;
+                    graphics.demo.set_dragging(pressed, viewport);
                 }
                 _ => {}
             },

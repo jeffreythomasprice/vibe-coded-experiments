@@ -139,6 +139,22 @@ impl Decks {
         found
     }
 
+    /// Whether the card with this id is on its discard pile.
+    pub fn is_discarded(&self, id: &str) -> bool {
+        [&self.events, &self.items, &self.omens]
+            .into_iter()
+            .flat_map(|pile| &pile.discard)
+            .any(|&index| self.cards.get(index).is_some_and(|card| card.id() == id))
+    }
+
+    /// Whether the card with this id is still to be drawn.
+    pub fn is_undrawn(&self, id: &str) -> bool {
+        [&self.events, &self.items, &self.omens]
+            .into_iter()
+            .flat_map(|pile| &pile.draw)
+            .any(|&index| self.cards.get(index).is_some_and(|card| card.id() == id))
+    }
+
     /// The ids of the cards still to be drawn from a pile, the next first.
     pub fn undrawn(&self, kind: CardKind) -> Vec<&str> {
         self.peek(kind, usize::MAX)

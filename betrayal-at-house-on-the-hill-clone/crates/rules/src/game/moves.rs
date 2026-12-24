@@ -210,6 +210,7 @@ impl Game {
                 link.b = to;
             }
         }
+        self.floors.move_room(&from, &to);
         if let Some(tokens) = self.tokens.remove(&from) {
             self.tokens.entry(to).or_default().extend(tokens);
         }

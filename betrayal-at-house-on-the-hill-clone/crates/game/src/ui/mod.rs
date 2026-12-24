@@ -96,8 +96,21 @@ pub(crate) fn lines(
     color: Color,
     layer: i32,
 ) {
+    scaled_lines(list, font, lines, at, 1.0, color, layer);
+}
+
+/// Lines of text at `scale` from `at` down.
+pub(crate) fn scaled_lines(
+    list: &mut DrawList,
+    font: FontId,
+    lines: &[String],
+    at: Vec2,
+    scale: f32,
+    color: Color,
+    layer: i32,
+) {
     for (row, line) in lines.iter().enumerate() {
-        let at = at + vec2(0.0, 10.0 * row as f32);
-        list.text(font, line, at.round(), 1.0, color, layer);
+        let at = at + vec2(0.0, 10.0 * scale * row as f32);
+        list.text(font, line, at.round(), scale, color, layer);
     }
 }

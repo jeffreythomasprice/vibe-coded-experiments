@@ -81,7 +81,11 @@ impl Map {
                     ));
                 }
                 Event::Thrown(faces) => self.dice = Some(DiceRoll::new(&faces)),
-                Event::CardOpened => self.split = 0,
+                Event::CardOpened => {
+                    self.split = 0;
+                    self.reading = None;
+                }
+                Event::NothingDrawn { room } => self.unread = Some(room),
                 Event::CardClosed => self.dice = None,
                 Event::Died(deaths) => self.notice = Some((deaths.join(". "), NOTICE_TIME)),
                 Event::Moved(index) => self.look = Some(index),
@@ -111,6 +115,7 @@ impl Map {
                 Event::HauntOutcome { .. } | Event::HauntRoll { .. } | Event::MonstersChanged => {}
             }
         }
+        self.say_nothing_drawn();
     }
 
     /// Brings the view to where a room that is to be fallen into can go.
@@ -213,6 +218,9 @@ impl Map {
     /// What to say about the room effect pointed at, on its button or its picture, and
     /// where that is.
     pub(crate) fn fixture_tip(&self, viewport: Vec2) -> Option<(Vec<String>, Rect)> {
+        if self.reading.is_some() {
+            return None;
+        }
         let at = self.cursor? / ui_scale(viewport);
         let described = |fixture: &Lasting<Fixture>| {
             let mut text = vec![fixture.name.clone()];

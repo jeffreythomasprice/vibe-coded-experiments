@@ -232,6 +232,7 @@ impl Game {
             self.queue.push_back(Source::Draw {
                 kind: CardKind::Event,
                 member: active,
+                room: None,
             });
         }
         self.refresh_reach();

@@ -23,7 +23,14 @@ use crate::ui::{self, ui_scale};
 
 mod actions;
 mod flow;
+mod reading;
 mod reveal;
+
+pub(crate) use reading::Reading;
+
+/// How far, in device pixels, the pointer may stray for a press of the right button to
+/// still be a click and not a drag.
+const CLICK_SLOP: f32 = 4.0;
 
 /// How much one press of a zoom key, or one notch of the wheel, zooms.
 /// How fast the view glides to someone, in world pixels a second: a little faster than
@@ -171,6 +178,12 @@ pub(crate) struct Map {
     held: HashSet<Key>,
     /// Where the pointer was last, while dragging the map.
     drag: Option<Vec2>,
+    /// Where the right button went down, while it may still be a click.
+    pressed_at: Option<Vec2>,
+    /// The room, or card from it, that is being read.
+    pub(crate) reading: Option<Reading>,
+    /// A room found with nothing to draw, to be said once no card is in the way.
+    unread: Option<String>,
     /// The left button went down on the minimap and is still held.
     scrubbing: bool,
     pub(crate) dice: Option<DiceRoll>,
@@ -251,6 +264,9 @@ impl Map {
             fitted: false,
             held: HashSet::new(),
             drag: None,
+            pressed_at: None,
+            reading: None,
+            unread: None,
             scrubbing: false,
             dice: None,
             fight: None,
@@ -288,7 +304,8 @@ impl Map {
             self.camera.fit(viewport);
             self.fitted = true;
         }
-        if std::mem::take(&mut self.pan_to_active) {
+        // The view stays put while a room is being read, even if the turn has passed.
+        if self.reading.is_none() && std::mem::take(&mut self.pan_to_active) {
             // The new turn's view wins over wherever someone was moved to.
             self.look = None;
             self.glide_to_member(self.game.active);
@@ -309,6 +326,7 @@ impl Map {
         }
         // Once the cards are put away, the view goes to whoever they moved.
         if self.game.card.is_none()
+            && self.reading.is_none()
             && let Some(index) = self.look.take()
         {
             self.glide_to_member(index);
@@ -348,7 +366,8 @@ impl Map {
         let minimap = self.minimap(viewport);
         let carded = self.game.card.is_some() && self.game.targeting().is_none();
         self.cursor.filter(|&cursor| {
-            !self.scrubbing
+            self.reading.is_none()
+                && !self.scrubbing
                 && !carded
                 && !minimap.contains(cursor)
                 && !self.on_end_turn(cursor, viewport)
@@ -421,6 +440,14 @@ impl Map {
             self.camera.center_on(world, viewport);
         }
         self.cursor = to;
+        if let (Some(from), Some(to)) = (self.pressed_at, to)
+            && from.distance(to) > CLICK_SLOP
+        {
+            self.pressed_at = None;
+        }
+        if self.reading.is_some() {
+            return;
+        }
         match to.and_then(|to| self.portrait_at(to, viewport)) {
             Some(index) => self.peek = Some(index),
             // The panel stays while the pointer is on it.
@@ -437,8 +464,15 @@ impl Map {
         self.scrubbing = false;
     }
 
-    pub fn set_dragging(&mut self, dragging: bool) {
+    /// The right button was pressed or released. Held and moved it drags the map; clicked
+    /// on a room it opens it.
+    pub fn set_dragging(&mut self, dragging: bool, viewport: Vec2) {
         self.drag = self.cursor.filter(|_| dragging);
+        if dragging {
+            self.pressed_at = self.cursor;
+        } else if self.pressed_at.take().is_some() {
+            self.read_room_at_cursor(viewport);
+        }
     }
 
     /// Zooms about the pointer by `notches` of the wheel; positive is closer.
@@ -469,6 +503,8 @@ impl Map {
             Key::TurnLeft if !repeat => self.turn_either(3, viewport),
             Key::TurnRight if !repeat => self.turn_either(1, viewport),
             Key::TurnLeft | Key::TurnRight => {}
+            // Puts away what is being read, and does not end the turn under it.
+            Key::EndTurn if !repeat && self.reading.is_some() => self.reading = None,
             Key::EndTurn if !repeat => self.end_turn(rng),
             Key::EndTurn => {}
             Key::Cancel if !repeat => self.cancel(rng),
@@ -488,6 +524,9 @@ impl Map {
     /// Closes what is on top: a pick being asked for, then a held panel, then a card
     /// that has been resolved.
     fn cancel(&mut self, rng: &mut fastrand::Rng) {
+        if self.reading.is_some() {
+            return self.stop_reading_one_step();
+        }
         match self.game.targeting() {
             // A room that has been rolled to move has to move, and a fall has to land.
             Some(
@@ -518,6 +557,7 @@ impl Map {
     pub fn release_all(&mut self) {
         self.held.clear();
         self.drag = None;
+        self.pressed_at = None;
         self.scrubbing = false;
     }
 
@@ -547,6 +587,7 @@ impl Map {
             picture: picture.and_then(|id| self.item_pictures.get(id).copied()),
             split: self.split,
             settled: self.settled(),
+            review: false,
             dice: member
                 .map(|(member, _)| {
                     let kind = if resolution.face().banner == cards::Banner::Event {
@@ -634,7 +675,8 @@ impl Map {
             Some(Control::Share(share)) => self.split = share,
             Some(Control::Continue) => self.dismiss(rng),
             None if !layout.covers(at) => self.dismiss(rng),
-            None => {}
+            // Only on a card being read again, which is not this one.
+            Some(Control::Back) | None => {}
         }
     }
 
@@ -663,6 +705,10 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
+        if self.reading.is_some() {
+            self.click_reading(table, cursor, viewport);
+            return Ok(());
+        }
         if self.game.targeting().is_none()
             && let Some(action) = self.action_at(cursor, viewport)
         {
@@ -718,7 +764,13 @@ impl Map {
             .board(area)
             .is_some_and(|board| board.room(pos).is_some())
         {
-            self.game.move_to(area, pos, rng);
+            // With no walk to make there, a click reads the room.
+            let here = self.game.room_of(self.game.active) == Some((area, pos));
+            if here || self.game.move_cost(area, pos).is_none() {
+                self.read_room(self.game.room_name(area, pos));
+            } else {
+                self.game.move_to(area, pos, rng);
+            }
         } else if let Some(opening) = self.game.opening_at(area, pos) {
             self.game.begin_reveal(opening, rng);
         }
@@ -731,6 +783,8 @@ mod tests {
     use super::*;
     use crate::gfx::test_bundle;
     use crate::layout::ROOM;
+    use crate::room_card_view::{NOTHING, RoomControl};
+    use crate::ui::widgets::Style;
     use ::rules::game::{Opening, Reveal};
     use data::CardKind;
     use rooms::Side;
@@ -909,6 +963,8 @@ fixture = { trigger = "use", effects = [
         map.update(0.0, VIEWPORT, &mut rng);
 
         for area in [Area::GroundFloor, Area::SecondFloor] {
+            // Clicking one's own room, the first of these, reads it.
+            map.reading = None;
             map.game.moves_left = 100;
             let layout = Layout::new(&map.game.house);
             let column = layout.column(area).ok_or("no column")?;
@@ -1789,6 +1845,209 @@ counters = [{ id = "task", name = "Task" }]
         let said = layout.status.0.join("\n");
         assert!(said.contains("Sanity check, "), "{said}");
         assert!(said.contains(" dice"), "{said}");
+        Ok(())
+    }
+
+    /// Presses and releases the right button where the pointer is.
+    fn right_click(map: &mut Map) {
+        map.set_dragging(true, VIEWPORT);
+        map.set_dragging(false, VIEWPORT);
+    }
+
+    fn reading(map: &Map) -> Option<(&str, Option<usize>)> {
+        let reading = map.reading.as_ref()?;
+        Some((reading.room.as_str(), reading.card))
+    }
+
+    /// Clicks the middle of a rectangle in UI units.
+    fn click_ui(game: &mut Rig, rect: camera::Rect) -> TestResult {
+        let (_, table, rng, map) = game;
+        let middle = (rect.min + rect.max) / 2.0 * ui_scale(VIEWPORT);
+        map.cursor_moved(Some(middle), VIEWPORT);
+        map.click(table, rng, VIEWPORT)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_right_click_reads_a_room_and_a_right_drag_does_not() -> TestResult {
+        let mut game = three_players()?;
+        let map = &mut game.3;
+        point_at(map, Area::SecondFloor, Pos::ORIGIN)?;
+        let at = map.cursor.ok_or("no pointer")?;
+        map.set_dragging(true, VIEWPORT);
+        map.cursor_moved(Some(at + vec2(40.0, 0.0)), VIEWPORT);
+        map.cursor_moved(Some(at), VIEWPORT);
+        map.set_dragging(false, VIEWPORT);
+        assert_eq!(reading(map), None);
+
+        point_at(map, Area::SecondFloor, Pos::ORIGIN)?;
+        right_click(map);
+        assert_eq!(reading(map), Some(("upper_landing", None)));
+        assert_eq!(map.pointer_on_map(VIEWPORT), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_click_reads_a_room_there_is_no_walking_to() -> TestResult {
+        let mut game = three_players()?;
+        let (_, table, rng, map) = &mut game;
+        // Their own room.
+        point_at(map, Area::GroundFloor, Pos::ORIGIN)?;
+        map.click(table, rng, VIEWPORT)?;
+        assert_eq!(reading(map), Some(("entrance_hall", None)));
+        map.reading = None;
+        // One that is cut off.
+        point_at(map, Area::Basement, Pos::ORIGIN)?;
+        map.click(table, rng, VIEWPORT)?;
+        assert_eq!(reading(map), Some(("basement_landing", None)));
+        map.reading = None;
+        // One in reach is walked to.
+        map.game.moves_left = 100;
+        point_at(map, Area::SecondFloor, Pos::ORIGIN)?;
+        map.click(table, rng, VIEWPORT)?;
+        assert_eq!(reading(map), None);
+        assert_eq!(room_of(map, 0)?, (Area::SecondFloor, Pos::ORIGIN));
+        Ok(())
+    }
+
+    #[test]
+    fn a_click_off_what_is_read_closes_it_and_space_does_not_end_the_turn() -> TestResult {
+        let mut game = three_players()?;
+        game.3.read_room("foyer".to_owned());
+        let (_, table, rng, map) = &mut game;
+        map.cursor_moved(Some(vec2(5.0, VIEWPORT.y / 2.0)), VIEWPORT);
+        map.click(table, rng, VIEWPORT)?;
+        assert_eq!(reading(map), None);
+
+        map.read_room("foyer".to_owned());
+        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        assert_eq!(reading(map), None);
+        assert_eq!(map.game.active, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_card_from_a_room_can_be_opened_and_backed_out_of() -> TestResult {
+        let mut game = three_players()?;
+        omens_only(&mut game.3);
+        let first = openings(&mut game).first().copied().ok_or("nothing")?;
+        open_onto(&mut game, first)?;
+        spot(&mut game, first.area, first.pos)?;
+        for _ in 0..3600 {
+            if game.3.game.card.is_some() {
+                break;
+            }
+            let (_, table, rng, map) = &mut game;
+            map.update(1.0 / 60.0, VIEWPORT, rng);
+            map.step_reveal(table, VIEWPORT, rng);
+        }
+        let room = game
+            .3
+            .game
+            .history
+            .last()
+            .ok_or("nothing drawn")?
+            .room
+            .clone();
+        game.3.game.card = None;
+        game.3.read_room(room.clone());
+
+        let (_, table, ..) = &game;
+        let layout = game.3.room_layout(table, VIEWPORT).ok_or("no layout")?;
+        let row = layout.row_rects().first().copied().ok_or("no card")?;
+        click_ui(&mut game, row)?;
+        assert_eq!(reading(&game.3), Some((room.as_str(), Some(0))));
+
+        let (review, _) = game.3.review_layout(&game.1, VIEWPORT).ok_or("no review")?;
+        let buttons: Vec<Control> = review.buttons.iter().map(|&(_, c)| c).collect();
+        assert_eq!(buttons, [Control::Back]);
+        let back = review.buttons.first().ok_or("no button")?.0.rect;
+        click_ui(&mut game, back)?;
+        assert_eq!(reading(&game.3), Some((room.as_str(), None)));
+
+        // Esc goes the same way, one step at a time.
+        if let Some(reading) = &mut game.3.reading {
+            reading.card = Some(0);
+        }
+        let (_, _, rng, map) = &mut game;
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        assert_eq!(reading(map), Some((room.as_str(), None)));
+        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        assert_eq!(reading(map), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_list_of_cards_goes_over_pages_that_fit_the_screen() -> TestResult {
+        let mut game = three_players()?;
+        let cards: Vec<String> = game
+            .3
+            .game
+            .data
+            .cards
+            .iter()
+            .take(30)
+            .map(|card| card.id().to_owned())
+            .collect();
+        for card in &cards {
+            game.3.game.history.push(::rules::game::CardRecord {
+                card: card.clone(),
+                kind: CardKind::Item,
+                room: "foyer".to_owned(),
+                drawer: 0,
+                resolution: None,
+            });
+        }
+        game.3.read_room("foyer".to_owned());
+        let window = VIEWPORT / ui_scale(VIEWPORT);
+        let mut shown = 0;
+        for page in 0..cards.len() {
+            if let Some(reading) = &mut game.3.reading {
+                reading.page = page;
+            }
+            let layout = game.3.room_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+            let last = layout.buttons.last().ok_or("no buttons")?.0.rect;
+            assert!(layout.panel.min.y >= 0.0 && last.max.y <= window.y);
+            shown += layout.row_rects().len();
+            let more = layout.buttons.iter().any(|(button, control)| {
+                button.style != Style::Disabled
+                    && matches!(control, RoomControl::Page(to) if *to > page)
+            });
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(shown, cards.len());
+        Ok(())
+    }
+
+    #[test]
+    fn a_room_with_nothing_to_draw_says_so() -> TestResult {
+        let mut game = three_players()?;
+        for kind in game.3.game.room_cards.values_mut() {
+            *kind = None;
+        }
+        for room in &mut game.3.game.data.rooms {
+            room.rules.clear();
+            room.barrier = None;
+            room.text = None;
+        }
+        game.3.game.fixtures.clear();
+        let first = openings(&mut game).first().copied().ok_or("nothing")?;
+        open_onto(&mut game, first)?;
+        spot(&mut game, first.area, first.pos)?;
+        for _ in 0..3600 {
+            if game.3.reading.is_some() {
+                break;
+            }
+            let (_, table, rng, map) = &mut game;
+            map.update(1.0 / 60.0, VIEWPORT, rng);
+            map.step_reveal(table, VIEWPORT, rng);
+        }
+        let map = &game.3;
+        assert!(map.reading.is_some());
+        let layout = map.room_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+        assert_eq!(layout.text.0.join(" "), NOTHING);
         Ok(())
     }
 }

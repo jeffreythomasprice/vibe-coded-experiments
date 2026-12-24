@@ -132,6 +132,19 @@ impl<R: Hash + Eq + Clone, T> Floors<R, T> {
         }
     }
 
+    /// What lies in a room goes with it when the room is moved.
+    pub fn move_room(&mut self, from: &R, to: &R) {
+        if let Some(items) = self.piles.remove(from) {
+            self.drop_items(to, items);
+        }
+        if let Some(companions) = self.companions.remove(from) {
+            self.companions
+                .entry(to.clone())
+                .or_default()
+                .extend(companions);
+        }
+    }
+
     /// The pile in a room, if there is one.
     pub fn pile(&self, room: &R) -> &[T] {
         self.piles.get(room).map_or(&[], Vec::as_slice)

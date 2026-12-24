@@ -36,6 +36,8 @@ impl Banner {
 pub struct Face {
     pub banner: Banner,
     pub name: String,
+    /// The story lines under the name; empty for what is not a card.
+    pub flavor: String,
     pub text: String,
     /// The id of the card pictured.
     pub icon: Option<String>,
@@ -64,6 +66,7 @@ impl Face {
         Self {
             banner,
             name: name.to_owned(),
+            flavor: String::new(),
             text: text.to_owned(),
             icon: None,
             prompt: None,
@@ -87,6 +90,7 @@ impl Face {
             Card::Event {
                 id,
                 name,
+                flavor,
                 text,
                 who,
                 who_rooms,
@@ -102,6 +106,7 @@ impl Face {
                 ..
             } => Self {
                 icon: Some(id.clone()),
+                flavor: flavor.clone().unwrap_or_default(),
                 prompt: prompt.clone(),
                 check: check.clone(),
                 roll: *roll,
@@ -121,6 +126,7 @@ impl Face {
             Card::Item {
                 id,
                 name,
+                flavor,
                 text,
                 use_,
                 check,
@@ -132,6 +138,7 @@ impl Face {
             | Card::Omen {
                 id,
                 name,
+                flavor,
                 text,
                 use_,
                 check,
@@ -147,6 +154,7 @@ impl Face {
                 };
                 let face = Self {
                     icon: Some(id.clone()),
+                    flavor: flavor.clone().unwrap_or_default(),
                     ..Self::blank(banner, name, text)
                 };
                 if *use_ == ItemUse::Pickup {
@@ -171,6 +179,7 @@ impl Face {
     pub fn using(item: &Item) -> Self {
         Self {
             icon: Some(item.id.clone()),
+            flavor: item.flavor.clone(),
             check: item.check.clone(),
             roll: item.roll,
             outcomes: item.outcomes.clone(),

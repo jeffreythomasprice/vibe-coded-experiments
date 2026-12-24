@@ -100,9 +100,9 @@ impl Demo {
     }
 
     /// The right button was pressed or released.
-    pub fn set_dragging(&mut self, dragging: bool) {
+    pub fn set_dragging(&mut self, dragging: bool, viewport: Vec2) {
         if let Some(map) = self.map() {
-            map.set_dragging(dragging);
+            map.set_dragging(dragging, viewport);
         }
     }
 

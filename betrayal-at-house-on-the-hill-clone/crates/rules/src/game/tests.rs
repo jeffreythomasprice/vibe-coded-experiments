@@ -57,6 +57,14 @@ name = "Children Laughing"
 text = "Small feet run past the door."
 icon = "A red and white child's rubber ball with a small shadowy footprint."
 effects = [{ do = "lose", stat = "sanity", amount = 1 }]
+
+[[cards]]
+kind = "event"
+id = "dumbwaiter_card"
+name = "Dumbwaiter"
+text = "Something rattles up from below."
+icon = "A small wooden dumbwaiter hatch in a wall with a rope."
+effects = [{ do = "draw", card = "item" }]
 "#;
 
 /// The real data, with the synthetic cards added to its decks.
@@ -3559,5 +3567,158 @@ fn a_hero_who_wins_by_two_may_take_what_a_monster_carries() -> TestResult {
     rig.game.take_from_monster(token, 0);
     assert!(rig.game.party[0].inventory.holds("healing_salve"));
     assert!(rig.game.monster(token).ok_or("gone")?.carried.is_empty());
+    Ok(())
+}
+
+/// The room of the latest card drawn, who drew it, and which card it was.
+fn last_drawn(game: &Game) -> Result<(String, usize, String), &'static str> {
+    let record = game.history.last().ok_or("nothing drawn")?;
+    Ok((record.room.clone(), record.drawer, record.card.clone()))
+}
+
+#[test]
+fn what_is_drawn_is_remembered_with_its_room_drawer_and_roll() -> TestResult {
+    for card in ["clinging_silk", "skeleton_key", "holy_symbol"] {
+        let mut rig = three_players()?;
+        let active = rig.game.active;
+        reveal(&mut rig, card)?;
+        let (area, pos) = room_of(&rig.game, active)?;
+        let room = rig.game.room_name(area, pos);
+        assert_eq!(
+            last_drawn(&rig.game)?,
+            (room.clone(), active, card.to_owned())
+        );
+        assert!(rig.game.history.iter().all(|r| r.resolution.is_none()));
+        resolve(&mut rig)?;
+        let records: Vec<_> = rig.game.cards_from(&room).collect();
+        assert_eq!(records.len(), 1);
+        let resolution = records[0].1.resolution.as_ref().ok_or("not kept")?;
+        assert!(resolution.is_done());
+        assert_eq!(resolution.face().icon.as_deref(), Some(card));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_card_drawn_by_another_card_is_remembered_too() -> TestResult {
+    let mut rig = three_players()?;
+    assert!(rig.game.decks.stack("skeleton_key"));
+    reveal(&mut rig, "dumbwaiter_card")?;
+    resolve(&mut rig)?;
+    let drawn: Vec<&str> = rig.game.history.iter().map(|r| r.card.as_str()).collect();
+    assert_eq!(drawn, ["dumbwaiter_card", "skeleton_key"]);
+    assert_eq!(rig.game.history[0].room, rig.game.history[1].room);
+    assert!(rig.game.history.iter().all(|r| r.resolution.is_some()));
+    Ok(())
+}
+
+#[test]
+fn where_a_thing_on_a_card_is_now_follows_it_about() -> TestResult {
+    let mut rig = three_players()?;
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::InDeck);
+    let active = rig.game.active;
+    reveal(&mut rig, "skeleton_key")?;
+    resolve(&mut rig)?;
+    // Back to them, if finding it ended their turn.
+    rig.game.active = active;
+    let other = (active + 1) % 3;
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::Held(active));
+
+    let here = room_of(&rig.game, active)?;
+    let cell = rig
+        .game
+        .cell_in(other, here.0, here.1, &mut rig.rng)
+        .ok_or("no cell")?;
+    rig.game.party[other].mob.teleport(cell);
+    let serial = |game: &Game, member: usize| {
+        let mut held = game.party[member].inventory.items().iter();
+        held.find(|item| item.id == "skeleton_key")
+            .map(cards::Item::serial)
+            .ok_or("not held")
+    };
+    let key = serial(&rig.game, active)?;
+    rig.game.give_item(key, other)?;
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::Held(other));
+
+    // The holder dies, and leaves it where they were.
+    rig.game.force_haunt(0);
+    rig.game.party[other].stats.sanity.adjust(-100);
+    rig.game.bury();
+    assert_eq!(
+        rig.game.card_place("skeleton_key"),
+        CardPlace::Floor(here.0, here.1)
+    );
+
+    rig.game.pick_up(&[0])?;
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::Held(active));
+    let key = serial(&rig.game, active)?;
+    rig.game.ledger.new_turn();
+    rig.game.drop_item(key)?;
+    assert_eq!(
+        rig.game.card_place("skeleton_key"),
+        CardPlace::Floor(here.0, here.1)
+    );
+
+    rig.game.floors.pick_up(&here, &[0]);
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::Gone);
+    rig.game.decks.discard("skeleton_key");
+    assert_eq!(rig.game.card_place("skeleton_key"), CardPlace::Discarded);
+    Ok(())
+}
+
+#[test]
+fn a_moved_room_keeps_its_cards_and_what_lies_in_it() -> TestResult {
+    let mut rig = three_players()?;
+    let here = elevator_to(&mut rig, vec![Area::SecondFloor])?;
+    rig.game
+        .record_draw("skeleton_key", CardKind::Item, 0, None);
+    let item = rig
+        .data
+        .card("skeleton_key")
+        .and_then(cards::Item::from_card);
+    rig.game.floors.drop_items(&here, item);
+    let Rig { game, rng, .. } = &mut rig;
+    game.answer(Answer::Roll, rng);
+    let spots = game.house.spots_for(here, &[Area::SecondFloor]);
+    let &(area, spot, _) = spots.first().ok_or("nowhere to go")?;
+    game.pick(Pick::Spot(area, spot), rng);
+    assert_eq!(game.house.find("mystic_elevator"), Some((area, spot)));
+    assert_eq!(
+        game.card_place("skeleton_key"),
+        CardPlace::Floor(area, spot)
+    );
+    assert_eq!(game.cards_from("mystic_elevator").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_fall_into_the_vault_draws_for_the_vault_though_they_land_outside() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.place_room(0, "vault", &mut rig.rng);
+    let (area, pos) = rig.game.house.find("vault").ok_or("no vault")?;
+    assert_ne!(rig.game.room_of(0), Some((area, pos)));
+    rig.game.discover(0, area, pos);
+    rig.game.advance(&mut rig.rng);
+    assert_eq!(rig.game.history.last().ok_or("nothing")?.room, "vault");
+    Ok(())
+}
+
+#[test]
+fn a_room_with_no_card_is_said_to_have_none() -> TestResult {
+    let mut rig = three_players()?;
+    let here = room_of(&rig.game, 0)?;
+    let name = rig.game.room_name(here.0, here.1);
+    let nothing = |game: &mut Game| {
+        let events = game.take_events();
+        events
+            .iter()
+            .any(|event| matches!(event, Event::NothingDrawn { .. }))
+    };
+    rig.game.take_events();
+    rig.game.discover(0, here.0, here.1);
+    assert!(nothing(&mut rig.game));
+    rig.game.room_cards.insert(name, Some(CardKind::Event));
+    rig.game.discover(0, here.0, here.1);
+    assert!(!nothing(&mut rig.game));
     Ok(())
 }

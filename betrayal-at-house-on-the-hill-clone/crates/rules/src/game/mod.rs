@@ -20,6 +20,7 @@ mod fixtures;
 mod haunt;
 mod haunt_play;
 mod help;
+mod history;
 mod items;
 mod moves;
 mod parts;
@@ -42,6 +43,7 @@ pub use commands::Link;
 pub use haunt::{HauntState, RevealedOmen};
 pub use haunt_play::{HauntError, HauntRuntime, Waiting};
 pub use help::TASK;
+pub use history::{CardPlace, CardRecord};
 pub use items::Refused;
 pub use script::{
     AttackInfo, AttackMods, DataScript, DefeatResult, HauntScript, Hit, NoScript, Outcome,
@@ -87,6 +89,8 @@ pub enum Event {
     FallingDrawn { area: Area, spots: Vec<(Pos, u8)> },
     /// Something to tell the player for a while.
     Notice(String),
+    /// Someone discovered the room with this id, which has no card to draw.
+    NothingDrawn { room: String },
     /// An item was used from the stat panel.
     ItemUsed,
     /// The haunt roll was made at the end of a turn: these faces, against this many omens.
@@ -171,6 +175,8 @@ pub struct Game {
     pub grant_due: bool,
     /// The tokens in rooms, by place.
     pub tokens: HashMap<(Area, Pos), Vec<String>>,
+    /// Every card drawn, oldest first.
+    pub history: Vec<CardRecord>,
     /// How many omen symbols have been revealed.
     pub omens_drawn: u32,
     /// The haunt, once it has begun. Until then nobody can die: a stat stops at its lowest
@@ -311,6 +317,7 @@ impl Game {
             lingering: false,
             grant_due: false,
             tokens: HashMap::new(),
+            history: Vec::new(),
             omens_drawn: 0,
             haunt: None,
             revealed_omen: None,

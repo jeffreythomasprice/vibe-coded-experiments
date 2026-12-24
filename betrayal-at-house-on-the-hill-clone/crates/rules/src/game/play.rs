@@ -23,12 +23,13 @@ impl Game {
 
     pub(super) fn open(&mut self, source: Source, rng: &mut fastrand::Rng) {
         let (face, member, origin) = match source {
-            Source::Draw { kind, member } => {
+            Source::Draw { kind, member, room } => {
                 let Some(card) = self.decks.draw(kind, rng) else {
                     tracing::warn!(?kind, "no cards left to draw");
                     return;
                 };
                 self.drew_card |= member == self.active;
+                self.record_draw(card.id(), kind, member, room);
                 if kind == CardKind::Omen {
                     self.omen_drawn(member, card.id());
                 }
@@ -312,6 +313,9 @@ impl Game {
             return;
         };
         self.events.push(Event::CardClosed);
+        if let Origin::Card(id) = &card.origin {
+            self.record_outcome(id, card.resolution.clone());
+        }
         // An item is used up for the turn once it has been used, not when it was backed out of.
         if let Some(serial) = self.using.take()
             && !card.resolution.is_cancelled()
@@ -357,7 +361,11 @@ impl Game {
             CommandKind::EndTurn => self.turn_over |= member == self.active,
             CommandKind::Draw(kind) => {
                 // Ahead of anything else that is waiting.
-                self.queue.push_front(Source::Draw { kind, member });
+                self.queue.push_front(Source::Draw {
+                    kind,
+                    member,
+                    room: None,
+                });
             }
             CommandKind::AddFixture(rule) => {
                 if let Some((at, fixture)) = self.room_of(drawer).zip(self.lasting(rule)) {
