@@ -289,7 +289,11 @@ impl Game {
                 origin: Origin::Other,
             });
         }
-        // The monsters roll their own dice, and are stunned by what would hurt.
+        // The monsters roll their own dice, and are beaten by what would hurt.
+        let source = self
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.face().icon.clone());
         let monsters: Vec<u32> = self
             .monsters
             .iter()
@@ -321,7 +325,7 @@ impl Game {
                     .any(|effect| matches!(effect, data::Effect::Damage { .. }))
             });
             if hurts {
-                self.hurt(super::Foe::Monster(token), data::DamageKind::Physical, 1);
+                self.defeat_monster(token, None, source.clone(), 1);
             }
         }
     }
@@ -385,6 +389,7 @@ impl Game {
             data::StackKind::Item => vec![CardKind::Item],
             data::StackKind::Omen => vec![CardKind::Omen],
             data::StackKind::Any => vec![CardKind::Event, CardKind::Item, CardKind::Omen],
+            data::StackKind::ItemOrEvent => vec![CardKind::Event, CardKind::Item],
             data::StackKind::Room => Vec::new(),
         };
         for kind in kinds {

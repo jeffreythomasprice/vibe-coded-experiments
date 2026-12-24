@@ -70,6 +70,9 @@ impl Game {
             trigger == Some(Trigger::Enter)
         });
         self.queue.extend(cards);
+        // An open Music Box in the room plays for whoever comes in.
+        let music = self.mesmerize_sources(index);
+        self.queue.extend(music);
     }
 
     /// Takes the member to the room with this id, if it is in the house.
@@ -104,7 +107,11 @@ impl Game {
         {
             who.mob.teleport(target);
             who.entered_by = None;
+            who.part = None;
             self.events.push(Event::Moved(member));
+            if self.is_barrier(area, pos) {
+                self.part_due = Some(member);
+            }
             self.arrive(member, area, pos);
         }
     }
@@ -118,9 +125,15 @@ impl Game {
         changed: &[(Area, Pos)],
         rng: &mut fastrand::Rng,
     ) {
+        // The first to fall from the Collapsed Room marks where they came out.
+        let marks = self.in_the_collapsed_room(member)
+            && self.token_room(super::play::BELOW_COLLAPSED_ROOM).is_none();
         self.made_again(changed, rng);
         self.add_rules(area, pos);
         self.discoverers.insert((area, pos), member);
+        if marks {
+            self.place_token((area, pos), super::play::BELOW_COLLAPSED_ROOM);
+        }
         // The room's symbol is drawn for before its text is read.
         self.discover(member, area, pos);
         self.drop_into(member, area, pos, rng);
@@ -128,6 +141,20 @@ impl Game {
             self.moves_left = 0;
             self.lingering = true;
         }
+    }
+
+    /// Whether the member is in the Collapsed Room.
+    pub(super) fn in_the_collapsed_room(&self, member: usize) -> bool {
+        self.room_of(member)
+            .is_some_and(|(area, pos)| self.room_name(area, pos) == "collapsed_room")
+    }
+
+    /// The room that has a token with this id, if one does.
+    pub(super) fn token_room(&self, id: &str) -> Option<(Area, Pos)> {
+        self.tokens
+            .iter()
+            .find(|(_, tokens)| tokens.iter().any(|token| token == id))
+            .map(|(&at, _)| at)
     }
 
     /// Whether the room with this id has a flag set in the data.

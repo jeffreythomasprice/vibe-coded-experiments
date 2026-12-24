@@ -18,7 +18,7 @@ use crate::layout::Layout;
 use crate::minimap::{MINIMAP_PAD, Minimap};
 use crate::panel_view::PANEL_GAP;
 use crate::room_view::RoomView;
-use crate::ui::dice::DiceRoll;
+use crate::ui::dice::{DiceRoll, FightDice};
 use crate::ui::{self, ui_scale};
 
 mod actions;
@@ -174,6 +174,8 @@ pub(crate) struct Map {
     /// The left button went down on the minimap and is still held.
     scrubbing: bool,
     pub(crate) dice: Option<DiceRoll>,
+    /// The dice of the fight just rolled, for a while.
+    pub(crate) fight: Option<FightDice>,
     /// The first stat's share of damage being split on the open card.
     pub(crate) split: u32,
     /// The view should move to the active character, who just became so.
@@ -251,6 +253,7 @@ impl Map {
             drag: None,
             scrubbing: false,
             dice: None,
+            fight: None,
             split: 0,
             pan_to_active: false,
             pinned: None,
@@ -297,6 +300,12 @@ impl Map {
         self.age_notice(dt);
         if let Some(dice) = &mut self.dice {
             dice.update(dt);
+        }
+        if let Some(fight) = &mut self.fight {
+            fight.update(dt);
+            if fight.stale() && self.game.attacking.is_none() {
+                self.fight = None;
+            }
         }
         // Once the cards are put away, the view goes to whoever they moved.
         if self.game.card.is_none()
@@ -1663,6 +1672,40 @@ counters = [{ id = "task", name = "Task" }]
         reveal(&mut game, "something_slimy")?;
         click_action(&mut game, actions::Action::Decline)?;
         assert!(game.3.game.card.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_dice_of_a_fight_show_with_who_rolled_and_go_after_a_while() -> TestResult {
+        let mut game = three_players()?;
+        game.3.game.force_haunt(1);
+        let here = game.3.game.room_of(0).ok_or("nowhere")?;
+        let kind = ::rules::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
+        game.3.game.spawn_monster(kind, here.0, here.1);
+        click_action(&mut game, actions::Action::Attack)?;
+        let ghoul = game
+            .3
+            .game
+            .attacking
+            .as_ref()
+            .and_then(|asking| {
+                asking
+                    .labels
+                    .iter()
+                    .position(|each| each.starts_with("Ghoul"))
+            })
+            .ok_or("no ghoul to attack")?;
+        click_action(&mut game, actions::Action::Choose(ghoul))?;
+        wait(&mut game);
+        let fight = game.3.fight.as_ref().ok_or("no dice shown")?;
+        let height = fight.height();
+        assert!(height > 0.0 && height < VIEWPORT.y / 2.0, "{height}");
+        assert!(game.3.game.attacking.is_none() || game.3.fight.is_some());
+        // Left alone, they go.
+        for _ in 0..10 {
+            wait(&mut game);
+        }
+        assert!(game.3.fight.is_none());
         Ok(())
     }
 

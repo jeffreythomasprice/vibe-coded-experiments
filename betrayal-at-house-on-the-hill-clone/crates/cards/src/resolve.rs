@@ -44,6 +44,12 @@ pub trait Table {
         0
     }
 
+    /// The floor a room that the player puts in the house goes on, or nothing if the
+    /// game should put it where it fits.
+    fn placing_area(&self, _member: usize, _placing: &Placing) -> Option<Area> {
+        None
+    }
+
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -134,6 +140,15 @@ pub enum Target {
     Doorway,
     /// A place on one of these boards for the room being used to move to.
     Spot(Vec<Area>),
+}
+
+/// Which room a card has the player put in the house.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placing {
+    /// The room with this id, taken out of the stack.
+    Named(String),
+    /// The next room drawn for this floor, or for the member's own.
+    Until(Option<Area>),
 }
 
 /// What the resolution is waiting for.
@@ -400,6 +415,10 @@ pub struct Resolution {
     spent: bool,
     /// The dice of the present roll when no stat sets them.
     base_dice: u32,
+    /// Whether an attack made on the card's behalf has hurt the one it was made on.
+    attack_hurt: bool,
+    /// The room being put in the house by the target step, when it is.
+    placing: Option<Placing>,
 }
 
 /// The faces of dice that add up to `total`, as few dice as that takes.
@@ -442,6 +461,8 @@ impl Resolution {
             cancelled: false,
             spent: false,
             base_dice: 0,
+            attack_hurt: false,
+            placing: None,
         };
         let mut commands = Vec::new();
         if this.face.prompt.is_some() {
@@ -459,12 +480,33 @@ impl Resolution {
         table: &mut impl Table,
         rng: &mut fastrand::Rng,
     ) -> Option<(Self, Vec<Command>)> {
+        Self::use_item_as(member, serial, false, table, rng)
+    }
+
+    /// Makes the check a weapon asks for before it is used, which is not using it as an
+    /// item: it need not be one that can be used on demand.
+    pub fn check_item(
+        member: usize,
+        serial: u32,
+        table: &mut impl Table,
+        rng: &mut fastrand::Rng,
+    ) -> Option<(Self, Vec<Command>)> {
+        Self::use_item_as(member, serial, true, table, rng)
+    }
+
+    fn use_item_as(
+        member: usize,
+        serial: u32,
+        whatever_it_is: bool,
+        table: &mut impl Table,
+        rng: &mut fastrand::Rng,
+    ) -> Option<(Self, Vec<Command>)> {
         let holder = table.holder(member)?;
         let lethal = holder.lethal;
         let item = holder
             .inventory
             .get(serial)
-            .filter(|item| item.can_use_now(lethal))?;
+            .filter(|item| whatever_it_is || item.can_use_now(lethal))?;
         let face = Face::using(item);
         let (mut this, mut commands) = Self::new(face, [], table, rng);
         this.members.push_back(member);
@@ -509,6 +551,16 @@ impl Resolution {
     /// The dice last thrown, numbered so that a new throw can be told from the last.
     pub fn thrown(&self) -> (u32, &[u8]) {
         (self.thrown.0, &self.thrown.1)
+    }
+
+    /// Whether the card's attack hurt its target, for what the card does after it.
+    pub fn attack_hurt(&self) -> bool {
+        self.attack_hurt
+    }
+
+    /// The room that the player is putting in the house, when the card has them pick where.
+    pub fn placing(&self) -> Option<&Placing> {
+        self.placing.as_ref()
     }
 
     pub fn notes(&self) -> &[String] {
@@ -565,7 +617,15 @@ impl Resolution {
             }
             (Step::Target(_), Answer::Targeted) => self.run(table, rng, &mut commands),
             // No room left to draw: one that is in play will do.
+            (Step::Target(Target::NewRoom(_)), Answer::Nowhere)
+                if matches!(self.placing, Some(Placing::Named(_))) =>
+            {
+                self.notes.push("Nowhere to put it".to_owned());
+                self.placing = None;
+                self.run(table, rng, &mut commands);
+            }
             (Step::Target(Target::NewRoom(area)), Answer::Nowhere) => {
+                self.placing = None;
                 self.notes
                     .push("No room left to draw: pick one in play".to_owned());
                 self.step = Step::Target(Target::Room {
@@ -1094,6 +1154,7 @@ impl Resolution {
                 self.notes
                     .push(format!("Attack rolled {attack_total}; you rolled {total}"));
                 if attack_total > total {
+                    self.attack_hurt = true;
                     let kind = kind_of(stat);
                     let effect = Effect::Damage {
                         kind,
@@ -1302,6 +1363,28 @@ impl Resolution {
     }
 
     /// Carries out one effect for `who`. Returns whether the resolution has to wait now.
+    /// Has the player pick where a room goes, if the table can say which floor it is for;
+    /// otherwise the game puts it where it fits. Whether the effect stops for the pick.
+    fn place_by_player(
+        &mut self,
+        placing: Placing,
+        who: usize,
+        table: &mut impl Table,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        if let Some(area) = table.placing_area(who, &placing) {
+            self.placing = Some(placing);
+            self.step = Step::Target(Target::NewRoom(area));
+            return true;
+        }
+        let kind = match placing {
+            Placing::Named(room) => CommandKind::PlaceRoom(room),
+            Placing::Until(area) => CommandKind::DrawRoomUntil(area),
+        };
+        commands.push(Command { member: who, kind });
+        false
+    }
+
     fn effect(
         &mut self,
         effect: Effect,
@@ -1550,9 +1633,21 @@ impl Resolution {
             Effect::MoveToExplorer => command!(CommandKind::MoveToExplorer),
             Effect::MoveToAnyOf { rooms } => command!(CommandKind::MoveToAnyOf(rooms)),
             Effect::PullCloser { who: pulled } => command!(CommandKind::PullCloser(pulled)),
-            Effect::PlaceRoom { room } => command!(CommandKind::PlaceRoom(room)),
-            Effect::DrawRoomUntil { area } => command!(CommandKind::DrawRoomUntil(area)),
-            Effect::PlaceNextRoom => command!(CommandKind::PlaceNextRoom),
+            Effect::PlaceRoom { room } => {
+                if self.place_by_player(Placing::Named(room), who, table, commands) {
+                    return true;
+                }
+            }
+            Effect::DrawRoomUntil { area } => {
+                if self.place_by_player(Placing::Until(area), who, table, commands) {
+                    return true;
+                }
+            }
+            Effect::PlaceNextRoom => {
+                if self.place_by_player(Placing::Until(None), who, table, commands) {
+                    return true;
+                }
+            }
             Effect::RelocateRoom => {
                 // The room being left is moved to another place on the same floor, or
                 // else another floor: no floors named says so.

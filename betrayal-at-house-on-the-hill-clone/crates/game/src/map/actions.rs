@@ -15,6 +15,8 @@ pub(crate) enum Action {
     Attack,
     /// The hidden traitor turns their token over.
     RevealTraitor,
+    /// The traitor searches for the Stairs From Basement.
+    BasementStairs,
     /// Exchange secret tokens with this explorer.
     Exchange(usize),
     /// The traitor chooses not to be affected by the open card.
@@ -80,6 +82,12 @@ impl Map {
             if self.game.can_attack() {
                 wanted.push((Action::Attack, "Attack".to_owned()));
             }
+            if self.game.basement_stuck() {
+                wanted.push((
+                    Action::BasementStairs,
+                    "Find the basement stairs".to_owned(),
+                ));
+            }
             if self.game.can_reveal_traitor(self.game.active) {
                 wanted.push((Action::RevealTraitor, "Reveal yourself".to_owned()));
             }
@@ -124,6 +132,7 @@ impl Map {
         match action {
             Action::Attack => self.game.begin_attack(),
             Action::Decline => self.game.decline_card(rng),
+            Action::BasementStairs => self.game.place_basement_stairs(rng),
             Action::RevealTraitor => {
                 if let Err(refused) = self.game.reveal_traitor(self.game.active) {
                     self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));

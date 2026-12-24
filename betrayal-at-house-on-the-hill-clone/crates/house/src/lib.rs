@@ -413,6 +413,32 @@ impl House {
         self.put(data, tile.turned(turns), area, pos, rng)
     }
 
+    /// The floors the room with this id may go on, if it is still in the stack or the
+    /// discard pile.
+    pub fn stacked_areas(&self, room: &str) -> Option<&[Area]> {
+        self.deck
+            .iter()
+            .chain(&self.discard)
+            .find(|tile| tile.room == room)
+            .map(|tile| tile.areas.as_slice())
+    }
+
+    /// Whether any tile that is left is for this floor, wherever it would go.
+    pub fn can_draw_for_any(&self, area: Area) -> bool {
+        self.deck
+            .iter()
+            .chain(&self.discard)
+            .any(|tile| tile.areas.contains(&area))
+    }
+
+    /// Whether some tile that is left could be put on this floor.
+    pub fn can_draw_for(&self, area: Area) -> bool {
+        self.deck
+            .iter()
+            .chain(&self.discard)
+            .any(|tile| !self.spots_in(tile, area).is_empty())
+    }
+
     /// Searches the stack (and the set-aside tiles) for the room with this id, takes it out
     /// and shuffles the rest. `None` if it is not there, because it is in the house already.
     pub fn take_tile(&mut self, room: &str, rng: &mut fastrand::Rng) -> Option<Tile> {
@@ -426,6 +452,20 @@ impl House {
         };
         rng.shuffle(&mut self.deck);
         Some(tile)
+    }
+
+    /// Puts the top tiles of the stack in a new order. `order` names them by their place
+    /// from the top (0 is the next to be drawn); the first of them becomes the top.
+    pub fn arrange_top(&mut self, order: &[usize]) {
+        let count = order.len().min(self.deck.len());
+        if count == 0 || order.iter().any(|&place| place >= count) {
+            return;
+        }
+        let split = self.deck.len() - count;
+        let old: Vec<Tile> = self.deck.split_off(split).into_iter().rev().collect();
+        for &place in order.iter().rev() {
+            self.deck.push(old[place].clone());
+        }
     }
 
     /// The names of the top `count` tiles of the stack, the next to be drawn first.

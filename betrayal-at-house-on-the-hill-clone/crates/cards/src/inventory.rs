@@ -41,6 +41,9 @@ pub struct Item {
     pub set_bonus: Option<SetBonus>,
     pub damage_reduction: Option<DamageReduction>,
     pub mental_as_physical: bool,
+    /// Whether it is switched on: the Mask worn, the Music Box open. It stays so as the
+    /// item changes hands or is dropped.
+    pub toggled: bool,
     /// The steps its bonus really moved each stat, to be undone when it goes.
     applied: Vec<(Stat, i32)>,
     /// Told apart from any other item ever held.
@@ -223,6 +226,7 @@ impl Item {
             set_bonus: set_bonus.clone(),
             damage_reduction: *damage_reduction,
             mental_as_physical: *mental_as_physical,
+            toggled: false,
             applied: Vec::new(),
             serial: 0,
             used: false,
@@ -282,6 +286,13 @@ impl Inventory {
 
     fn get_mut(&mut self, serial: u32) -> Option<&mut Item> {
         self.items.iter_mut().find(|item| item.serial == serial)
+    }
+
+    /// Switches an item on or off, and says which it is now.
+    pub fn toggle(&mut self, serial: u32) -> Option<bool> {
+        let item = self.get_mut(serial)?;
+        item.toggled = !item.toggled;
+        Some(item.toggled)
     }
 
     /// Whether the card with this id is held.

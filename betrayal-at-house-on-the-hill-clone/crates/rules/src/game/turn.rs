@@ -18,9 +18,24 @@ impl Game {
         while self.card.is_none() && !self.is_over() {
             if let Some(source) = self.queue.pop_front() {
                 self.open(source, rng);
+            } else if let Some(area) = self.rearrange_due.take() {
+                self.start_rearranging(area);
+            } else if let Some(member) = self.part_due.take() {
+                self.start_part_choice(member);
+            } else if let Some(member) = self.errand_due.take() {
+                self.start_errand(member);
+            } else if let Some((op, stack, count)) = self.stack_due.take() {
+                self.start_stack(op, stack, count);
+            } else if let Some((foe, stat, weapon)) = self.pending_attack.take() {
+                // The weapon has made its own check: the attack goes ahead unless it was
+                // barred by what came of it.
+                if !self.attack_barred {
+                    self.make_attack(foe, stat, weapon, true, rng);
+                }
             } else if self.grant_due {
                 self.grant_moves();
             } else if (self.turn_over || self.lingering && !self.can_act_still())
+                && self.attacking.is_none()
                 && !self.everyone_dead()
                 && self.reveal.is_none()
                 && self.walk.is_none()
@@ -94,6 +109,9 @@ impl Game {
         self.attempts.new_turn();
         self.ledger.new_turn();
         self.attacked = false;
+        self.stepped = false;
+        self.attack_barred = false;
+        self.pending_attack = None;
         self.must_attack = false;
         self.pushed_on = false;
         self.drew_card = false;
@@ -135,6 +153,9 @@ impl Game {
                 });
             self.queue.extend(conditions.chain(upkeep));
         }
+        // And an open Music Box in the room plays for whoever starts a turn there.
+        let music = self.mesmerize_sources(active);
+        self.queue.extend(music);
         self.refresh_reach();
     }
 

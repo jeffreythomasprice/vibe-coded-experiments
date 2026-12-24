@@ -35,6 +35,7 @@ impl Game {
         (0..self.party.len())
             .filter(|&other| other != self.active && !self.party[other].dead)
             .filter(|&other| self.room_of(other) == here)
+            .filter(|&other| self.can_interact(self.active, other))
             .collect()
     }
 

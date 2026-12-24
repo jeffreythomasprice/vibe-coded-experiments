@@ -973,7 +973,9 @@ impl Game {
 
     /// What losing a fight does to a monster, as its kind says.
     fn default_defeat(kind: &Kind, hit: &Hit) -> DefeatResult {
-        let immune_stat = kind.immune_stats.contains(&hit.stat);
+        let immune_stat = hit
+            .stat
+            .is_some_and(|stat| kind.immune_stats.contains(&stat));
         let immune_weapon = hit
             .weapon
             .as_ref()
@@ -989,8 +991,32 @@ impl Game {
         }
     }
 
+    /// A monster that is stunned or dead lets go of what it carries, into the pile in its
+    /// room.
+    pub(super) fn drop_carried(&mut self, token: u32) {
+        let Some(each) = self
+            .monsters
+            .iter_mut()
+            .find(|each| each.monster.token == token)
+        else {
+            return;
+        };
+        if each.carried.is_empty() || !(each.monster.stunned || each.monster.dead) {
+            return;
+        }
+        let at = each.at;
+        let items = std::mem::take(&mut each.carried);
+        self.floors.drop_items(&at, items);
+    }
+
     /// A monster lost a fight to an explorer.
-    pub fn defeat_monster(&mut self, token: u32, stat: Stat, weapon: Option<String>, margin: u32) {
+    pub fn defeat_monster(
+        &mut self,
+        token: u32,
+        stat: Option<Stat>,
+        weapon: Option<String>,
+        margin: u32,
+    ) {
         let Some(each) = self
             .monsters
             .iter()
@@ -1040,6 +1066,7 @@ impl Game {
             }
         };
         self.events.push(Event::Notice(said));
+        self.drop_carried(token);
         self.events.push(Event::MonstersChanged);
         self.check_outcome();
     }

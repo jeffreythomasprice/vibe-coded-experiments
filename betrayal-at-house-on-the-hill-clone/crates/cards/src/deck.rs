@@ -139,6 +139,27 @@ impl Decks {
         found
     }
 
+    /// The ids of the cards still to be drawn from a pile, the next first.
+    pub fn undrawn(&self, kind: CardKind) -> Vec<&str> {
+        self.peek(kind, usize::MAX)
+    }
+
+    /// Puts these cards of a pile on its top in this order, the first to be drawn next.
+    /// Ids that are not in the pile are ignored.
+    pub fn arrange(&mut self, kind: CardKind, order: &[String]) {
+        let places: Vec<usize> = order
+            .iter()
+            .filter_map(|id| self.cards.iter().position(|card| card.id() == id))
+            .collect();
+        let pile = self.pile(kind);
+        let places: Vec<usize> = places
+            .into_iter()
+            .filter(|place| pile.draw.contains(place))
+            .collect();
+        pile.draw.retain(|place| !places.contains(place));
+        pile.draw.extend(places.into_iter().rev());
+    }
+
     /// The ids of the top cards of a pile, the next to be drawn first.
     pub fn peek(&self, kind: CardKind, count: usize) -> Vec<&str> {
         let pile = match kind {

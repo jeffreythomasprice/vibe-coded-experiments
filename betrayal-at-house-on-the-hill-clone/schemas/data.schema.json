@@ -2692,10 +2692,11 @@
       ]
     },
     "StackKind": {
-      "description": "A pile cards or rooms are drawn from; `any` lets the player pick.",
+      "description": "A pile cards or rooms are drawn from; `any` lets the player pick, `item_or_event` one of those two.",
       "type": "string",
       "enum": [
         "any",
+        "item_or_event",
         "room",
         "event",
         "item",

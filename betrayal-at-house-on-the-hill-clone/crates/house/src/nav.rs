@@ -280,6 +280,18 @@ impl House {
         within: Option<(Area, Pos)>,
         extra: &dyn Fn(Area, Pos) -> u32,
     ) -> HashMap<Location, Reached> {
+        self.search_leaving(from, goal, within, extra, &|_, _| 0)
+    }
+
+    /// As [`Self::search`], where leaving some rooms costs `leave` more rooms as well.
+    pub(crate) fn search_leaving(
+        &self,
+        from: Location,
+        goal: Option<Location>,
+        within: Option<(Area, Pos)>,
+        extra: &dyn Fn(Area, Pos) -> u32,
+        leave: &dyn Fn(Area, Pos) -> u32,
+    ) -> HashMap<Location, Reached> {
         let portals = self.portal_map();
         let start = Reached {
             rooms: 0,
@@ -319,7 +331,7 @@ impl House {
                 let entered = if (to.area, to.pos) == (here.area, here.pos) {
                     0
                 } else {
-                    1 + extra(to.area, to.pos)
+                    1 + extra(to.area, to.pos) + leave(here.area, here.pos)
                 };
                 let cost = (rooms + entered, steps + 1);
                 let better = reached
@@ -361,8 +373,19 @@ impl House {
         from: Location,
         extra: impl Fn(Area, Pos) -> u32,
     ) -> HashMap<(Area, Pos), u32> {
+        self.room_costs_leaving(from, extra, |_, _| 0)
+    }
+
+    /// Like [`Self::room_costs`], where leaving some rooms costs `leave` extra as well, as
+    /// it does when opponents are in them.
+    pub fn room_costs_leaving(
+        &self,
+        from: Location,
+        extra: impl Fn(Area, Pos) -> u32,
+        leave: impl Fn(Area, Pos) -> u32,
+    ) -> HashMap<(Area, Pos), u32> {
         let mut hops = HashMap::new();
-        for (at, reached) in self.search(from, None, None, &extra) {
+        for (at, reached) in self.search_leaving(from, None, None, &extra, &leave) {
             hops.entry((at.area, at.pos))
                 .and_modify(|fewest: &mut u32| *fewest = (*fewest).min(reached.rooms))
                 .or_insert(reached.rooms);

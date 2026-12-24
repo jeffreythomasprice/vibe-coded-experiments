@@ -20,5 +20,6 @@ pub use describe::{
 pub use face::{Banner, Face, check_face, combat_face, condition_face, fixture_face, upkeep_face};
 pub use inventory::{AidOffer, Inventory, Item, MOST_DICE};
 pub use resolve::{
-    Answer, Command, CommandKind, DiceMod, Holder, Resolution, Rolled, StackOp, Step, Table, Target,
+    Answer, Command, CommandKind, DiceMod, Holder, Placing, Resolution, Rolled, StackOp, Step,
+    Table, Target,
 };

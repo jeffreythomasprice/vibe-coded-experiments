@@ -22,16 +22,24 @@ impl Game {
             .into_iter()
             .filter_map(|(from, side)| {
                 let reach = *self.reach.get(&(area, from))?;
+                // Leaving the room beside it for the new one is slowed like any other step.
+                let leaving = self.leaving_surcharge((area, from));
                 Some(Opening {
                     area,
                     pos,
                     from,
                     side,
-                    cost: reach + 1,
+                    cost: reach + 1 + leaving,
                 })
             })
             .min_by_key(|opening| opening.cost)?;
-        (best.cost <= self.moves_left).then_some(best)
+        let next_door = self
+            .hops
+            .get(&(area, best.from))
+            .is_some_and(|&hops| hops == 0);
+        let allowed =
+            crate::movement::can_step(self.moves_left, best.cost, self.rooms_stepped(next_door));
+        allowed.then_some(best)
     }
 
     /// The placed rooms the active character could move to now, other than the one they
@@ -77,7 +85,8 @@ impl Game {
             return;
         };
         let same = self.room_of(self.active) == Some((area, pos));
-        self.moves_left -= cost;
+        self.moves_left = crate::movement::after_step(self.moves_left, cost);
+        self.stepped = true;
         self.lingering |= self.moves_left == 0;
         self.go_active(area, pos, (!same).then_some((area, pos)), rng);
         if same {
@@ -88,7 +97,7 @@ impl Game {
 
     /// Sets off for the room beside the position, whose cost was paid for.
     pub fn begin_reveal(&mut self, opening: Opening, rng: &mut fastrand::Rng) {
-        self.moves_left -= opening.cost - 1;
+        self.moves_left = crate::movement::after_step(self.moves_left, opening.cost - 1);
         let beside = (opening.area, opening.from);
         let changes_room = self.room_of(self.active) != Some(beside);
         let arrive = changes_room.then_some(beside);
@@ -280,6 +289,9 @@ impl Game {
                 self.events.push(Event::Notice(
                     "No room will ever fit there. Your turn ends.".to_owned(),
                 ));
+                if self.floor_is_sealed(area) {
+                    self.rearrange_due = Some(area);
+                }
                 self.reveal = None;
                 self.turn_over = true;
                 self.refresh_reach();
@@ -335,6 +347,7 @@ impl Game {
         self.step_into_doorway(opening, rng);
         if let Some(member) = self.party.get_mut(self.active) {
             member.entered_by = Some(opening.entry());
+            member.part = None;
         }
         // The last of the speed goes on stepping in. A room with a card to draw ends the
         // moving; one without does not.

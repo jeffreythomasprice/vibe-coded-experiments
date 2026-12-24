@@ -122,6 +122,7 @@ impl Game {
                 && (from.area, from.pos) != (target.area, target.pos)
             {
                 member.entered_by = entered;
+                member.part = None;
             }
             if let Some((area, pos)) = arrive {
                 self.arrive(active, area, pos);
@@ -202,6 +203,7 @@ impl Game {
         }
         if let Some(member) = self.party.get_mut(active) {
             member.entered_by = walk.entered;
+            member.part = None;
         }
         if let Some((area, pos)) = walk.arrive {
             self.arrive(active, area, pos);

@@ -13,7 +13,7 @@ use super::reveal::NOTICE_TIME;
 use super::{GLIDE_SPEED, Map};
 use crate::gfx::{SpriteTable, TILE};
 use crate::layout::{Layout, ROOM};
-use crate::ui::dice::DiceRoll;
+use crate::ui::dice::{DiceRoll, FightDice};
 use crate::ui::{self, layout, ui_scale};
 
 /// How much of a wall cell a room effect's picture fills, so it never reaches the next cell.
@@ -63,7 +63,23 @@ impl Map {
     pub(super) fn apply_events_in(&mut self, placed: Option<(&Layout, Vec2)>) {
         for event in self.game.take_events() {
             match event {
-                Event::TurnStarted(_) => self.pan_to_active = true,
+                Event::TurnStarted(_) => {
+                    self.pan_to_active = true;
+                    self.fight = None;
+                }
+                Event::Fought {
+                    attacker,
+                    defender,
+                    attacker_name,
+                    defender_name,
+                } => {
+                    self.fight = Some(FightDice::new(
+                        &attacker,
+                        &defender,
+                        attacker_name,
+                        defender_name,
+                    ));
+                }
                 Event::Thrown(faces) => self.dice = Some(DiceRoll::new(&faces)),
                 Event::CardOpened => self.split = 0,
                 Event::CardClosed => self.dice = None,
@@ -92,10 +108,7 @@ impl Map {
                     self.notice = Some((format!("Haunt {number}: {name}"), NOTICE_TIME));
                 }
                 // The outcome stays on the status line for good, unlike a notice.
-                Event::HauntOutcome { .. }
-                | Event::HauntRoll { .. }
-                | Event::Fought { .. }
-                | Event::MonstersChanged => {}
+                Event::HauntOutcome { .. } | Event::HauntRoll { .. } | Event::MonstersChanged => {}
             }
         }
     }

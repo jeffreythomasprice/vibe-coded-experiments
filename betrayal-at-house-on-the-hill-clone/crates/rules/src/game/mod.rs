@@ -15,15 +15,21 @@ use stats::Stats;
 
 mod combat;
 mod commands;
+mod errand;
 mod fixtures;
 mod haunt;
 mod haunt_play;
 mod help;
 mod items;
 mod moves;
+mod parts;
 mod play;
+mod rearrange;
 mod reveal;
 mod script;
+mod scripts;
+mod stacks;
+mod stuck;
 mod turn;
 mod types;
 mod walk;
@@ -91,6 +97,8 @@ pub enum Event {
     Fought {
         attacker: Vec<u8>,
         defender: Vec<u8>,
+        attacker_name: String,
+        defender_name: String,
     },
     /// The monsters on the board changed or moved.
     MonstersChanged,
@@ -127,6 +135,11 @@ pub struct Game {
     pub moves_left: u32,
     /// The rooms that have to be entered to get the active character to each room.
     pub reach: HashMap<(Area, Pos), u32>,
+    /// The rooms that are really entered to get to each room, with nothing slowing the
+    /// way: what "you can always move at least 1 space" is judged by.
+    pub(super) hops: HashMap<(Area, Pos), u32>,
+    /// The active character has moved a room already this turn.
+    pub(super) stepped: bool,
     /// How far the room just drawn is turned, in clockwise quarter turns.
     pub turns: u8,
     /// A room being discovered by the active character, if one is.
@@ -177,6 +190,10 @@ pub struct Game {
     pub pushed_on: bool,
     /// The active character has made their attack this turn.
     pub attacked: bool,
+    /// Something has barred the active character from attacking for the rest of the turn.
+    pub attack_barred: bool,
+    /// An attack waiting for the check its weapon makes first: foe, trait and weapon.
+    pub(super) pending_attack: Option<(Foe, data::Stat, Option<u32>)>,
     /// Items on the floor and companions left alone, by room.
     pub floors: crate::piles::Floors<(Area, Pos), cards::Item>,
     /// The monsters on the board.
@@ -193,6 +210,16 @@ pub struct Game {
     pub must_attack: bool,
     /// An attack being made, between the pick of a target and its end.
     pub attacking: Option<Attacking>,
+    /// Whose Dog is to be sent on its errand once the card for it is put away.
+    pub(super) errand_due: Option<usize>,
+    /// Whoever has landed in a barrier room and is to choose their side of it.
+    pub(super) part_due: Option<usize>,
+    /// The fight that waits for the attacker to use a roll aid or not.
+    pub(super) fight: Option<combat::Fight>,
+    /// A floor with no free doorway left that the active player is to rearrange.
+    pub(super) rearrange_due: Option<Area>,
+    /// A stack effect to ask about once the card is put away.
+    pub(super) stack_due: Option<(cards::StackOp, data::StackKind, u32)>,
     /// The haunt in play: its counters, track and secrets, and how it ended.
     pub rt: Option<HauntRuntime>,
     /// Code for haunts that have it, by number, in place of the haunt's data.
@@ -249,6 +276,7 @@ impl Game {
                     conditions: Vec::new(),
                     dead: false,
                     entered_by: None,
+                    part: None,
                 })
             })
             .collect::<Result<Vec<_>, MobError>>()?;
@@ -260,6 +288,8 @@ impl Game {
             active: 0,
             moves_left: 0,
             reach: HashMap::new(),
+            hops: HashMap::new(),
+            stepped: false,
             turns: 0,
             reveal: None,
             falling: None,
@@ -289,11 +319,18 @@ impl Game {
             ledger: crate::piles::ItemLedger::default(),
             drew_card: false,
             attacked: false,
+            attack_barred: false,
+            pending_attack: None,
             pushed_on: false,
             floors: crate::piles::Floors::default(),
             monsters: Vec::new(),
             villains: crate::monsters::VillainRound::default(),
             attacking: None,
+            errand_due: None,
+            part_due: None,
+            fight: None,
+            rearrange_due: None,
+            stack_due: None,
             links: Vec::new(),
             using: None,
             must_attack: false,
@@ -353,25 +390,33 @@ impl Game {
         self.reach = member.map_or_else(HashMap::new, |member| {
             let extra = |area, pos| self.extra_cost(area, pos);
             let start = member.mob.destination();
-            let mut costs = self.house.room_costs(start, extra);
-            // Opponents in the room slow whoever leaves it.
-            let slowed = self.leaving_surcharge((start.area, start.pos));
-            if slowed > 0 {
-                for (&place, cost) in &mut costs {
-                    if place != (start.area, start.pos) {
-                        *cost += slowed;
-                    }
-                }
-            }
-            costs
+            // Opponents in a room slow whoever leaves it, wherever on the way it is.
+            let leave = |area, pos| self.leaving_surcharge((area, pos));
+            self.house.room_costs_leaving(start, extra, leave)
         });
+        self.hops = self
+            .party
+            .get(self.active)
+            .map_or_else(HashMap::new, |member| {
+                self.house.room_hops(member.mob.destination())
+            });
     }
 
     /// What moving the active character into a placed room would cost, if they have
     /// the speed for it.
     pub fn move_cost(&self, area: Area, pos: Pos) -> Option<u32> {
         let cost = *self.reach.get(&(area, pos))?;
-        (cost <= self.moves_left && !self.is_over()).then_some(cost)
+        let alone = self.hops.get(&(area, pos)) == Some(&1);
+        (!self.is_over()
+            && crate::movement::can_step(self.moves_left, cost, self.rooms_stepped(alone)))
+        .then_some(cost)
+    }
+
+    /// What `rooms_entered` is for [`crate::movement::can_step`]: nothing yet this turn if
+    /// the first step is a single room, which "you can always move at least 1 space" lets
+    /// through however it is slowed.
+    pub(super) fn rooms_stepped(&self, one_room_away: bool) -> u32 {
+        u32::from(self.stepped || !one_room_away)
     }
 
     /// Walks the member to `target`, or puts them there if there is no way.

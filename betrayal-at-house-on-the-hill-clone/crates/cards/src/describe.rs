@@ -89,6 +89,7 @@ fn who(other: Other) -> &'static str {
 fn stack(stack: StackKind) -> &'static str {
     match stack {
         StackKind::Any => "a stack of your choice",
+        StackKind::ItemOrEvent => "the item or event stack",
         StackKind::Room => "the room stack",
         StackKind::Event => "the event stack",
         StackKind::Item => "the item stack",

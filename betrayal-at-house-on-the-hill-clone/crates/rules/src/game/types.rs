@@ -89,6 +89,9 @@ pub struct Explorer {
     pub dead: bool,
     /// The side of the room they are in that they came in by, if they walked in.
     pub entered_by: Option<Side>,
+    /// The side of a barrier room they stand on, when it is not the one the way they came
+    /// in says (they landed there and chose).
+    pub part: Option<crate::movement::Part>,
 }
 
 /// The explorers as the cards see them.
@@ -137,6 +140,21 @@ impl Table for Party<'_> {
 
     fn len(&self) -> usize {
         self.members.len()
+    }
+
+    fn placing_area(&self, member: usize, placing: &cards::Placing) -> Option<Area> {
+        match placing {
+            cards::Placing::Named(room) => {
+                if self.house.find(room).is_some() {
+                    return None;
+                }
+                self.house.stacked_areas(room)?.first().copied()
+            }
+            cards::Placing::Until(area) => {
+                let area = area.or_else(|| self.place(member).map(|at| at.0))?;
+                self.house.can_draw_for(area).then_some(area)
+            }
+        }
     }
 
     fn label(&self, member: usize) -> String {

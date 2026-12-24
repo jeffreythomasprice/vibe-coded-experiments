@@ -64,7 +64,9 @@ pub struct AttackMods {
 #[derive(Debug, Clone)]
 pub struct Hit {
     pub token: u32,
-    pub stat: Stat,
+    /// The trait the fight was over, or none for something that simply hurts, such as a
+    /// blast.
+    pub stat: Option<Stat>,
     /// The id of the weapon the explorer used, if one.
     pub weapon: Option<String>,
     /// By how much the explorer won.

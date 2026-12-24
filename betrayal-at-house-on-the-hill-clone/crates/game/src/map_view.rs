@@ -22,6 +22,9 @@ use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, PANEL_LAYER, TOOLTIP_LAYER, UI_LAYER, label, ui_scale, wrap};
 use ::rules::game::{Explorer, Opening, Reveal};
 
+/// How far above the bottom of the screen the dice of a fight end.
+const FIGHT_MARGIN: f32 = 90.0;
+
 /// Over what hangs on the walls, and under the floor things.
 const EXIT_LAYER: i32 = THING_LAYER - 1;
 const PREVIEW_LAYER: i32 = 50;
@@ -214,6 +217,7 @@ impl Map {
             hover.draw(ui, self.font, screen);
         }
         self.draw_card(ui, screen);
+        self.draw_fight(ui, screen);
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;
             widgets::tooltip(ui, self.font, &text, anchor, window);
@@ -262,6 +266,16 @@ impl Map {
             let across = (layout.panel.min.x + layout.panel.max.x) / 2.0;
             dice.draw(ui, across.round(), layout.dice_top);
         }
+    }
+
+    /// The dice of the fight just rolled, at the bottom of the screen above the bars.
+    fn draw_fight(&self, ui: &mut DrawList, screen: &Screen) {
+        let Some(fight) = &self.fight else {
+            return;
+        };
+        let window = screen.viewport / screen.scale;
+        let top = window.y - FIGHT_MARGIN - fight.height();
+        fight.draw(ui, self.font, (window.x / 2.0).round(), top.round());
     }
 
     /// Above the prompt for a pick, the dice that led to it and what they came to, since
@@ -675,11 +689,14 @@ impl Map {
             };
             let min = middle - size / 2.0;
             ui.rect(min, size, color, UI_LAYER);
-            let text = if each.monster.stunned {
+            let mut text = if each.monster.stunned {
                 format!("{}S", each.monster.token)
             } else {
                 each.monster.token.to_string()
             };
+            if !each.carried.is_empty() {
+                text.push_str(&format!("+{}", each.carried.len()));
+            }
             ui.text(self.font, &text, min + vec2(2.0, 2.0), 1.0, WHITE, UI_LAYER);
         }
         let mut rooms: Vec<(data::Area, Pos)> = self

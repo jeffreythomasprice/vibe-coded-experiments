@@ -11,6 +11,7 @@ use super::{Event, Game, Origin, Source};
 use crate::combat::{self, Attack, Fighter, Side};
 use crate::monsters::{self, Kind, Monster};
 use crate::movement::{self, Camp, Present};
+use crate::piles::Act;
 use crate::roll::{self, Pool};
 
 /// A monster on the board.
@@ -19,6 +20,9 @@ pub struct MonsterToken {
     pub monster: Monster,
     pub kind: Kind,
     pub at: (Area, Pos),
+    /// What it carries, when its kind can. These are not in an inventory, so they give it
+    /// no bonuses and no abilities.
+    pub carried: Vec<Item>,
 }
 
 /// Who or what is attacked.
@@ -40,7 +44,42 @@ pub enum Choice {
     Damage,
     /// Take this item instead of dealing the damage.
     Steal(u32),
+    /// The Dog's errand: the room to run to.
+    ErrandRoom(Area, Pos),
+    /// The Dog's errand: carry this held item (by serial) to the room and leave it there.
+    ErrandLeave(u32),
+    /// The Dog's errand: bring back this place of the pile there.
+    ErrandFetch(usize),
+    /// The Dog's errand: come back with nothing.
+    ErrandNothing,
+    /// Take this place of what a monster carries instead of dealing the damage.
+    TakeFromMonster(usize),
+    /// The side of a barrier room to land on.
+    Part(crate::movement::Part),
+    /// Rearranging a floor: the room to move.
+    RearrangeRoom(Area, Pos),
+    /// Rearranging a floor: where it goes, and turned this many quarters.
+    RearrangeTo(Area, Pos, u8),
+    /// A stack effect: this place of the options.
+    StackPick(usize),
+    /// A stack effect: the next page of options.
+    StackMore,
+    /// A roll aid to use on the attacker's roll: its item's serial and its place.
+    Aid(u32, usize),
+    /// Keep the roll as it is.
+    AidDone,
     Cancel,
+}
+
+/// A fight whose dice are thrown, while the attacker decides whether to use a roll aid.
+#[derive(Debug, Clone)]
+pub(crate) struct Fight {
+    foe: Foe,
+    stat: Stat,
+    weapon_id: Option<String>,
+    attack: Attack,
+    attack_roll: roll::Roll,
+    defence_roll: roll::Roll,
 }
 
 /// An attack by the active character being made, a question at a time.
@@ -49,13 +88,34 @@ pub struct Attacking {
     pub prompt: String,
     pub choices: Vec<Choice>,
     pub labels: Vec<String>,
-    foe: Option<Foe>,
-    weapon: Option<u32>,
+    pub(super) foe: Option<Foe>,
+    pub(super) weapon: Option<u32>,
     /// What a won fight comes to, while a steal is being chosen.
-    won: Option<(Foe, DamageKind, u32)>,
+    pub(super) won: Option<(Foe, DamageKind, u32)>,
+    /// The room the Dog has run to, while its errand is being chosen.
+    pub(super) errand: Option<(Area, Pos)>,
+    /// The stack being looked into.
+    pub(super) stack: Option<super::stacks::StackJob>,
+    /// The room being moved, while a floor is rearranged.
+    pub(super) moving: Option<(Area, Pos)>,
 }
 
 impl Attacking {
+    /// A prompt with nothing asked yet.
+    pub(super) fn blank() -> Self {
+        Self {
+            prompt: String::new(),
+            choices: Vec::new(),
+            labels: Vec::new(),
+            foe: None,
+            weapon: None,
+            won: None,
+            errand: None,
+            stack: None,
+            moving: None,
+        }
+    }
+
     /// Takes away the way out of the prompt: the attack has to be made.
     pub fn forced(&mut self) {
         while let Some(place) = self.choices.iter().position(|each| *each == Choice::Cancel) {
@@ -64,7 +124,7 @@ impl Attacking {
         }
     }
 
-    fn ask(&mut self, prompt: &str, options: Vec<(Choice, String)>) {
+    pub(super) fn ask(&mut self, prompt: &str, options: Vec<(Choice, String)>) {
         self.prompt = prompt.to_owned();
         (self.choices, self.labels) = options.into_iter().unzip();
     }
@@ -88,7 +148,7 @@ impl Game {
         }
     }
 
-    fn monster(&self, token: u32) -> Option<&MonsterToken> {
+    pub(super) fn monster(&self, token: u32) -> Option<&MonsterToken> {
         self.monsters
             .iter()
             .find(|each| each.monster.token == token && !each.monster.dead)
@@ -110,6 +170,7 @@ impl Game {
             monster,
             kind,
             at: (area, pos),
+            carried: Vec::new(),
         });
         self.events.push(Event::MonstersChanged);
         token
@@ -140,6 +201,7 @@ impl Game {
         let explorers = (0..self.party.len())
             .filter(|&other| other != self.active && !self.party[other].dead)
             .filter(|&other| self.room_of(other).is_some_and(|at| rooms.contains(&at)))
+            .filter(|&other| self.can_interact(self.active, other))
             .map(Foe::Explorer);
         let monsters = self
             .monsters
@@ -184,14 +246,7 @@ impl Game {
         if !self.can_attack() {
             return;
         }
-        let mut attacking = Attacking {
-            prompt: String::new(),
-            choices: Vec::new(),
-            labels: Vec::new(),
-            foe: None,
-            weapon: None,
-            won: None,
-        };
+        let mut attacking = Attacking::blank();
         let mut options: Vec<(Choice, String)> = self
             .foes()
             .into_iter()
@@ -204,10 +259,11 @@ impl Game {
 
     /// Gives up on the attack being made, if it is not yet rolled.
     pub fn cancel_attack(&mut self) {
-        if self
-            .attacking
-            .as_ref()
-            .is_some_and(|each| each.won.is_none())
+        if self.fight.is_none()
+            && self
+                .attacking
+                .as_ref()
+                .is_some_and(|each| each.won.is_none())
         {
             self.attacking = None;
         }
@@ -246,6 +302,9 @@ impl Game {
                 let mut options = vec![(Choice::Weapon(None), "No weapon".to_owned())];
                 if let Some(member) = self.party.get(self.active) {
                     for item in member.inventory.weapons() {
+                        if self.ledger.allows(Act::Use, &[item.serial()]).is_err() {
+                            continue;
+                        }
                         let ranged = item.weapon.as_ref().is_some_and(|weapon| weapon.ranged);
                         // Only a distance weapon reaches another room.
                         if near || ranged {
@@ -293,12 +352,29 @@ impl Game {
                     return;
                 };
                 self.attacking = None;
-                self.make_attack(foe, stat, weapon, rng);
+                self.make_attack(foe, stat, weapon, false, rng);
             }
             Choice::Damage => {
                 if let Some((foe, kind, margin)) = next.won {
                     self.attacking = None;
                     self.hurt(foe, kind, margin);
+                    self.advance(rng);
+                }
+            }
+            Choice::ErrandRoom(..)
+            | Choice::ErrandLeave(_)
+            | Choice::ErrandFetch(_)
+            | Choice::ErrandNothing => self.errand_choose(next, choice),
+            Choice::Part(part) => self.choose_part(part, rng),
+            Choice::Aid(..) | Choice::AidDone => self.aid_choose(choice, rng),
+            Choice::RearrangeRoom(..) | Choice::RearrangeTo(..) => {
+                self.rearrange_choose(next, choice, rng);
+            }
+            Choice::StackPick(_) | Choice::StackMore => self.stack_choose(next, choice, rng),
+            Choice::TakeFromMonster(place) => {
+                if let Some((Foe::Monster(token), _, _)) = next.won {
+                    self.attacking = None;
+                    self.take_from_monster(token, place);
                     self.advance(rng);
                 }
             }
@@ -348,7 +424,17 @@ impl Game {
 
     /// The active character attacks the foe. Both roll the stat; the loser takes the
     /// difference, or if the winner may and chooses, loses an item.
-    fn make_attack(&mut self, foe: Foe, stat: Stat, weapon: Option<u32>, rng: &mut fastrand::Rng) {
+    ///
+    /// A weapon that makes a check of its own first has it made, and the attack goes on
+    /// once that is done (`weapon_done`).
+    pub(super) fn make_attack(
+        &mut self,
+        foe: Foe,
+        stat: Stat,
+        weapon: Option<u32>,
+        weapon_done: bool,
+        rng: &mut fastrand::Rng,
+    ) {
         let attacker = self.active;
         let here = self.room_of(attacker);
         let foe_at = match foe {
@@ -380,12 +466,38 @@ impl Game {
             self.events.push(Event::Notice(refused.to_string()));
             return;
         }
+        let checks_first = weapon_item
+            .as_ref()
+            .and_then(|item| item.weapon.as_ref())
+            .is_some_and(|each| each.roll_first);
+        if let (true, false, Some(serial)) = (checks_first, weapon_done, weapon) {
+            self.pending_attack = Some((foe, stat, weapon));
+            self.open_item(serial, true, rng);
+            return;
+        }
         if free {
             if let Some(rt) = &mut self.rt {
                 rt.free_attack = None;
             }
         } else {
             self.attacked = true;
+        }
+        // Using it is the item's one thing to do this turn, and it may cost something.
+        if let Some(item) = &weapon_item {
+            self.ledger.record(Act::Use, &[item.serial()]);
+            let cost = item
+                .weapon
+                .as_ref()
+                .map(|each| each.cost.clone())
+                .unwrap_or_default();
+            if !cost.is_empty() {
+                let face = cards::combat_face(&item.name, "Using it costs you.", cost);
+                self.queue.push_front(Source::Face {
+                    face: Box::new(face),
+                    member: attacker,
+                    origin: Origin::Other,
+                });
+            }
         }
         let weapon_dice = weapon_item
             .as_ref()
@@ -414,10 +526,134 @@ impl Game {
         let defence_pool = defence_pool.with(mods.defender_dice);
         let attack_roll = roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng);
         let defence_roll = roll::Roll::throw(roll::Kind::Defend(stat), defence_pool, rng);
-        self.events.push(Event::Fought {
-            attacker: attack_roll.faces().to_vec(),
-            defender: defence_roll.faces().to_vec(),
+        let fight = Fight {
+            foe,
+            stat,
+            weapon_id,
+            attack,
+            attack_roll,
+            defence_roll,
+        };
+        self.offer_aids(fight, rng);
+    }
+
+    /// The roll aids the attacker could use on their roll in the fight.
+    fn combat_aids(&self, attacker: usize) -> Vec<cards::AidOffer> {
+        let Some(member) = self.party.get(attacker) else {
+            return Vec::new();
+        };
+        let kinds = [RollKind::Combat];
+        let mut offers = member.inventory.aids(&kinds, true);
+        offers.extend(member.inventory.aids(&kinds, false));
+        offers.retain(|offer| {
+            matches!(
+                offer.aid,
+                data::RollAid::AddToResult { .. } | data::RollAid::Reroll { .. }
+            )
         });
+        offers
+    }
+
+    /// Asks the attacker whether to use a roll aid on their roll, or goes on to the result
+    /// when there is none to use.
+    fn offer_aids(&mut self, fight: Fight, rng: &mut fastrand::Rng) {
+        // The dice are shown as they are thrown, and again when an aid changes them.
+        let attacker_name = self.foe_name(Foe::Explorer(self.active));
+        let defender_name = self.foe_name(fight.foe);
+        self.events.push(Event::Fought {
+            attacker: fight.attack_roll.faces().to_vec(),
+            defender: fight.defence_roll.faces().to_vec(),
+            attacker_name,
+            defender_name,
+        });
+        let offers = self.combat_aids(self.active);
+        if offers.is_empty() {
+            self.finish_fight(fight, rng);
+            return;
+        }
+        let mut options: Vec<(Choice, String)> = offers
+            .iter()
+            .map(|offer| {
+                (
+                    Choice::Aid(offer.serial, offer.index),
+                    format!("{}: {}", offer.name, offer.label()),
+                )
+            })
+            .collect();
+        options.push((Choice::AidDone, "Keep the roll".to_owned()));
+        let mut asking = Attacking::blank();
+        asking.ask(
+            &format!(
+                "You rolled {} against {}",
+                fight.attack_roll.total(),
+                fight.defence_roll.total()
+            ),
+            options,
+        );
+        self.attacking = Some(asking);
+        self.fight = Some(fight);
+    }
+
+    /// Takes the answer to the roll aid question.
+    pub(super) fn aid_choose(&mut self, choice: Choice, rng: &mut fastrand::Rng) {
+        let Some(mut fight) = self.fight.take() else {
+            return;
+        };
+        self.attacking = None;
+        if let Choice::Aid(serial, index) = choice {
+            let aid = self.party.get(self.active).and_then(|member| {
+                member
+                    .inventory
+                    .get(serial)
+                    .and_then(|item| item.roll_aids.get(index).cloned())
+            });
+            match aid {
+                Some(data::RollAid::AddToResult { amount, .. }) => {
+                    fight.attack_roll.add(amount as i32);
+                }
+                Some(data::RollAid::Reroll { dice, .. }) => {
+                    let faces = fight.attack_roll.faces().to_vec();
+                    let places: Vec<usize> = match dice {
+                        data::RollAidDice::One => faces
+                            .iter()
+                            .enumerate()
+                            .min_by_key(|&(_, &face)| face)
+                            .map(|(place, _)| place)
+                            .into_iter()
+                            .collect(),
+                        data::RollAidDice::Any => faces
+                            .iter()
+                            .enumerate()
+                            .filter(|&(_, &face)| face == 0)
+                            .map(|(place, _)| place)
+                            .collect(),
+                    };
+                    fight.attack_roll.reroll(&places, rng);
+                }
+                _ => {}
+            }
+            if let Some(member) = self.party.get_mut(self.active)
+                && member.inventory.use_aid(serial, index)
+            {
+                member.inventory.remove(serial, &mut member.stats);
+            }
+            self.offer_aids(fight, rng);
+        } else {
+            self.finish_fight(fight, rng);
+        }
+    }
+
+    /// The result of a fight whose rolls are settled.
+    fn finish_fight(&mut self, fight: Fight, rng: &mut fastrand::Rng) {
+        let Fight {
+            foe,
+            stat,
+            weapon_id,
+            attack,
+            attack_roll,
+            defence_roll,
+        } = fight;
+        let attacker = self.active;
         let outcome = combat::resolve(
             Fighter::EXPLORER,
             self.fighter_of(foe),
@@ -437,7 +673,7 @@ impl Game {
             if side == Side::Defender
                 && let Foe::Monster(token) = foe
             {
-                self.defeat_monster(token, stat, weapon_id, outcome.margin);
+                self.defeat_monster(token, Some(stat), weapon_id, outcome.margin);
             }
             self.advance(rng);
             return;
@@ -445,17 +681,32 @@ impl Game {
         match outcome.hurt {
             Some((Side::Defender, margin)) => {
                 // A physical blow of 2 or more may take an item instead.
-                let items = match foe {
-                    Foe::Explorer(index) => self.stealable_items(index),
-                    Foe::Monster(_) => Vec::new(),
+                let items: Vec<(Choice, String)> = match foe {
+                    Foe::Explorer(index) => self
+                        .stealable_items(index)
+                        .into_iter()
+                        .map(|(serial, name)| (Choice::Steal(serial), format!("Take {name}")))
+                        .collect(),
+                    Foe::Monster(token) => self
+                        .monster(token)
+                        .map(|each| {
+                            each.carried
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, item)| item.stealable)
+                                .map(|(place, item)| {
+                                    (
+                                        Choice::TakeFromMonster(place),
+                                        format!("Take {}", item.name),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 };
                 if outcome.may_steal && !items.is_empty() {
                     let mut options = vec![(Choice::Damage, format!("Deal {margin} damage"))];
-                    options.extend(
-                        items
-                            .into_iter()
-                            .map(|(serial, name)| (Choice::Steal(serial), format!("Take {name}"))),
-                    );
+                    options.extend(items);
                     let mut prompt = Attacking {
                         prompt: String::new(),
                         choices: Vec::new(),
@@ -463,6 +714,9 @@ impl Game {
                         foe: Some(foe),
                         weapon: None,
                         won: Some((foe, outcome.kind, margin)),
+                        errand: None,
+                        stack: None,
+                        moving: None,
                     };
                     prompt.ask(
                         "You won: deal the damage, or take an item instead?",
@@ -484,21 +738,66 @@ impl Game {
         self.advance(rng);
     }
 
+    /// Takes an item a monster carries for the active character.
+    pub(super) fn take_from_monster(&mut self, token: u32, place: usize) {
+        let Some(each) = self
+            .monsters
+            .iter_mut()
+            .find(|each| each.monster.token == token)
+        else {
+            return;
+        };
+        if each.carried.get(place).is_none_or(|item| !item.stealable) {
+            return;
+        }
+        let item = each.carried.remove(place);
+        let name = item.name.clone();
+        if let Some(member) = self.party.get_mut(self.active) {
+            member.inventory.add(item, &mut member.stats);
+        }
+        self.events.push(Event::Notice(format!("Took the {name}")));
+        self.events.push(Event::MonstersChanged);
+        self.refresh_reach();
+    }
+
+    /// A monster that can carry things picks up the pile in its room, if there is one.
+    fn monster_picks_up(&mut self, index: usize) {
+        let each = &self.monsters[index];
+        if !each.kind.carries_items || each.monster.dead {
+            return;
+        }
+        let at = each.at;
+        let count = self.floors.pile(&at).len();
+        if count == 0 {
+            return;
+        }
+        let places: Vec<usize> = (0..count).collect();
+        let taken = self.floors.pick_up(&at, &places);
+        let name = self.foe_name(Foe::Monster(self.monsters[index].monster.token));
+        self.events.push(Event::Notice(format!(
+            "{name} picks up {} item{}",
+            taken.len(),
+            if taken.len() == 1 { "" } else { "s" }
+        )));
+        self.monsters[index].carried.extend(taken);
+        self.events.push(Event::MonstersChanged);
+    }
+
     /// The items of an explorer that can be stolen, by serial.
-    fn stealable_items(&self, index: usize) -> Vec<(u32, String)> {
+    pub(super) fn stealable_items(&self, index: usize) -> Vec<(u32, String)> {
         self.party.get(index).map_or_else(Vec::new, |member| {
             member
                 .inventory
                 .items()
                 .iter()
-                .filter(|item| item.tradable && item.stealable)
+                .filter(|item| item.stealable)
                 .map(|item| (item.serial(), item.name.clone()))
                 .collect()
         })
     }
 
     /// Takes an item from another explorer for the active character.
-    fn steal(&mut self, victim: usize, serial: u32) {
+    pub(super) fn steal(&mut self, victim: usize, serial: u32) {
         let thief = self.active;
         let Some(member) = self.party.get_mut(victim) else {
             return;
@@ -507,10 +806,20 @@ impl Game {
             return;
         };
         let name = item.name.clone();
+        let penalty = item.steal_penalty.clone();
         if let Some(thief_member) = self.party.get_mut(thief) {
             thief_member.inventory.add(item, &mut thief_member.stats);
         }
         self.events.push(Event::Notice(format!("Took the {name}")));
+        // Some items hurt the one they are taken from.
+        if !penalty.is_empty() {
+            let face = cards::combat_face(&name, "It was taken from you.", penalty);
+            self.queue.push_front(Source::Face {
+                face: Box::new(face),
+                member: victim,
+                origin: Origin::Other,
+            });
+        }
         self.bury();
     }
 
@@ -534,27 +843,23 @@ impl Game {
                     origin: Origin::Other,
                 });
             }
-            Foe::Monster(token) => self.stun_monster(token),
-        }
-    }
-
-    fn stun_monster(&mut self, token: u32) {
-        if let Some(each) = self
-            .monsters
-            .iter_mut()
-            .find(|each| each.monster.token == token)
-        {
-            each.monster.defeat(&each.kind);
-            self.events.push(Event::MonstersChanged);
+            // Whatever hurts a monster goes through what its kind does when beaten.
+            Foe::Monster(token) => self.defeat_monster(token, None, None, amount),
         }
     }
 
     /// An anonymous or scripted attack by a monster, with its stat.
-    fn monster_attacks(&mut self, token: u32, victim: usize, rng: &mut fastrand::Rng) {
+    pub(super) fn monster_attacks(&mut self, token: u32, victim: usize, rng: &mut fastrand::Rng) {
         let Some(each) = self.monster(token).cloned() else {
             return;
         };
-        let Some(&(stat, strength)) = each.kind.stats.first() else {
+        // The traitor leaves the choice to the monster: the trait its victim is weakest in.
+        let Some(&(stat, strength)) = each.kind.stats.iter().min_by_key(|&&(stat, _)| {
+            self.party
+                .get(victim)
+                .and_then(|member| member.stats.get(stat).value())
+                .unwrap_or(u32::MAX)
+        }) else {
             return;
         };
         let attack = Attack {
@@ -583,6 +888,8 @@ impl Game {
         self.events.push(Event::Fought {
             attacker: attacker_roll.faces().to_vec(),
             defender: defence_roll.faces().to_vec(),
+            attacker_name: self.foe_name(Foe::Monster(token)),
+            defender_name: self.foe_name(Foe::Explorer(victim)),
         });
         let outcome = combat::resolve(
             Fighter {
@@ -628,6 +935,11 @@ impl Game {
             if self.monsters[index].monster.dead {
                 continue;
             }
+            // Held by an open Music Box where it starts, it does nothing this turn.
+            if self.monster_mesmerized(index, rng) {
+                self.monsters[index].monster.end_turn();
+                continue;
+            }
             let kind = self.monsters[index].kind.clone();
             let speed = kind.stat(Stat::Speed).unwrap_or(0);
             let steps = match kind.fixed_moves {
@@ -637,21 +949,28 @@ impl Game {
                     .or_insert_with(|| monsters::group_moves(speed, rng)),
                 None => monsters::group_moves(speed, rng),
             };
+            let mut held = false;
             for _ in 0..steps {
                 let at = self.monsters[index].at;
                 // Heroes slow a monster leaving a room as it slows them.
                 if self.victims_in(at).is_empty()
                     && let Some(to) =
-                        self.step_towards_with(at, &self.explorer_rooms(), kind.passes_walls)
+                        self.monster_step(at, &self.explorer_rooms(), kind.passes_walls)
                 {
                     self.monsters[index].at = to;
+                    // Or held by one where it comes in, so that it goes no further.
+                    if self.monster_mesmerized(index, rng) {
+                        held = true;
+                        break;
+                    }
                 }
             }
             let at = self.monsters[index].at;
             let token = self.monsters[index].monster.token;
-            if let Some(&victim) = self.victims_in(at).first() {
+            if !held && let Some(&victim) = self.victims_in(at).first() {
                 self.monster_attacks(token, victim, rng);
             }
+            self.monster_picks_up(index);
             self.monsters[index].monster.end_turn();
         }
         self.villains.new_round();
@@ -659,11 +978,58 @@ impl Game {
         self.bury();
     }
 
-    /// The living explorers in a room.
+    /// Whether the monsters are against this explorer: the traitor controls them, so
+    /// only the others are their opponents.
+    fn is_monsters_opponent(&self, index: usize) -> bool {
+        !self.party[index].dead && !self.is_traitor(index)
+    }
+
+    /// The living opponents of the monsters in a room.
     fn victims_in(&self, at: (Area, Pos)) -> Vec<usize> {
         (0..self.party.len())
-            .filter(|&index| !self.party[index].dead && self.room_of(index) == Some(at))
+            .filter(|&index| self.is_monsters_opponent(index) && self.room_of(index) == Some(at))
             .collect()
+    }
+
+    /// The room a monster goes to next on its way to the nearest of these rooms: on its
+    /// own floor if there is one there, else by the stairs and chutes of the house.
+    fn monster_step(
+        &self,
+        at: (Area, Pos),
+        targets: &[(Area, Pos)],
+        through_walls: bool,
+    ) -> Option<(Area, Pos)> {
+        if targets.iter().any(|&(area, _)| area == at.0) {
+            return self.step_towards_with(at, targets, through_walls);
+        }
+        let from = self.house.standable_cells(at.0, at.1).next()?;
+        let mut best: Option<(u32, (Area, Pos))> = None;
+        for &(area, pos) in targets {
+            let Some(to) = self.house.standable_cells(area, pos).next() else {
+                continue;
+            };
+            let Some(path) = self.house.path(from, to) else {
+                continue;
+            };
+            let mut next = None;
+            let mut rooms = 0;
+            let mut here = at;
+            for step in path {
+                let cell = step.to();
+                let room = (cell.area, cell.pos);
+                if room != here {
+                    rooms += 1;
+                    next.get_or_insert(room);
+                    here = room;
+                }
+            }
+            if let Some(next) = next
+                && best.is_none_or(|(fewest, _)| rooms < fewest)
+            {
+                best = Some((rooms, next));
+            }
+        }
+        best.map(|(_, room)| room)
     }
 
     /// The room next to this one, by doors, that is closest to one of these rooms on the
@@ -704,7 +1070,7 @@ impl Game {
     /// Where the living explorers are.
     fn explorer_rooms(&self) -> Vec<(Area, Pos)> {
         (0..self.party.len())
-            .filter(|&index| !self.party[index].dead)
+            .filter(|&index| self.is_monsters_opponent(index))
             .filter_map(|index| self.room_of(index))
             .collect()
     }

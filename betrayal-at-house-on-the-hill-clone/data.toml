@@ -917,6 +917,7 @@ rules = [
     { at_least = 6, effects = [
       { do = "draw", card = "item" },
       { do = "draw", card = "item" },
+      { do = "place_token", token = "vault_empty_token" },
       { do = "remove_fixture" },
     ] },
     { at_least = 0, text = "The lock holds." },
@@ -1066,6 +1067,11 @@ rules = [
       { do = "fall", area = "basement" },
       { do = "damage", kind = "physical", dice = 1 },
     ] },
+  ] },
+  # Once someone has found it, anyone may use the hole on purpose.
+  { trigger = "use", prompt = "Jump down to the basement", effects = [
+    { do = "fall", area = "basement" },
+    { do = "damage", kind = "physical", dice = 1 },
   ] },
 ]
 
@@ -4928,7 +4934,7 @@ after_haunt_only = true
 check = ["knowledge"]
 outcomes = [
   { at_least = 4, effects = [
-      { do = "search_stack", stack = "any" },
+      { do = "search_stack", stack = "item_or_event" },
     ] },
   { at_least = 1, effects = [
       { do = "lose", stat = "sanity", amount = 1 },

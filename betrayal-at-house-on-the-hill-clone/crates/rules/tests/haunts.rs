@@ -522,19 +522,19 @@ fn losing_a_fight_stuns_kills_wounds_or_does_nothing_by_the_monsters_kind() -> T
             .map(|each| each.monster.clone())
     };
     // Immune to Sanity: nothing.
-    game.defeat_monster(golem, Stat::Sanity, None, 2);
+    game.defeat_monster(golem, Some(Stat::Sanity), None, 2);
     assert_eq!(state(&game, golem).ok_or("gone")?.hp, Some(3));
     // Immune to the axe.
-    game.defeat_monster(golem, Stat::Might, Some("axe".to_owned()), 2);
+    game.defeat_monster(golem, Some(Stat::Might), Some("axe".to_owned()), 2);
     assert_eq!(state(&game, golem).ok_or("gone")?.hp, Some(3));
     // Hit points take off the margin, and nothing is stunned before they run out.
-    game.defeat_monster(golem, Stat::Might, None, 2);
+    game.defeat_monster(golem, Some(Stat::Might), None, 2);
     let hit = state(&game, golem).ok_or("gone")?;
     assert_eq!((hit.hp, hit.stunned, hit.dead), (Some(1), false, false));
-    game.defeat_monster(golem, Stat::Might, None, 2);
+    game.defeat_monster(golem, Some(Stat::Might), None, 2);
     assert!(state(&game, golem).ok_or("gone")?.dead);
     // Killed outright.
-    game.defeat_monster(ghoul, Stat::Might, None, 1);
+    game.defeat_monster(ghoul, Some(Stat::Might), None, 1);
     assert!(state(&game, ghoul).ok_or("gone")?.dead);
     Ok(())
 }
@@ -938,11 +938,26 @@ fn a_registered_script_takes_the_place_of_the_data_and_its_hooks_are_called() ->
         area,
         pos,
     );
+    // The monster now hunts the heroes, so the one who fights it later has to survive.
+    for member in [1, 2] {
+        for stat in [Stat::Might, Stat::Speed, Stat::Sanity, Stat::Knowledge] {
+            game.party[member].stats.get_mut(stat).adjust(20);
+        }
+    }
     end_turns_until(&mut game, &mut rng, 30, |game| game.rounds() >= 1);
     // An attack, and its defeat.
     clear_cards(&mut game, &mut rng);
     game.active = 1;
     game.attacked = false;
+    // The monsters now go after the heroes, not the traitor: bring it to the one who fights.
+    let hero_room = game.room_of(1).ok_or("nowhere")?;
+    for each in game
+        .monsters
+        .iter_mut()
+        .filter(|each| each.monster.token == token)
+    {
+        each.at = hero_room;
+    }
     game.begin_attack();
     for _ in 0..6 {
         if game.attacking.is_none() {

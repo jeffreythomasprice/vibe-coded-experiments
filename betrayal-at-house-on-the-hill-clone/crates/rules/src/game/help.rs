@@ -31,6 +31,7 @@ impl Game {
         (0..self.party.len())
             .filter(|&other| other != self.active && !self.party[other].dead)
             .filter(|&other| self.room_of(other) == here)
+            .filter(|&other| self.can_interact(self.active, other))
             .flat_map(|other| {
                 self.party[other]
                     .conditions
@@ -69,12 +70,14 @@ impl Game {
             Pool::new(pool.base).with(pool.change),
             rng,
         );
+        let helper = self.party[self.active].name.clone();
+        let held = self.party[victim].name.clone();
         self.events.push(Event::Fought {
             attacker: roll.faces().to_vec(),
             defender: Vec::new(),
+            attacker_name: helper.clone(),
+            defender_name: held.clone(),
         });
-        let helper = self.party[self.active].name.clone();
-        let held = self.party[victim].name.clone();
         let freed = roll.total() >= freeing.at_least;
         self.events.push(Event::Notice(format!(
             "{helper} tries to free {held} with {}: {} against {}. {}",

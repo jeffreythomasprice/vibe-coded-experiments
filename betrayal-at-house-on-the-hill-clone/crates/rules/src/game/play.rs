@@ -6,6 +6,10 @@ use data::{Area, CardKind, Effect, ItemUse, Redirect};
 use house::{Placement, Pos};
 
 use super::types::Party;
+
+/// The id of the token that marks where the Collapsed Room's hole comes out.
+pub(super) const BELOW_COLLAPSED_ROOM: &str = "below_collapsed_room_token";
+
 use super::{Event, Falling, Game, Lasting, OpenCard, Origin, Pick, Source};
 
 impl Game {
@@ -171,11 +175,37 @@ impl Game {
                 }
             }
             Some(Target::NewRoom(area)) if self.falling.is_none() => {
-                let Some(tile) = self.house.draw_anywhere(area, rng) else {
+                // Those who fall after the first land where it did.
+                if let Some(member) = member
+                    && self.in_the_collapsed_room(member)
+                    && let Some(landing) = self.token_room(BELOW_COLLAPSED_ROOM)
+                    && landing.0 == area
+                {
+                    self.drop_into(member, landing.0, landing.1, rng);
+                    self.answer(Answer::Targeted, rng);
+                    return;
+                }
+                let named = self
+                    .card
+                    .as_ref()
+                    .and_then(|card| match card.resolution.placing() {
+                        Some(cards::Placing::Named(room)) => Some(room.clone()),
+                        _ => None,
+                    });
+                let tile = match named {
+                    Some(room) => self.house.take_tile(&room, rng),
+                    None => self.house.draw_anywhere(area, rng),
+                };
+                let Some(tile) = tile else {
                     self.answer(Answer::Nowhere, rng);
                     return;
                 };
                 let spots = self.house.spots_in(&tile, area);
+                if spots.is_empty() {
+                    self.house.return_tile(tile);
+                    self.answer(Answer::Nowhere, rng);
+                    return;
+                }
                 let turns = spots.first().map_or(0, |&(_, turns)| turns);
                 self.events.push(Event::FallingDrawn { area, spots });
                 self.falling = Some(Falling { tile, turns });
@@ -431,15 +461,15 @@ impl Game {
                 stack,
                 count,
             } => self.peek_stack(stack, count),
-            CommandKind::Stack { op, stack, .. } => {
-                self.not_yet(&format!("A stack effect ({op:?} {stack:?})"));
+            CommandKind::Stack { op, stack, count } => {
+                self.stack_due = Some((op, stack, count));
             }
             CommandKind::AreaRoll {
                 stat,
                 adjacent,
                 outcomes,
             } => self.area_roll(member, stat, adjacent, outcomes, rng),
-            CommandKind::Script(id) => self.not_yet(&format!("The scripted effect {id}")),
+            CommandKind::Script(id) => self.card_script(&id, member, rng),
             CommandKind::StopMoving => {
                 if member == self.active {
                     self.stop_moving();
@@ -607,20 +637,35 @@ impl Game {
         if !item.is_some_and(|item| item.use_ != ItemUse::Passive && self.can_use(item)) {
             return;
         }
+        // The Spirit Board is only used before moving during a turn.
+        if self.stepped && item.is_some_and(|item| item.id == "spirit_board_card") {
+            self.events.push(Event::Notice(
+                "The Spirit Board can only be used before you move.".to_owned(),
+            ));
+            return;
+        }
+        self.open_item(serial, false, rng);
+    }
+
+    /// Opens the card of a held item, as when it is used, or with `check_only` just the
+    /// check a weapon makes before an attack.
+    pub(super) fn open_item(&mut self, serial: u32, check_only: bool, rng: &mut fastrand::Rng) {
+        let member = self.active;
         let (lethal, mods) = (self.haunt_started(), self.dice_mods_all());
-        let Some((resolution, commands)) = Resolution::use_item(
-            member,
-            serial,
-            &mut Party {
-                members: &mut self.party,
-                lethal,
-                house: &self.house,
-                room_cards: &self.room_cards,
-                omens: self.omens_drawn,
-                mods: &mods,
-            },
-            rng,
-        ) else {
+        let mut party = Party {
+            members: &mut self.party,
+            lethal,
+            house: &self.house,
+            room_cards: &self.room_cards,
+            omens: self.omens_drawn,
+            mods: &mods,
+        };
+        let opened = if check_only {
+            Resolution::check_item(member, serial, &mut party, rng)
+        } else {
+            Resolution::use_item(member, serial, &mut party, rng)
+        };
+        let Some((resolution, commands)) = opened else {
             return;
         };
         self.using = Some(serial);

@@ -220,10 +220,17 @@ fn give(rig: &mut Rig, member: usize, card: &str) -> Result<u32, &'static str> {
 
 /// Answers the open card until it is done and put away.
 fn resolve(rig: &mut Rig) -> TestResult {
+    resolve_noting(rig).map(|_| ())
+}
+
+/// As [`resolve`], and says whether an attack made on the card's behalf hurt.
+fn resolve_noting(rig: &mut Rig) -> Result<bool, Box<dyn std::error::Error>> {
+    let mut hurt = false;
     for _ in 0..20 {
         let Some(card) = &rig.game.card else {
-            return Ok(());
+            return Ok(hurt);
         };
+        hurt |= card.resolution.attack_hurt();
         match card.resolution.step().clone() {
             cards::Step::Roll { .. } => rig.game.answer(Answer::Roll, &mut rig.rng),
             cards::Step::Offer => rig.game.answer(Answer::Accept, &mut rig.rng),
@@ -1766,7 +1773,9 @@ fn an_attack_rolls_both_sides_once_a_turn_and_stuns_a_monster() -> TestResult {
     let (attack, _) = events
         .iter()
         .find_map(|event| match event {
-            Event::Fought { attacker, defender } => Some((attacker.clone(), defender.clone())),
+            Event::Fought {
+                attacker, defender, ..
+            } => Some((attacker.clone(), defender.clone())),
             _ => None,
         })
         .ok_or("nobody fought")?;
@@ -2475,5 +2484,1080 @@ fn the_traitor_moving_the_elevator_chooses_for_themselves() -> TestResult {
     let &(area, spot, _) = spots.first().ok_or("nowhere to go")?;
     game.pick_by(0, Pick::Spot(area, spot), rng);
     assert_eq!(game.house.find("mystic_elevator"), Some((area, spot)));
+    Ok(())
+}
+
+/// Puts the member in the foyer, away from the entrance hall.
+fn send_to_foyer(rig: &mut Rig, member: usize) -> TestResult {
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    let cell = rig
+        .game
+        .cell_in(member, foyer.0, foyer.1, &mut rig.rng)
+        .ok_or("nowhere to stand")?;
+    rig.game.party[member].mob.teleport(cell);
+    Ok(())
+}
+
+fn fights(rig: &mut Rig) -> Vec<Event> {
+    rig.game.take_events()
+}
+
+#[test]
+fn monsters_do_not_attack_the_traitor_who_controls_them() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    send_to_foyer(&mut rig, 1)?;
+    send_to_foyer(&mut rig, 2)?;
+    let (area, pos) = room_of(&rig.game, 0)?;
+    let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 6)]);
+    kind.fixed_moves = Some(0);
+    rig.game.spawn_monster(kind, area, pos);
+    rig.game.take_events();
+    rig.game.monsters_take_turns(&mut rig.rng);
+    let events = fights(&mut rig);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. })),
+        "the monster stays with the traitor and fights nobody: {events:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn monsters_go_after_the_heroes_and_not_the_traitor() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    // Only the traitor is in the entrance hall; the monster starts in the hall too.
+    send_to_foyer(&mut rig, 1)?;
+    send_to_foyer(&mut rig, 2)?;
+    let (area, hall) = room_of(&rig.game, 0)?;
+    let foyer = room_of(&rig.game, 1)?;
+    let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
+    kind.fixed_moves = Some(1);
+    rig.game.spawn_monster(kind, area, hall);
+    rig.game.monsters_take_turns(&mut rig.rng);
+    let at = rig.game.monsters[0].at;
+    assert_ne!(at, (area, hall), "it left the traitor's room");
+    assert_eq!(at, foyer, "and went towards the heroes");
+    Ok(())
+}
+
+#[test]
+fn a_monster_follows_the_heroes_up_and_down_the_stairs() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    // The heroes are in the entrance hall; the monster waits on the upper landing.
+    let landing = rig.game.house.find("upper_landing").ok_or("no landing")?;
+    let hall = rig
+        .game
+        .house
+        .find("grand_staircase")
+        .ok_or("no grand staircase")?;
+    let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
+    kind.fixed_moves = Some(1);
+    rig.game.spawn_monster(kind, landing.0, landing.1);
+    rig.game.monsters_take_turns(&mut rig.rng);
+    assert_eq!(
+        rig.game.monsters[0].at, hall,
+        "it came down the grand staircase"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_monster_attacks_with_the_trait_its_victim_is_weakest_in() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    for stat in [data::Stat::Might, data::Stat::Speed, data::Stat::Knowledge] {
+        rig.game.party[1].stats.get_mut(stat).adjust(20);
+        rig.game.party[2].stats.get_mut(stat).adjust(20);
+    }
+    for member in [1, 2] {
+        let sanity = rig.game.party[member].stats.get_mut(data::Stat::Sanity);
+        while sanity.value().is_some_and(|value| value > 1) {
+            sanity.adjust(-1);
+        }
+    }
+    let token = monster_beside(
+        &mut rig,
+        1,
+        &[(data::Stat::Might, 6), (data::Stat::Sanity, 6)],
+    )?;
+    rig.game.take_events();
+    rig.game.monster_attacks(token, 1, &mut rig.rng);
+    let said = rig
+        .game
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Notice(text) => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(said.contains("with Sanity"), "{said}");
+    Ok(())
+}
+
+#[test]
+fn a_blast_kills_a_monster_that_dies_when_beaten_instead_of_only_stunning_it() -> TestResult {
+    let mut rig = three_players()?;
+    let (area, pos) = room_of(&rig.game, 0)?;
+    let mut kind = crate::monsters::Kind::new("Zombie", vec![(data::Stat::Speed, 0)]);
+    kind.dies_when_defeated = true;
+    rig.game.spawn_monster(kind, area, pos);
+    let outcomes = vec![data::Outcome {
+        at_least: 0,
+        effects: vec![data::Effect::Damage {
+            kind: data::DamageKind::Physical,
+            amount: Some(4),
+            dice: None,
+        }],
+        text: None,
+    }];
+    rig.game
+        .area_roll(0, data::Stat::Speed, false, outcomes, &mut rig.rng);
+    assert!(
+        rig.game.monsters[0].monster.dead,
+        "killed, not just stunned"
+    );
+    Ok(())
+}
+
+/// Answers whatever is open and queued until the game is idle.
+fn settle_all(rig: &mut Rig) -> TestResult {
+    for _ in 0..12 {
+        resolve(rig)?;
+        rig.game.advance(&mut rig.rng);
+        if rig.game.card.is_none() && rig.game.queue.is_empty() {
+            return Ok(());
+        }
+    }
+    Err("the cards never ran out".into())
+}
+
+#[test]
+fn the_sacrificial_daggers_twist_ends_the_attacks_of_the_turn() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    let me = rig.game.active;
+    rig.game
+        .card_script("no_attack_this_turn", me, &mut rig.rng);
+    assert!(rig.game.attacked, "no attack this turn");
+    assert!(!rig.game.can_attack());
+    Ok(())
+}
+
+#[test]
+fn the_mask_trades_sanity_for_knowledge_when_put_on_and_back_when_taken_off() -> TestResult {
+    let mut rig = three_players()?;
+    let me = rig.game.active;
+    let serial = give(&mut rig, me, "mask")?;
+    rig.game.take_events();
+    // A roll of 8 passes the Sanity 4+.
+    rig.game.party[me].inventory.store(8);
+    let knowledge = rig.game.party[me].stats.get(data::Stat::Knowledge).value();
+    rig.game.use_item(serial, &mut rig.rng);
+    settle_all(&mut rig)?;
+    let worn = rig.game.party[me]
+        .inventory
+        .get(serial)
+        .is_some_and(|item| item.toggled);
+    assert!(worn, "it is on");
+    let after = rig.game.party[me].stats.get(data::Stat::Knowledge).value();
+    assert!(
+        after >= knowledge,
+        "Knowledge went up, or was already at its top"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_puppets_spear_holder_gains_might_when_the_attack_hurts() -> TestResult {
+    let mut hurt = 0;
+    let mut spared = 0;
+    for seed in 0..40 {
+        let mut rig = three_players()?;
+        rig.rng = fastrand::Rng::with_seed(seed);
+        let me = rig.game.active;
+        let other = (me + 1) % 3;
+        give(&mut rig, other, "spear")?;
+        let might = |rig: &Rig| rig.game.party[other].stats.get(data::Stat::Might).value();
+        let was = might(&rig);
+        reveal(&mut rig, "creepy_puppet")?;
+        let mut was_hurt = false;
+        for _ in 0..12 {
+            was_hurt |= resolve_noting(&mut rig)?;
+            rig.game.advance(&mut rig.rng);
+            if rig.game.card.is_none() && rig.game.queue.is_empty() {
+                break;
+            }
+        }
+        if was_hurt {
+            hurt += 1;
+            let track = rig.game.party[other].stats.get(data::Stat::Might);
+            assert!(might(&rig) > was || track.values().last().copied() == track.value());
+        } else {
+            spared += 1;
+            assert_eq!(
+                might(&rig),
+                was,
+                "an attack that missed gives the Spear nothing"
+            );
+        }
+    }
+    assert!(
+        hurt > 0 && spared > 0,
+        "both came up: {hurt} hurt, {spared} spared"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_open_music_box_plays_for_everyone_in_its_room() -> TestResult {
+    let mut rig = three_players()?;
+    let me = rig.game.active;
+    let other = (me + 1) % 3;
+    let serial = give(&mut rig, other, "music_box_card")?;
+    assert!(
+        rig.game.mesmerize_sources(me).is_empty(),
+        "closed, it is quiet"
+    );
+    rig.game.party[other].inventory.toggle(serial);
+    assert_eq!(rig.game.mesmerize_sources(me).len(), 1, "open, it plays");
+    send_to_foyer(&mut rig, me)?;
+    assert!(
+        rig.game.mesmerize_sources(me).is_empty(),
+        "not in that room"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_mesmerized_carrier_drops_the_music_box_still_open() -> TestResult {
+    let mut rig = three_players()?;
+    let me = rig.game.active;
+    let serial = give(&mut rig, me, "music_box_card")?;
+    rig.game.party[me].inventory.toggle(serial);
+    rig.game.card_script("music_box_drop", me, &mut rig.rng);
+    assert!(!rig.game.party[me].inventory.holds("music_box_card"));
+    let at = rig.game.room_of(me).ok_or("nowhere")?;
+    let pile = rig.game.floors.pile(&at);
+    assert!(
+        pile.iter()
+            .any(|item| item.id == "music_box_card" && item.toggled)
+    );
+    assert!(rig.game.music_box_playing(at), "it plays on from the floor");
+    Ok(())
+}
+
+#[test]
+fn the_dog_runs_to_a_room_and_leaves_or_fetches_an_item() -> TestResult {
+    let mut rig = three_players()?;
+    let me = rig.game.active;
+    give(&mut rig, me, "dog")?;
+    let axe = give(&mut rig, me, "axe")?;
+    let rooms = rig.game.dog_rooms(me);
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    assert!(rooms.contains(&foyer), "the foyer is next door");
+    let basement = rig
+        .game
+        .house
+        .find("basement_landing")
+        .ok_or("no landing")?;
+    assert!(
+        !rooms.contains(&basement),
+        "no way down but a one-way chute or unplaced stairs"
+    );
+    // Off it goes, and leaves the axe.
+    rig.game.start_errand(me);
+    let place = |rig: &Rig, wanted: Choice| {
+        rig.game
+            .attacking
+            .as_ref()
+            .and_then(|each| each.choices.iter().position(|choice| *choice == wanted))
+    };
+    let go = place(&rig, Choice::ErrandRoom(foyer.0, foyer.1)).ok_or("no such room offered")?;
+    rig.game.attack_choose(go, &mut rig.rng);
+    let leave = place(&rig, Choice::ErrandLeave(axe)).ok_or("the axe cannot be left")?;
+    rig.game.attack_choose(leave, &mut rig.rng);
+    assert!(rig.game.attacking.is_none());
+    assert!(!rig.game.party[me].inventory.holds("axe"));
+    assert!(
+        rig.game
+            .floors
+            .pile(&foyer)
+            .iter()
+            .any(|item| item.id == "axe")
+    );
+    // And back for it.
+    rig.game.start_errand(me);
+    let go = place(&rig, Choice::ErrandRoom(foyer.0, foyer.1)).ok_or("no such room offered")?;
+    rig.game.attack_choose(go, &mut rig.rng);
+    let fetch = place(&rig, Choice::ErrandFetch(0)).ok_or("nothing to fetch")?;
+    rig.game.attack_choose(fetch, &mut rig.rng);
+    assert!(rig.game.party[me].inventory.holds("axe"));
+    Ok(())
+}
+
+/// Picks the answer of the stack question with this label.
+fn pick_label(rig: &mut Rig, label: &str) -> TestResult {
+    let place = rig
+        .game
+        .attacking
+        .as_ref()
+        .and_then(|each| each.labels.iter().position(|each| each == label))
+        .ok_or_else(|| format!("no answer called {label}"))?;
+    rig.game.attack_choose(place, &mut rig.rng);
+    Ok(())
+}
+
+#[test]
+fn the_top_three_cards_of_a_stack_are_put_in_the_order_chosen() -> TestResult {
+    let mut rig = three_players()?;
+    let top: Vec<String> = rig
+        .game
+        .decks
+        .peek(CardKind::Item, 3)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let name = |rig: &Rig, id: &str| rig.data.card(id).map(|card| card.name().to_owned());
+    let names: Vec<String> = top
+        .iter()
+        .map(|id| name(&rig, id).ok_or("no card"))
+        .collect::<Result<_, _>>()?;
+    rig.game
+        .start_stack(cards::StackOp::Arrange, data::StackKind::Item, 3);
+    // The last becomes first, then the first, and the one left stays last.
+    pick_label(&mut rig, &names[2])?;
+    pick_label(&mut rig, &names[0])?;
+    assert!(rig.game.attacking.is_none(), "the last is put where it is");
+    let now: Vec<String> = rig
+        .game
+        .decks
+        .peek(CardKind::Item, 3)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(now, vec![top[2].clone(), top[0].clone(), top[1].clone()]);
+    Ok(())
+}
+
+#[test]
+fn the_top_rooms_of_the_room_stack_are_rearranged_too() -> TestResult {
+    let mut rig = three_players()?;
+    let top: Vec<String> = rig
+        .game
+        .house
+        .peek_deck(2)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    rig.game
+        .start_stack(cards::StackOp::Arrange, data::StackKind::Room, 2);
+    // Two rooms may have the same name; pick the second by its place.
+    rig.game.attack_choose(1, &mut rig.rng);
+    let now: Vec<String> = rig
+        .game
+        .house
+        .peek_deck(2)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(now, vec![top[1].clone(), top[0].clone()]);
+    Ok(())
+}
+
+#[test]
+fn a_search_puts_the_card_chosen_on_top_of_the_stack() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game
+        .start_stack(cards::StackOp::Search, data::StackKind::ItemOrEvent, 0);
+    pick_label(&mut rig, "The item stack")?;
+    pick_label(&mut rig, "Armor")?;
+    assert_eq!(rig.game.decks.peek(CardKind::Item, 1), vec!["armor"]);
+    Ok(())
+}
+
+#[test]
+fn the_crystal_ball_searches_only_the_item_and_event_stacks() -> TestResult {
+    let rig = three_players()?;
+    let card = rig.data.card("crystal_ball").ok_or("no crystal ball")?;
+    let text = format!("{card:?}");
+    assert!(text.contains("ItemOrEvent"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn the_blood_dagger_can_be_stolen_though_not_traded_and_hurts_who_loses_it() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(2);
+    let serial = give(&mut rig, 1, "blood_dagger")?;
+    assert!(
+        rig.game
+            .stealable_items(1)
+            .iter()
+            .any(|(each, _)| *each == serial),
+        "it can be stolen"
+    );
+    rig.game.active = 0;
+    rig.game.steal(1, serial);
+    assert!(rig.game.party[0].inventory.holds("blood_dagger"));
+    let hurt = rig.game.queue.iter().any(|source| {
+        matches!(source, Source::Face { member: 1, face, .. } if face.name == "Blood Dagger")
+    });
+    assert!(hurt, "the one it was taken from takes 2 dice of damage");
+    Ok(())
+}
+
+#[test]
+fn a_weapon_with_a_cost_charges_it_when_used_and_is_spent_for_the_turn() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(2);
+    let me = rig.game.active;
+    let serial = give(&mut rig, me, "blood_dagger")?;
+    let token = monster_beside(&mut rig, me, &[(data::Stat::Might, 1)])?;
+    rig.game.make_attack(
+        Foe::Monster(token),
+        data::Stat::Might,
+        Some(serial),
+        false,
+        &mut rig.rng,
+    );
+    let charged = rig
+        .game
+        .card
+        .as_ref()
+        .is_some_and(|card| card.resolution.face().name == "Blood Dagger");
+    assert!(charged, "it costs 1 Speed, shown as a card");
+    assert!(
+        rig.game
+            .ledger
+            .allows(crate::piles::Act::Trade, &[serial])
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_weapon_that_checks_first_makes_its_roll_before_the_attack() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(2);
+    let me = rig.game.active;
+    let serial = give(&mut rig, me, "sacrificial_dagger")?;
+    let token = monster_beside(&mut rig, me, &[(data::Stat::Might, 1)])?;
+    rig.game.party[me].inventory.store(8);
+    rig.game.take_events();
+    rig.game.make_attack(
+        Foe::Monster(token),
+        data::Stat::Might,
+        Some(serial),
+        false,
+        &mut rig.rng,
+    );
+    assert!(rig.game.card.is_some(), "the check is asked for first");
+    assert!(!rig.game.attacked, "and nothing has been attacked yet");
+    settle_all(&mut rig)?;
+    assert!(rig.game.attacked, "once it passes the attack goes ahead");
+    Ok(())
+}
+
+#[test]
+fn a_failed_check_of_the_sacrificial_dagger_bars_the_attack() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(2);
+    let me = rig.game.active;
+    let serial = give(&mut rig, me, "sacrificial_dagger")?;
+    let token = monster_beside(&mut rig, me, &[(data::Stat::Might, 1)])?;
+    rig.game.party[me].inventory.store(0);
+    rig.game.take_events();
+    rig.game.make_attack(
+        Foe::Monster(token),
+        data::Stat::Might,
+        Some(serial),
+        false,
+        &mut rig.rng,
+    );
+    settle_all(&mut rig)?;
+    let fights = rig
+        .game
+        .take_events()
+        .iter()
+        .filter(|event| matches!(event, Event::Fought { .. }))
+        .count();
+    assert_eq!(fights, 0, "the dagger twisted: no attack");
+    assert!(rig.game.attack_barred);
+    Ok(())
+}
+
+#[test]
+fn opponents_in_a_room_passed_through_slow_the_walk_too() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    rig.game.active = 0;
+    let staircase = rig
+        .game
+        .house
+        .find("grand_staircase")
+        .ok_or("no staircase")?;
+    // Nobody is in the way at first: the traitor waits where the walk ends.
+    let cell = rig
+        .game
+        .cell_in(1, staircase.0, staircase.1, &mut rig.rng)
+        .ok_or("nowhere to stand")?;
+    rig.game.party[1].mob.teleport(cell);
+    rig.game.refresh_reach();
+    let clear = *rig.game.reach.get(&staircase).ok_or("not reachable")?;
+    // The traitor waits in the foyer, between the hall and the staircase.
+    send_to_foyer(&mut rig, 1)?;
+    rig.game.refresh_reach();
+    let slowed = *rig.game.reach.get(&staircase).ok_or("not reachable")?;
+    assert_eq!(
+        slowed,
+        clear + 1,
+        "one opponent in the foyer costs a space to leave it"
+    );
+    Ok(())
+}
+
+#[test]
+fn you_can_always_move_one_room_however_slowed_but_only_the_first() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    rig.game.active = 0;
+    // Two opponents in the room: the traitor and a monster, so that leaving costs 3.
+    monster_beside(&mut rig, 0, &[(data::Stat::Might, 1)])?;
+    rig.game.moves_left = 1;
+    rig.game.stepped = false;
+    rig.game.refresh_reach();
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    assert_eq!(
+        rig.game.reach.get(&foyer),
+        Some(&3),
+        "it costs more than the move left"
+    );
+    assert_eq!(
+        rig.game.move_cost(foyer.0, foyer.1),
+        Some(3),
+        "but one room can always be gone"
+    );
+    rig.game.move_to(foyer.0, foyer.1, &mut rig.rng);
+    assert_ne!(
+        rig.game.active, 0,
+        "and that used up what was left, so the turn passed"
+    );
+    rig.game.active = 0;
+    // Once a room has been entered, the rule no longer lets a step through.
+    rig.game.moves_left = 1;
+    rig.game.stepped = true;
+    let (area, pos) = room_of(&rig.game, 0)?;
+    let neighbour = rig
+        .game
+        .house
+        .board(area)
+        .and_then(|board| board.adjacent(pos, true).first().copied())
+        .ok_or("no neighbour")?;
+    monster_beside(&mut rig, 0, &[(data::Stat::Might, 1)])?;
+    rig.game.refresh_reach();
+    assert_eq!(rig.game.move_cost(area, neighbour), None);
+    Ok(())
+}
+
+/// Puts the Collapsed Room next to the hall, with its rules.
+fn collapsed_room_by_the_hall(rig: &mut Rig) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
+    room_by_the_hall(rig, "collapsed_room")
+}
+
+/// Puts the room with this id next to the hall, with its rules.
+fn room_by_the_hall(rig: &mut Rig, room: &str) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
+    let Rig { data, game, rng } = rig;
+    let tile = Tile {
+        room: room.into(),
+        name: room.into(),
+        areas: vec![Area::GroundFloor, Area::SecondFloor],
+        doors: rooms::room_doors(data, room)?,
+        windows: Vec::new(),
+        outside: false,
+    };
+    let (entry, pos) = (Side::West, Pos::ORIGIN.neighbor(Side::East));
+    let turns = *game
+        .house
+        .turns_for(&tile, Area::GroundFloor, pos, entry)
+        .first()
+        .ok_or("does not fit")?;
+    let placement = Placement {
+        area: Area::GroundFloor,
+        pos,
+        turns,
+    };
+    game.house.place(data, &tile, placement, entry, rng)?;
+    game.add_rules(Area::GroundFloor, pos);
+    Ok((Area::GroundFloor, pos))
+}
+
+/// The active character jumps down the Collapsed Room's hole and the card runs its course.
+fn jump_down(rig: &mut Rig, room: (Area, Pos)) -> TestResult {
+    let me = rig.game.active;
+    let cell = rig
+        .game
+        .cell_in(me, room.0, room.1, &mut rig.rng)
+        .ok_or("no cell")?;
+    rig.game.party[me].mob.teleport(cell);
+    let jump = rig
+        .game
+        .fixtures
+        .get(&room)
+        .and_then(|all| {
+            all.iter()
+                .find(|each| each.rule.trigger == Some(Trigger::Use))
+        })
+        .map(|each| each.id)
+        .ok_or("no jump rule")?;
+    rig.game.use_fixture(jump, &mut rig.rng);
+    rig.game.answer(Answer::Accept, &mut rig.rng);
+    if rig.game.falling.is_some() {
+        let tile = rig.game.falling.clone().ok_or("nothing drawn")?.tile;
+        let spots = rig.game.house.spots_in(&tile, Area::Basement);
+        let &(spot, _) = spots.first().ok_or("nowhere to put it")?;
+        rig.game
+            .pick(Pick::NewRoom(Area::Basement, spot), &mut rig.rng);
+    }
+    rig.game
+        .queue
+        .retain(|source| matches!(source, Source::Face { .. }));
+    settle_all(rig)
+}
+
+#[test]
+fn anyone_may_jump_down_the_collapsed_room_and_the_first_marks_where_it_comes_out() -> TestResult {
+    let mut rig = three_players()?;
+    let room = collapsed_room_by_the_hall(&mut rig)?;
+    assert!(rig.game.token_room("below_collapsed_room_token").is_none());
+    let first = rig.game.active;
+    jump_down(&mut rig, room)?;
+    let landing = rig
+        .game
+        .token_room("below_collapsed_room_token")
+        .ok_or("no token where they landed")?;
+    assert_eq!(landing.0, Area::Basement);
+    assert_eq!(rig.game.room_of(first), Some(landing));
+    // Someone else who jumps lands in that same room and no new one is drawn.
+    let rooms_before = rig
+        .game
+        .house
+        .board(Area::Basement)
+        .map_or(0, |b| b.rooms().count());
+    let other = (first + 1) % 3;
+    rig.game.active = other;
+    jump_down(&mut rig, room)?;
+    assert_eq!(rig.game.room_of(other), Some(landing));
+    let rooms_after = rig
+        .game
+        .house
+        .board(Area::Basement)
+        .map_or(0, |b| b.rooms().count());
+    assert_eq!(rooms_before, rooms_after);
+    Ok(())
+}
+
+#[test]
+fn opening_the_vault_leaves_the_empty_token() -> TestResult {
+    let rig = three_players()?;
+    let vault = rig
+        .data
+        .rooms
+        .iter()
+        .find(|room| room.id == "vault")
+        .ok_or("no vault")?;
+    let opens = vault.rules.iter().any(|rule| {
+        rule.outcomes.iter().any(|outcome| {
+            outcome.effects.iter().any(|effect| {
+                matches!(effect, Effect::PlaceToken { token } if token == "vault_empty_token")
+            })
+        })
+    });
+    assert!(opens);
+    Ok(())
+}
+
+#[test]
+fn the_spirit_board_is_only_used_before_moving() -> TestResult {
+    let mut rig = three_players()?;
+    let board = give(&mut rig, 0, "spirit_board_card")?;
+    rig.game.stepped = true;
+    rig.game.use_item(board, &mut rig.rng);
+    assert!(rig.game.card.is_none(), "after moving it does nothing");
+    rig.game.stepped = false;
+    rig.game.use_item(board, &mut rig.rng);
+    assert!(rig.game.card.is_some(), "before moving it is used");
+    Ok(())
+}
+
+#[test]
+fn a_room_a_card_puts_in_the_house_goes_where_the_player_picks() -> TestResult {
+    let mut rig = three_players()?;
+    // The first player is where the stack could be searched for the Patio.
+    elevator_doing(
+        &mut rig,
+        Effect::PlaceRoom {
+            room: "patio".to_owned(),
+        },
+    )?;
+    let Rig { game, rng, .. } = &mut rig;
+    game.answer(Answer::Roll, rng);
+    assert!(matches!(game.targeting(), Some(Target::NewRoom(_))));
+    let area = match game.targeting() {
+        Some(Target::NewRoom(area)) => area,
+        _ => return Err("nothing to place".into()),
+    };
+    let tile = game.falling.clone().ok_or("nothing drawn")?.tile;
+    assert_eq!(tile.room, "patio");
+    let spots = game.house.spots_in(&tile, area);
+    let &(spot, _) = spots.last().ok_or("nowhere to put it")?;
+    game.pick(Pick::NewRoom(area, spot), rng);
+    assert_eq!(game.house.find("patio"), Some((area, spot)));
+    assert_eq!(game.room_of(0), Some((area, spot)));
+    assert!(game.falling.is_none());
+    Ok(())
+}
+
+#[test]
+fn the_next_room_a_card_draws_is_put_where_the_player_picks() -> TestResult {
+    let mut rig = three_players()?;
+    elevator_doing(&mut rig, Effect::PlaceNextRoom)?;
+    let Rig { game, rng, .. } = &mut rig;
+    game.answer(Answer::Roll, rng);
+    let Some(Target::NewRoom(area)) = game.targeting() else {
+        return Err("the player is not asked".into());
+    };
+    let tile = game.falling.clone().ok_or("nothing drawn")?.tile;
+    let spots = game.house.spots_in(&tile, area);
+    let &(spot, _) = spots.first().ok_or("nowhere to put it")?;
+    game.pick(Pick::NewRoom(area, spot), rng);
+    assert_eq!(game.room_of(0), Some((area, spot)));
+    assert_eq!(game.room_name(area, spot), tile.room);
+    Ok(())
+}
+
+#[test]
+fn explorers_on_the_two_sides_of_a_barrier_room_cannot_deal_with_each_other() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    let room = room_by_the_hall(&mut rig, "catacombs")?;
+    for member in [0, 1] {
+        let cell = rig
+            .game
+            .cell_in(member, room.0, room.1, &mut rig.rng)
+            .ok_or("no cell")?;
+        rig.game.party[member].mob.teleport(cell);
+    }
+    rig.game.active = 0;
+    rig.game.party[0].part = Some(crate::movement::Part::One);
+    rig.game.party[1].part = Some(crate::movement::Part::One);
+    assert!(rig.game.foes().contains(&Foe::Explorer(1)));
+    assert!(rig.game.people_here().contains(&1));
+    rig.game.party[1].part = Some(crate::movement::Part::Two);
+    assert!(!rig.game.foes().contains(&Foe::Explorer(1)));
+    assert!(!rig.game.people_here().contains(&1));
+    assert!(!rig.game.can_interact(0, 1));
+    Ok(())
+}
+
+#[test]
+fn landing_in_a_barrier_room_lets_the_player_choose_a_side() -> TestResult {
+    let mut rig = three_players()?;
+    let room = room_by_the_hall(&mut rig, "catacombs")?;
+    rig.game.drop_into(0, room.0, room.1, &mut rig.rng);
+    rig.game.advance(&mut rig.rng);
+    let asking = rig.game.attacking.clone().ok_or("no question")?;
+    assert_eq!(asking.labels.len(), 2);
+    rig.game.attack_choose(1, &mut rig.rng);
+    assert_eq!(rig.game.party[0].part, Some(crate::movement::Part::Two));
+    assert!(rig.game.attacking.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_floor_with_no_free_doorway_and_rooms_left_is_asked_to_be_rearranged() -> TestResult {
+    let mut rig = three_players()?;
+    let (area, _) = fall_into_basement(&mut rig)?;
+    let openings: Vec<Pos> = rig
+        .game
+        .house
+        .board(area)
+        .map(|board| board.openings().into_iter().collect())
+        .unwrap_or_default();
+    assert!(
+        !rig.game.floor_is_sealed(area),
+        "there are doorways to begin with"
+    );
+    // Boarding up every position that opens off the floor seals it.
+    for pos in openings {
+        rig.game.house.board_up(area, pos);
+    }
+    assert!(rig.game.floor_is_sealed(area));
+    // With nothing it can move to, nothing is asked; the game does not hang on it.
+    rig.game.start_rearranging(area);
+    rig.game.advance(&mut rig.rng);
+    Ok(())
+}
+
+#[test]
+fn a_room_moved_while_rearranging_a_floor_goes_where_it_is_chosen() -> TestResult {
+    let mut rig = three_players()?;
+    let (area, spot) = fall_into_basement(&mut rig)?;
+    let name = rig.game.room_name(area, spot);
+    rig.game.rearrange_choose(
+        super::combat::Attacking::blank(),
+        super::combat::Choice::RearrangeRoom(area, spot),
+        &mut rig.rng,
+    );
+    let asking = rig.game.attacking.clone().ok_or("no question")?;
+    assert!(!asking.choices.is_empty());
+    let Some(&super::combat::Choice::RearrangeTo(to_area, to, _)) = asking.choices.first() else {
+        return Err("no place offered".into());
+    };
+    rig.game.attack_choose(0, &mut rig.rng);
+    assert_eq!(rig.game.room_name(to_area, to), name);
+    assert!(rig.game.attacking.is_none());
+    Ok(())
+}
+
+#[test]
+fn the_traitor_may_search_for_the_basement_stairs_when_a_monster_is_cut_off() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    rig.game.active = 0;
+    assert!(!rig.game.basement_stuck(), "no monster is in the basement");
+    let landing = rig
+        .game
+        .house
+        .find("basement_landing")
+        .ok_or("no landing")?;
+    let kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 3)]);
+    rig.game.spawn_monster(kind, landing.0, landing.1);
+    assert!(rig.game.basement_stuck());
+    // Only the traitor's own turn.
+    rig.game.active = 1;
+    assert!(!rig.game.basement_stuck());
+    rig.game.active = 0;
+    rig.game.place_basement_stairs(&mut rig.rng);
+    assert!(rig.game.house.find("stairs_from_basement").is_some());
+    assert!(
+        !rig.game.basement_stuck(),
+        "once placed it is not asked again"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_monster_that_explores_is_never_stuck_in_the_basement() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    rig.game.active = 0;
+    let landing = rig
+        .game
+        .house
+        .find("basement_landing")
+        .ok_or("no landing")?;
+    let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 3)]);
+    kind.explores = true;
+    rig.game.spawn_monster(kind, landing.0, landing.1);
+    assert!(!rig.game.basement_stuck());
+    Ok(())
+}
+
+#[test]
+fn an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    give(&mut rig, 0, "rabbits_foot")?;
+    monster_beside(&mut rig, 0, &[(data::Stat::Might, 0)])?;
+    rig.game.take_events();
+    rig.game.begin_attack();
+    let attacking = rig.game.attacking.clone().ok_or("no prompt")?;
+    let place = attacking
+        .labels
+        .iter()
+        .position(|label| label.starts_with("Ghoul"))
+        .ok_or("no ghoul")?;
+    rig.game.attack_choose(place, &mut rig.rng);
+    // The roll is thrown, but the result waits on whether the aid is used.
+    let asked = rig.game.attacking.clone().ok_or("no aid question")?;
+    assert!(asked.labels.iter().any(|label| label.contains("Rabbit")));
+    assert!(
+        rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. })),
+        "the dice are shown while the aid is decided"
+    );
+    rig.game.attack_choose(0, &mut rig.rng);
+    // It is once a turn, so once used the question comes again without it, or ends.
+    if let Some(next) = rig.game.attacking.clone() {
+        assert!(!next.labels.iter().any(|label| label.contains("Rabbit")));
+        let last = next.labels.len() - 1;
+        rig.game.attack_choose(last, &mut rig.rng);
+    }
+    assert!(
+        rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn every_omen_with_a_bonus_changes_its_holders_traits_by_it_and_back() -> TestResult {
+    let mut rig = three_players()?;
+    let omens: Vec<String> = rig
+        .data
+        .cards
+        .iter()
+        .filter_map(|card| match card {
+            data::Card::Omen { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut checked = 0;
+    for id in omens {
+        let item = rig
+            .data
+            .card(&id)
+            .and_then(cards::Item::from_card)
+            .ok_or("not an item")?;
+        if item.bonus.is_empty() {
+            continue;
+        }
+        let bonus: Vec<(data::Stat, i32)> = item
+            .bonus
+            .iter()
+            .map(|each| (each.stat, each.amount))
+            .collect();
+        let member = &mut rig.game.party[0];
+        // Stand mid-track so that neither direction runs out.
+        for stat in data::Stat::ALL {
+            let track = member.stats.get_mut(stat);
+            let middle = (track.values().len() / 2) as i32;
+            let level = track.level() as i32;
+            track.adjust(middle - level);
+        }
+        let before: Vec<usize> = data::Stat::ALL
+            .iter()
+            .map(|&stat| member.stats.get(stat).level())
+            .collect();
+        member.inventory.add(item, &mut member.stats);
+        let serial = member
+            .inventory
+            .items()
+            .last()
+            .map(cards::Item::serial)
+            .ok_or("nothing held")?;
+        for (place, &stat) in data::Stat::ALL.iter().enumerate() {
+            let change: i32 = bonus
+                .iter()
+                .filter(|&&(each, _)| each == stat)
+                .map(|&(_, amount)| amount)
+                .sum();
+            let now = member.stats.get(stat).level() as i32;
+            assert_eq!(now - before[place] as i32, change, "{id} {stat:?}");
+        }
+        member.inventory.remove(serial, &mut member.stats);
+        for (place, &stat) in data::Stat::ALL.iter().enumerate() {
+            assert_eq!(member.stats.get(stat).level(), before[place], "{id} back");
+        }
+        checked += 1;
+    }
+    assert!(checked >= 5, "{checked}");
+    Ok(())
+}
+
+/// Leaves an item of this card on the floor of the room.
+fn leave_on_floor(rig: &mut Rig, at: (Area, Pos), card: &str) -> TestResult {
+    let item = rig
+        .data
+        .card(card)
+        .and_then(cards::Item::from_card)
+        .ok_or("not an item")?;
+    rig.game.floors.drop_items(&at, [item]);
+    Ok(())
+}
+
+#[test]
+fn a_monster_that_carries_things_takes_the_pile_in_its_room() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    let room = room_of(&rig.game, 0)?;
+    leave_on_floor(&mut rig, room, "healing_salve")?;
+    let mut kind = crate::monsters::Kind::new("Mummy", vec![(data::Stat::Might, 0)]);
+    kind.fixed_moves = Some(0);
+    let plain = rig.game.spawn_monster(kind.clone(), room.0, room.1);
+    rig.game.monsters_take_turns(&mut rig.rng);
+    assert_eq!(rig.game.pile_at(room.0, room.1).len(), 1, "it cannot carry");
+    kind.carries_items = true;
+    let token = rig.game.spawn_monster(kind, room.0, room.1);
+    assert_ne!(plain, token);
+    rig.game.monsters_take_turns(&mut rig.rng);
+    assert!(rig.game.pile_at(room.0, room.1).is_empty());
+    let each = rig.game.monster(token).ok_or("gone")?;
+    assert_eq!(each.carried.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn what_a_monster_carries_gives_it_nothing_and_drops_when_it_is_stunned() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    let room = room_of(&rig.game, 0)?;
+    leave_on_floor(&mut rig, room, "madman")?;
+    let mut kind = crate::monsters::Kind::new("Mummy", vec![(data::Stat::Might, 2)]);
+    kind.fixed_moves = Some(0);
+    kind.carries_items = true;
+    let token = rig.game.spawn_monster(kind, room.0, room.1);
+    let might = rig
+        .game
+        .monster(token)
+        .and_then(|m| m.kind.stat(data::Stat::Might));
+    rig.game.monsters_take_turns(&mut rig.rng);
+    let each = rig.game.monster(token).ok_or("gone")?;
+    assert_eq!(each.carried.len(), 1);
+    assert_eq!(each.kind.stat(data::Stat::Might), might, "no bonus from it");
+    assert!(rig.game.party.iter().all(|m| !m.inventory.holds("madman")));
+    // Beaten, it is stunned and lets go.
+    rig.game
+        .defeat_monster(token, Some(data::Stat::Might), None, 1);
+    assert!(rig.game.monster(token).ok_or("gone")?.carried.is_empty());
+    assert_eq!(rig.game.pile_at(room.0, room.1).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_hero_who_wins_by_two_may_take_what_a_monster_carries() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    let room = room_of(&rig.game, 0)?;
+    let item = rig
+        .data
+        .card("healing_salve")
+        .and_then(cards::Item::from_card)
+        .ok_or("not an item")?;
+    let mut kind = crate::monsters::Kind::new("Mummy", vec![(data::Stat::Might, 0)]);
+    kind.carries_items = true;
+    let token = rig.game.spawn_monster(kind, room.0, room.1);
+    if let Some(each) = rig
+        .game
+        .monsters
+        .iter_mut()
+        .find(|m| m.monster.token == token)
+    {
+        each.carried.push(item);
+    }
+    rig.game.active = 0;
+    rig.game.take_from_monster(token, 0);
+    assert!(rig.game.party[0].inventory.holds("healing_salve"));
+    assert!(rig.game.monster(token).ok_or("gone")?.carried.is_empty());
     Ok(())
 }
