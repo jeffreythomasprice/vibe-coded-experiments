@@ -19,6 +19,9 @@ impl Game {
             | Destination::AnyRoom
             | Destination::Below => here.0,
         };
+        if !self.haunt_area_open(area) {
+            return;
+        }
         let rooms: Vec<Pos> = self
             .house
             .board(area)
@@ -91,6 +94,9 @@ impl Game {
         pos: Pos,
         rng: &mut fastrand::Rng,
     ) {
+        if !self.haunt_area_open(area) {
+            return;
+        }
         // Landing in the Vault, you arrive outside its locked door.
         let name = self.room_name(area, pos);
         let (area, pos) = if self.room_flag(&name, |room| room.lands_outside) {
@@ -211,6 +217,12 @@ impl Game {
             }
         }
         self.floors.move_room(&from, &to);
+        // It takes whoever is in it along, monsters too.
+        for monster in self.monsters.iter_mut().filter(|each| each.at == from) {
+            monster.at = to;
+            monster.mob = None;
+        }
+        self.events.push(Event::MonstersChanged);
         if let Some(tokens) = self.tokens.remove(&from) {
             self.tokens.entry(to).or_default().extend(tokens);
         }

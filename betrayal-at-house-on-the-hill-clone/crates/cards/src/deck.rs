@@ -70,6 +70,15 @@ impl Decks {
         self.pile(kind).discard.push(index);
     }
 
+    /// Puts a drawn card under its pile, to be drawn last.
+    pub fn bury(&mut self, id: &str) {
+        let Some(index) = self.cards.iter().position(|card| card.id() == id) else {
+            return;
+        };
+        let kind = self.cards[index].kind();
+        self.pile(kind).draw.insert(0, index);
+    }
+
     /// Puts this card on top of its pile, to be drawn next. For tests.
     pub fn stack(&mut self, id: &str) -> bool {
         let Some(index) = self.cards.iter().position(|card| card.id() == id) else {

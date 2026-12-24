@@ -5,7 +5,7 @@
 //! place of the data-driven one. A script that wants some of the data-driven behaviour can
 //! hold a [`DataScript`] and pass the hooks on to it.
 
-use data::{Area, CardKind, Goal, HauntDef, Stat, Winner};
+use data::{Area, CardKind, DamageKind, Goal, HauntDef, Stat, Winner};
 use house::Pos;
 
 use super::{Foe, Game};
@@ -139,6 +139,11 @@ pub trait HauntScript {
         _rng: &mut fastrand::Rng,
     ) {
     }
+    /// Whether the dead member still has something to do where their turn would come:
+    /// `turn_start` and `turn_end` are then called for them.
+    fn plays_when_dead(&self, _game: &Game, _member: usize) -> bool {
+        false
+    }
     /// The member's turn is over.
     fn turn_end(
         &mut self,
@@ -189,6 +194,33 @@ pub trait HauntScript {
     /// Dice added to or taken from an attack.
     fn attack_modifiers(&mut self, _game: &Game, _attack: &AttackInfo) -> AttackMods {
         AttackMods::default()
+    }
+    /// An attack's dice are settled: `winner` is `None` for a tie. Told before [`Self::fought`].
+    fn settled(
+        &mut self,
+        _game: &mut Game,
+        _attacker: Foe,
+        _defender: Foe,
+        _winner: Option<Foe>,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
+    /// The damage an explorer takes from a lost attack, given what they would.
+    fn reduce_attack(&self, _game: &Game, _victim: usize, _kind: DamageKind, amount: u32) -> u32 {
+        amount
+    }
+    /// Who moves this monster by hand, if not as its kind says.
+    fn monster_controller(&self, _game: &Game, _token: u32) -> Option<usize> {
+        None
+    }
+    /// Narrows the rooms a monster moved by hand may go to. `true` if it must go on to one
+    /// of them.
+    fn monster_rooms(&self, _game: &Game, _token: u32, _rooms: &mut Vec<(Area, Pos)>) -> bool {
+        false
+    }
+    /// Whether the monster, with this many moves, may go to any room in the house instead.
+    fn passage(&self, _game: &Game, _token: u32, _moves: u32) -> bool {
+        false
     }
     /// What a lost fight does to a monster, if not what its kind says.
     fn defeat_result(&mut self, _game: &Game, _hit: &Hit) -> Option<DefeatResult> {
@@ -275,6 +307,96 @@ pub trait HauntScript {
     }
     /// The monster with this token has moved a room.
     fn monster_moved(&mut self, _game: &mut Game, _token: u32, _rng: &mut fastrand::Rng) {}
+    /// The monsters are about to have their turn. Questions asked here are answered
+    /// before any of them moves.
+    fn monster_phase(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
+    /// The moves this monster has this turn, given what it would have.
+    fn monster_steps(&self, _game: &Game, _token: u32, steps: u32) -> u32 {
+        steps
+    }
+    /// Moves it costs the member to leave the room at `at`, over what it would.
+    fn step_surcharge(&self, _game: &Game, _member: usize, _at: (Area, Pos)) -> u32 {
+        0
+    }
+    /// Whether the member may come to hold another of this item.
+    fn may_take(&self, _game: &Game, _member: usize, _item: &str) -> bool {
+        true
+    }
+    /// Whether rooms can still be moved to, or put on, this floor.
+    fn area_open(&self, _game: &Game, _area: Area) -> bool {
+        true
+    }
+    /// Whether what the room with this id prints leaves the member alone.
+    fn ignores_room(&self, _game: &Game, _member: usize, _room: &str) -> bool {
+        false
+    }
+    /// Whether a stunned monster holds on to what it carries.
+    fn keeps_carried(&self, _game: &Game, _token: u32) -> bool {
+        false
+    }
+    /// Whether a monster that can carry things picks up what lies in its room.
+    fn monster_takes(&self, _game: &Game, _token: u32) -> bool {
+        true
+    }
+    /// The roll the member must make to go by stairs, and what it takes, if any.
+    fn stairs_roll(&self, _game: &Game, _member: usize) -> Option<(Stat, u32)> {
+        None
+    }
+    /// Whether the active explorer may attack the foe with this weapon, or bare hands.
+    fn weapon_allowed(&self, _game: &Game, _foe: Foe, _weapon: Option<&str>) -> bool {
+        true
+    }
+    /// The monster the game is moving may make an attack of its own kind. `true` if it
+    /// has, in place of its usual one.
+    fn monster_strike(&mut self, _game: &mut Game, _token: u32, _rng: &mut fastrand::Rng) -> bool {
+        false
+    }
+    /// What else the player moving this monster can have it do, in place of attacking.
+    fn monster_options(&self, _game: &Game, _token: u32) -> Vec<HauntOption> {
+        Vec::new()
+    }
+    /// Does one of [`Self::monster_options`].
+    fn monster_option(
+        &mut self,
+        _game: &mut Game,
+        _token: u32,
+        _id: &str,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
+    /// Whether the monster cannot go from one room to the other, though they are joined.
+    fn monster_blocked(
+        &self,
+        _game: &Game,
+        _token: u32,
+        _from: (Area, Pos),
+        _to: (Area, Pos),
+    ) -> bool {
+        false
+    }
+    /// Whether damage from attacks on the member stops short of the skull.
+    fn spares(&self, _game: &Game, _victim: usize) -> bool {
+        false
+    }
+    /// Something blew up in these rooms.
+    fn blast(&mut self, _game: &mut Game, _rooms: &[(Area, Pos)]) {}
+    /// A monster has lost a fight, or been hurt by a blast, and lived through it.
+    fn monster_defeated(&mut self, _game: &mut Game, _token: u32) {}
+    /// Whether the elevator can be moved just now.
+    fn elevator_works(&self, _game: &Game) -> bool {
+        true
+    }
+    /// Whether the monster may work the elevator it is in.
+    fn monster_rides(&self, _game: &Game, _token: u32) -> bool {
+        false
+    }
+    /// Whether a card is drawn only for the room a turn's moving ends in, not for every
+    /// room found on the way.
+    fn draws_at_end(&self, _game: &Game) -> bool {
+        false
+    }
+    /// Something may have happened: told after every action, with the dice to hand.
+    fn watch(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
     /// A round of the haunt is over: every explorer and the monsters have had a turn.
     fn round_end(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
 }

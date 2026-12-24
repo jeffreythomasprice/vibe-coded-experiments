@@ -67,6 +67,11 @@ impl Map {
         let above = self.end_turn_button(viewport);
         let used = self.fixture_buttons(viewport).len();
         let mut wanted: Vec<(Action, String)> = Vec::new();
+        // The unseen have their choices shown only as they peek, but for questions
+        // already being asked.
+        if self.veiled() && self.game.attacking.is_none() && self.giving.is_none() {
+            return Vec::new();
+        }
         if let Some(attacking) = &self.game.attacking {
             wanted.extend(
                 attacking

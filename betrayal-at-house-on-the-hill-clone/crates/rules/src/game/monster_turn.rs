@@ -12,6 +12,7 @@ use crate::monsters::{self, Mover};
 
 /// The key of the questions asked while the monsters are moved.
 const KEY: &str = "monster_turn";
+const ELEVATOR: &str = "mystic_elevator";
 
 /// The monsters' turn under way.
 #[derive(Debug, Clone, Default)]
@@ -21,12 +22,21 @@ pub struct MonsterPhase {
     current: Option<u32>,
     /// The spaces the current one has left.
     left: u32,
+    /// Whether the current one has left a room yet: the first it always can.
+    moved: bool,
+    /// Whether the current one may go to any room at all.
+    passage: bool,
+    /// Whether the current one has worked the elevator, and where it may send it.
+    ridden: bool,
+    riding: Vec<(Area, Pos)>,
     /// Speed rolled for each kind, once.
     rolls: HashMap<String, u32>,
     /// Whose turn it is once the monsters are done.
     seat: usize,
     /// What each button of the question on the table does.
     buttons: Vec<Button>,
+    /// The ids behind the buttons the haunt adds.
+    offered: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -34,6 +44,8 @@ enum Button {
     Attack(usize),
     Done,
     Auto,
+    Ride,
+    Haunt(usize),
 }
 
 impl Game {
@@ -48,27 +60,32 @@ impl Game {
         Some((phase.current?, phase.left))
     }
 
-    /// Who moves the monsters by hand, if anyone does.
-    fn monster_player(&self) -> Option<usize> {
+    /// Who moves this monster by hand, if anyone does.
+    fn monster_player(&self, token: u32) -> Option<usize> {
         if !self.manual_monsters {
             return None;
         }
+        if let Some(player) = self.haunt_controller(token) {
+            return Some(player);
+        }
+        let by_traitor = self
+            .monsters
+            .iter()
+            .any(|each| each.monster.token == token && each.kind.mover == Mover::Traitor);
         let haunt = self.haunt.as_ref()?;
-        haunt.traitor.filter(|_| !haunt.hidden)
+        haunt.traitor.filter(|_| by_traitor && !haunt.hidden)
     }
 
     /// Starts the monsters' turn by hand, if someone is to move them: those the game moves go
     /// first. `seat` takes the next turn once all are done. `false` if the game should move
     /// them all.
     pub(super) fn start_monster_phase(&mut self, seat: usize, rng: &mut fastrand::Rng) -> bool {
-        if self.monster_player().is_none() {
-            return false;
-        }
         let by_hand: VecDeque<u32> = self
             .monsters
             .iter()
-            .filter(|each| !each.monster.dead && each.kind.mover == Mover::Traitor)
+            .filter(|each| !each.monster.dead)
             .map(|each| each.monster.token)
+            .filter(|&token| self.monster_player(token).is_some())
             .collect();
         if by_hand.is_empty() {
             return false;
@@ -128,8 +145,19 @@ impl Game {
                     .or_insert_with(|| monsters::group_moves(speed, rng)),
                 None => monsters::group_moves(speed, rng),
             };
+            let left = self.haunt_monster_steps(token, left);
+            let Some(phase) = &mut self.phase else {
+                return;
+            };
             phase.current = Some(token);
             phase.left = left;
+            phase.ridden = false;
+            phase.riding.clear();
+            phase.moved = false;
+            let passage = left > 0 && self.haunt_passage(token, left);
+            if let Some(phase) = &mut self.phase {
+                phase.passage = passage;
+            }
             self.ask_monster();
             return;
         }
@@ -142,10 +170,10 @@ impl Game {
 
     /// Asks what the current monster does next.
     fn ask_monster(&mut self) {
-        let Some(chooser) = self.monster_player() else {
+        let Some((token, left)) = self.current_monster() else {
             return;
         };
-        let Some((token, left)) = self.current_monster() else {
+        let Some(chooser) = self.monster_player(token) else {
             return;
         };
         let Some(index) = self.monster_index(token) else {
@@ -164,25 +192,120 @@ impl Game {
                 }
             }
         }
-        buttons.push(Button::Done);
-        options.push("Done with this one".to_owned());
+        let offered = if attacks {
+            self.haunt_monster_options(token)
+        } else {
+            Vec::new()
+        };
+        for (place, option) in offered.iter().enumerate() {
+            buttons.push(Button::Haunt(place));
+            options.push(option.label.clone());
+        }
+        let kind = &self.monsters[index].kind;
+        let passage = self.phase.as_ref().is_some_and(|phase| phase.passage);
+        let mut rooms: Vec<(Area, Pos)> = if passage {
+            self.open_rooms()
+                .into_iter()
+                .map(|(_, area, pos)| (area, pos))
+                .filter(|&room| room != at && self.may_enter(None, room))
+                .collect()
+        } else {
+            self.rooms_beside(at, kind.passes_walls)
+                .into_iter()
+                .filter(|&room| {
+                    let first = left > 0 && self.phase.as_ref().is_some_and(|phase| !phase.moved);
+                    (first || self.monster_step_cost(index) <= left) && self.may_enter(None, room)
+                })
+                .collect()
+        };
+        rooms.retain(|&room| !self.haunt_monster_blocked(token, at, room));
+        if kind.explores && !passage && left > 0 {
+            rooms.extend(self.monster_openings(at).into_iter().map(|pos| (at.0, pos)));
+        }
+        // Some have to go on, or to attack, before they are done with.
+        let must_move =
+            !passage && self.haunt_monster_rooms(token, &mut rooms) && !rooms.is_empty();
+        let must_attack = kind.must_attack && !buttons.is_empty();
+        if !must_move && !must_attack {
+            buttons.push(Button::Done);
+            options.push("Done with this one".to_owned());
+        }
+        let ridden = self.phase.as_ref().is_none_or(|phase| phase.ridden);
+        if !ridden && self.haunt_monster_rides(token) && self.room_name(at.0, at.1) == ELEVATOR {
+            buttons.push(Button::Ride);
+            options.push("Work the elevator".to_owned());
+        }
         buttons.push(Button::Auto);
         options.push("Move the rest for me".to_owned());
-        let rooms: Vec<(Area, Pos)> = self
-            .rooms_beside(at, self.monsters[index].kind.passes_walls)
-            .into_iter()
-            .filter(|&room| self.monster_step_cost(index) <= left && self.may_enter(None, room))
-            .collect();
         if let Some(phase) = &mut self.phase {
             phase.buttons = buttons;
+            phase.offered = offered.into_iter().map(|option| option.id).collect();
         }
-        let prompt = format!("{name}: {left} to move");
+        let riding = self.phase.as_ref().map(|phase| phase.riding.clone());
+        let riding = riding.unwrap_or_default();
+        let (prompt, rooms, options) = if riding.is_empty() {
+            (format!("{name}: {left} to move"), rooms, options)
+        } else {
+            (
+                format!("{name}: where does the elevator go?"),
+                riding,
+                Vec::new(),
+            )
+        };
         self.ask_room(chooser, KEY, &prompt, rooms, options);
         self.open_ask();
     }
 
+    /// The monster rolls for the elevator it is in: its own two dice say which floors it
+    /// may send it to.
+    fn monster_rolls_elevator(&mut self, token: u32, rng: &mut fastrand::Rng) {
+        let Some(index) = self.monster_index(token) else {
+            return;
+        };
+        let areas: &[Area] = match self.dice_roll(2, rng) {
+            4 => &[Area::Basement, Area::GroundFloor, Area::SecondFloor],
+            3 => &[Area::SecondFloor],
+            2 => &[Area::GroundFloor],
+            _ => &[Area::Basement],
+        };
+        let from = self.monsters[index].at;
+        let rooms: Vec<(Area, Pos)> = self
+            .house
+            .spots_for(from, areas)
+            .into_iter()
+            .filter(|&(area, ..)| self.haunt_area_open(area))
+            .map(|(area, pos, _)| (area, pos))
+            .collect();
+        if let Some(phase) = &mut self.phase {
+            phase.ridden = true;
+            phase.riding = rooms;
+        }
+    }
+
+    fn monster_moves_elevator(&mut self, index: usize, to: (Area, Pos), rng: &mut fastrand::Rng) {
+        let from = self.monsters[index].at;
+        if let Some(phase) = &mut self.phase {
+            phase.riding.clear();
+        }
+        let spot = self
+            .house
+            .spots_for(from, &[to.0])
+            .into_iter()
+            .find(|&(area, pos, _)| (area, pos) == to);
+        let Some(spot) = spot else {
+            return;
+        };
+        match self.house.move_room(&self.data, from, spot, rng) {
+            Ok(changed) => self.moved_room(from, to, &changed, rng),
+            Err(error) => tracing::warn!(%error, "cannot move the elevator"),
+        }
+    }
+
     /// What it costs a monster to leave the room: one, and one more for each opponent there.
-    fn monster_step_cost(&self, index: usize) -> u32 {
+    pub(super) fn monster_step_cost(&self, index: usize) -> u32 {
+        if self.monsters[index].kind.unslowed {
+            return 1;
+        }
         1 + self.victims_in(self.monsters[index].at).len() as u32
     }
 
@@ -207,6 +330,20 @@ impl Game {
                 self.finish_monster(rng);
             }
             (Some(Button::Done), _) => self.finish_monster(rng),
+            (Some(Button::Haunt(place)), Some(token)) => {
+                let id = self
+                    .phase
+                    .as_ref()
+                    .and_then(|phase| phase.offered.get(place).cloned());
+                if let Some(id) = id {
+                    self.haunt_monster_option(token, &id, rng);
+                }
+                self.finish_monster(rng);
+            }
+            (Some(Button::Ride), Some(token)) => {
+                self.monster_rolls_elevator(token, rng);
+                self.ask_monster();
+            }
             (Some(Button::Auto), Some(token)) => {
                 let Some(phase) = &mut self.phase else {
                     return true;
@@ -243,14 +380,37 @@ impl Game {
             self.finish_monster(rng);
             return true;
         };
+        if self
+            .phase
+            .as_ref()
+            .is_some_and(|phase| !phase.riding.is_empty())
+        {
+            self.monster_moves_elevator(index, to, rng);
+            self.ask_monster();
+            return true;
+        }
         let cost = self.monster_step_cost(index);
-        self.monsters[index].at = to;
+        let empty = self
+            .house
+            .board(to.0)
+            .is_none_or(|board| board.room(to.1).is_none());
+        if !empty {
+            self.monsters[index].at = to;
+        } else if let Some(found) = self.monster_discovers(self.monsters[index].at, to.1, rng) {
+            self.monsters[index].at = found;
+        }
         if let Some(phase) = &mut self.phase {
-            phase.left = phase.left.saturating_sub(cost);
+            // A passage takes the whole move.
+            phase.left = if std::mem::take(&mut phase.passage) {
+                0
+            } else {
+                phase.left.saturating_sub(cost)
+            };
+            phase.moved = true;
         }
         self.events.push(super::Event::MonstersChanged);
         self.haunt_monster_moved(token, rng);
-        if self.monster_mesmerized(index, rng) {
+        if self.monsters[index].kind.mover == Mover::Nobody || self.monster_mesmerized(index, rng) {
             self.finish_monster(rng);
         } else {
             self.ask_monster();

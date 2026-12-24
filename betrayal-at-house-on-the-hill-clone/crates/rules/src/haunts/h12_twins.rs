@@ -1,11 +1,14 @@
-//! Haunt 12, Fleshwalkers. A dead player's taking over their Twin is left to the game.
+//! Haunt 12, Fleshwalkers.
 
 use data::Stat;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{DefeatResult, FightReport, Foe, Game, HauntScript, Hit, Outcome};
+use crate::game::{DefeatResult, Foe, Game, HauntOption, HauntScript, Hit, Outcome};
 
 const BALL: &str = "crystal_ball";
+/// Asks the Ball's holder for it; then `lend:<asker>` is the question put to them.
+const BORROW: &str = "borrow:";
+const LEND: &str = "lend:";
 
 #[derive(Default)]
 pub(super) struct Twins {
@@ -90,13 +93,64 @@ impl HauntScript for Twins {
         })
     }
 
-    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
-        match (fight.attacker, fight.defender) {
+    fn settled(
+        &mut self,
+        game: &mut Game,
+        attacker: Foe,
+        defender: Foe,
+        _winner: Option<Foe>,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match (attacker, defender) {
             (Foe::Explorer(hero), Foe::Monster(token))
             | (Foe::Monster(token), Foe::Explorer(hero)) => self.drain(game, hero, token),
             _ => {}
         }
-        false
+    }
+
+    /// A dead player takes over their Twin.
+    fn monster_controller(&self, game: &Game, token: u32) -> Option<usize> {
+        self.original(token).filter(|&own| game.party[own].dead)
+    }
+
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        let asked = (0..game.party.len()).any(|each| game.acted(&format!("{BORROW}{each}")));
+        game.holder_of(BALL)
+            .filter(|&holder| {
+                holder != member && game.room_of(holder) == game.room_of(member) && !asked
+            })
+            .map(|holder| {
+                HauntOption::new(
+                    format!("{BORROW}{holder}"),
+                    format!("Ask {} for the Crystal Ball", game.name_of(holder)),
+                )
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        if let Some(holder) = id.strip_prefix(BORROW).and_then(|s| s.parse().ok()) {
+            let prompt = format!("Let {} take the Crystal Ball?", game.name_of(member));
+            let options = vec!["Yes".to_owned(), "No".to_owned()];
+            game.ask(holder, &format!("{LEND}{member}"), &prompt, options);
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        holder: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if option == 0
+            && let Some(asker) = key.strip_prefix(LEND).and_then(|s| s.parse().ok())
+            && game.take_item(holder, BALL)
+        {
+            game.grant(asker, BALL);
+        }
     }
 
     fn check_win(&mut self, game: &Game) -> Option<Outcome> {

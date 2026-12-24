@@ -3577,6 +3577,8 @@ fn a_monster_that_carries_things_takes_the_pile_in_its_room() -> TestResult {
     leave_on_floor(&mut rig, room, "healing_salve")?;
     let mut kind = crate::monsters::Kind::new("Mummy", vec![(data::Stat::Might, 0)]);
     kind.fixed_moves = Some(0);
+    // One that fought a hero and lost would be stunned, and pick nothing up.
+    kind.attacks = false;
     let plain = rig.game.spawn_monster(kind.clone(), room.0, room.1);
     rig.game.monsters_take_turns(&mut rig.rng);
     assert_eq!(rig.game.pile_at(room.0, room.1).len(), 1, "it cannot carry");
@@ -3599,6 +3601,8 @@ fn what_a_monster_carries_gives_it_nothing_and_drops_when_it_is_stunned() -> Tes
     let mut kind = crate::monsters::Kind::new("Mummy", vec![(data::Stat::Might, 2)]);
     kind.fixed_moves = Some(0);
     kind.carries_items = true;
+    // One that fought a hero and lost would be stunned, and pick nothing up.
+    kind.attacks = false;
     let token = rig.game.spawn_monster(kind, room.0, room.1);
     let might = rig
         .game
@@ -3850,5 +3854,104 @@ fn the_traitor_chooses_which_monsters_the_spirit_board_brings() -> TestResult {
     assert_eq!(rig.game.monsters[0].at, (area, far));
     rig.game.attack_choose(0, &mut rig.rng);
     assert_eq!(rig.game.monsters[0].at, (area, here));
+    Ok(())
+}
+
+#[test]
+fn the_phantom_is_fought_at_once_and_flees_a_tie() -> TestResult {
+    let data = load()?;
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut game = Game::new(&data, &[0, 1, 2], TODAY, &mut rng)?;
+    game.tick(0.0, &mut rng);
+    let mut rig = Rig { data, game, rng };
+    let omen = rig.game.data.haunt_chart.omens[0].clone();
+    rig.game
+        .begin_haunt(16, 0, &omen, "entrance_hall", &mut rig.rng);
+    let hero = *rig.game.heroes().first().ok_or("no hero")?;
+    rig.game.active = hero;
+    let landing = rig
+        .game
+        .house
+        .find("basement_landing")
+        .ok_or("no landing")?;
+    rig.game.place_explorer(hero, landing, &mut rig.rng);
+    let drawn = rig
+        .game
+        .haunt_before_draw(hero, data::CardKind::Event, &mut rig.rng);
+    assert!(drawn);
+    assert!(rig.game.must_attack);
+    let phantom = rig.game.living_monsters("phantom")[0];
+    assert_eq!(rig.game.foes(), vec![Foe::Monster(phantom)]);
+    rig.game.haunt_settled(
+        Foe::Explorer(hero),
+        Foe::Monster(phantom),
+        None,
+        &mut rig.rng,
+    );
+    assert!(rig.game.living_monsters("phantom").is_empty());
+    Ok(())
+}
+
+/// Three players in a written haunt, its questions answered with the first choice.
+fn in_haunt(number: u32) -> Result<Rig, Box<dyn std::error::Error>> {
+    let data = load()?;
+    let mut rng = fastrand::Rng::with_seed(u64::from(number));
+    let mut game = Game::new(&data, &[0, 1, 2], TODAY, &mut rng)?;
+    game.tick(0.0, &mut rng);
+    game.begin_haunt(number, 0, "crystal_ball", "entrance_hall", &mut rng);
+    game.step(&mut rng);
+    while let Some(ask) = game.asking().cloned() {
+        match ask.rooms.first() {
+            Some(&(area, pos)) => game.pick_haunt_room(area, pos, &mut rng),
+            None => game.attack_choose(0, &mut rng),
+        }
+    }
+    Ok(Rig { data, game, rng })
+}
+
+#[test]
+fn with_the_dolls_a_room_passed_through_is_not_drawn_for_until_the_move_ends() -> TestResult {
+    let mut rig = in_haunt(25)?;
+    // Its own card would be in the way.
+    rig.game.house.take_tile("collapsed_room", &mut rig.rng);
+    for deck in rig.game.room_cards.values_mut() {
+        *deck = Some(CardKind::Item);
+    }
+    let opening = openings(&mut rig)
+        .get(1)
+        .copied()
+        .ok_or("nothing to reveal")?;
+    open_onto(&mut rig, opening)?;
+    click_spot(&mut rig, opening.area, opening.pos);
+    until(&mut rig, |game| game.reveal.is_none())?;
+    assert!(rig.game.card.is_none());
+    assert!(rig.game.moves_left > 0);
+    rig.game.end_turn(&mut rig.rng);
+    assert!(rig.game.card.is_some(), "drawn as the turn ends");
+    Ok(())
+}
+
+#[test]
+fn a_sucker_in_the_elevator_stops_it() -> TestResult {
+    let mut rig = in_haunt(23)?;
+    let at = rig
+        .game
+        .build_room("mystic_elevator", &mut rig.rng)
+        .ok_or("no elevator")?;
+    assert!(rig.game.haunt_elevator_works());
+    let sucker = rig.game.living_monsters("sucker")[0];
+    rig.game.move_monster(sucker, at);
+    assert!(!rig.game.haunt_elevator_works());
+    Ok(())
+}
+
+#[test]
+fn a_blast_stuns_the_monster_of_haunt_18() -> TestResult {
+    let mut rig = in_haunt(18)?;
+    let traitor = rig.game.traitor().ok_or("no traitor")?;
+    let at = rig.game.room_of(traitor).ok_or("nowhere")?;
+    rig.game.haunt_blast(&[at]);
+    assert!(rig.game.has_state(traitor, "blown"));
+    assert!(rig.game.effects_of(traitor).no_move);
     Ok(())
 }

@@ -19,7 +19,8 @@ fn the_mummy_takes_its_bride() -> TestResult {
         for item in ["girl", "ring"] {
             t.game.grant(traitor, item);
         }
-        t.act(traitor, "give_mummy")?;
+        t.act(traitor, "give_mummy:girl")?;
+        t.act(traitor, "give_mummy:ring")?;
         t.expect_winner(Winner::Traitor)?;
     }
     Ok(())

@@ -6,6 +6,8 @@ use super::{Room, door, heroes_win, traitor_wins};
 use crate::game::{Foe, Game, HauntOption, HauntScript};
 use crate::haunt::Role;
 
+/// The roll that opens the front door.
+const DOOR: u32 = 6;
 const TRAPPED: &str = "trapped";
 const INFESTED: &str = "infested";
 const WEB: &str = "break_web";
@@ -130,7 +132,7 @@ impl HauntScript for Web {
             }
         }
         if !webbed && game.counter("eggs") > 0 {
-            actions.extend(door::actions(game, member));
+            actions.extend(door::actions(game, member, DOOR));
         }
         actions
     }
@@ -157,7 +159,7 @@ impl HauntScript for Web {
                 game.notice("The eggs are destroyed");
             }
             _ => {
-                if door::step(game, id, member, rng) {
+                if door::step(game, id, member, DOOR, rng) {
                     game.finish(heroes_win("a hero gets out with the eggs destroyed"));
                 }
             }

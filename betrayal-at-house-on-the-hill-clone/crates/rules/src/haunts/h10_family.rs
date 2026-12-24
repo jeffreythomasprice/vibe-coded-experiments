@@ -21,11 +21,49 @@ pub(super) struct Family {
     /// Rooms that already hold a Zombie.
     taken: Vec<Room>,
     begun: bool,
+    /// The Zombie now moving and the hero it has seen and is going for.
+    pursued: Option<(u32, usize)>,
 }
 
 impl Family {
     fn zombies(game: &Game) -> Vec<u32> {
         game.living_monsters("zombie")
+    }
+
+    /// The closest heroes in line of sight of the room.
+    fn seen(game: &Game, at: Room) -> Vec<usize> {
+        let sight = game.sight_rooms(at);
+        let visible: Vec<(u32, usize)> = game
+            .heroes()
+            .into_iter()
+            .filter(|&hero| game.room_of(hero).is_some_and(|room| sight.contains(&room)))
+            .map(|hero| {
+                (
+                    game.room_of(hero)
+                        .map_or(u32::MAX, |room| at.1.distance(room.1)),
+                    hero,
+                )
+            })
+            .collect();
+        let nearest = visible.iter().map(|each| each.0).min();
+        visible
+            .into_iter()
+            .filter(|each| Some(each.0) == nearest)
+            .map(|each| each.1)
+            .collect()
+    }
+
+    /// Whom the Zombie with this token is bound for: the one it has been after this turn,
+    /// or else the closest it can see.
+    fn quarry(&self, game: &Game, token: u32) -> Vec<usize> {
+        if let Some((_, hero)) = self
+            .pursued
+            .filter(|&(each, hero)| each == token && !game.party[hero].dead)
+        {
+            return vec![hero];
+        }
+        game.monster_room(token)
+            .map_or_else(Vec::new, |at| Self::seen(game, at))
     }
 
     /// The Zombie tries not to stay where it remembers.
@@ -90,11 +128,61 @@ impl HauntScript for Family {
     }
 
     fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+        self.pursued = None;
         self.linger(game, token, rng);
     }
 
     fn monster_moved(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
         self.linger(game, token, rng);
+        if Self::zombies(game).contains(&token)
+            && self.pursued.is_none_or(|(each, _)| each != token)
+        {
+            self.pursued = self.quarry(game, token).first().map(|&hero| (token, hero));
+        }
+    }
+
+    fn monster_targets(&self, game: &Game, token: u32) -> Option<Vec<Room>> {
+        if !Self::zombies(game).contains(&token) {
+            return None;
+        }
+        let rooms: Vec<Room> = self
+            .quarry(game, token)
+            .into_iter()
+            .filter_map(|hero| game.room_of(hero))
+            .collect();
+        (!rooms.is_empty()).then_some(rooms)
+    }
+
+    /// Once it sees a hero it has to close on them, and it goes no further than them.
+    fn monster_rooms(&self, game: &Game, token: u32, rooms: &mut Vec<Room>) -> bool {
+        if !Self::zombies(game).contains(&token) {
+            return false;
+        }
+        let Some(at) = game.monster_room(token) else {
+            return false;
+        };
+        if game
+            .heroes()
+            .into_iter()
+            .any(|hero| game.room_of(hero) == Some(at))
+        {
+            rooms.clear();
+            return false;
+        }
+        let targets: Vec<Room> = self
+            .quarry(game, token)
+            .into_iter()
+            .filter_map(|hero| game.room_of(hero))
+            .collect();
+        if targets.is_empty() {
+            return false;
+        }
+        rooms.retain(|&room| {
+            targets
+                .iter()
+                .any(|&target| game.rooms_between(room, target) < game.rooms_between(at, target))
+        });
+        true
     }
 
     /// Only wounds to the body count against the Madman.

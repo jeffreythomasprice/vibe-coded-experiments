@@ -196,6 +196,10 @@ impl Game {
                         Some(cards::Placing::Named(room)) => Some(room.clone()),
                         _ => None,
                     });
+                if !self.haunt_area_open(area) {
+                    self.answer(Answer::Nowhere, rng);
+                    return;
+                }
                 let tile = match named {
                     Some(room) => self.house.take_tile(&room, rng),
                     None => self.house.draw_anywhere(area, rng),
@@ -636,6 +640,7 @@ impl Game {
             || !item.can_use_now(self.haunt_started())
             || self.everyone_dead()
             || self.prevented_from_acting(self.active)
+            || self.effects_of(self.active).no_items
             || self
                 .ledger
                 .allows(crate::piles::Act::Use, &[item.serial()])
@@ -836,10 +841,14 @@ impl Game {
         if relocates && self.house.spots_for(from, areas).is_empty() {
             return house::AREAS
                 .into_iter()
-                .filter(|&area| area != from.0)
+                .filter(|&area| area != from.0 && self.haunt_area_open(area))
                 .collect();
         }
-        areas.to_vec()
+        areas
+            .iter()
+            .copied()
+            .filter(|&area| self.haunt_area_open(area))
+            .collect()
     }
 
     /// The room that the open card is about moving: the one with the fixture being used,

@@ -10,11 +10,19 @@ use crate::haunt::Role;
 const SOUL: &str = "soul";
 const BODY: &str = "body_token";
 const STRIKE: &str = "strike_body:";
+const DRIFT: &str = "drift";
+const DAZED: &str = "dazed";
+/// The rooms a Soul goes up and down between.
+const SHAFTS: [(&str, &str); 3] = [
+    ("coal_chute", "basement_landing"),
+    ("collapsed_room", "basement_landing"),
+    ("gallery", "ballroom"),
+];
 
 struct Body {
     owner: usize,
     at: Room,
-    /// Their Sanity when the Spirit came.
+    /// The Sanity they started the game with.
     sanity: u32,
     marks: usize,
 }
@@ -22,12 +30,40 @@ struct Body {
 #[derive(Default)]
 pub(super) struct Souls {
     bodies: Vec<Body>,
+    /// Whose body is being struck, until the harm has landed.
+    striking: Option<usize>,
+    /// Whether the traitor was stunned in the turn still running.
+    stunned_now: bool,
 }
 
 impl Souls {
     /// The body of a hero whose Soul is destroyed, if the Spirit can still use it.
     fn vacant(game: &Game, body: &Body) -> bool {
         game.party[body.owner].dead
+    }
+
+    /// Where a Soul may drift to: through any wall, and up or down the shafts.
+    fn drifts(game: &Game, at: Room) -> Vec<Room> {
+        let mut rooms: Vec<Room> = game.house.board(at.0).map_or_else(Vec::new, |board| {
+            board
+                .adjacent(at.1, false)
+                .into_iter()
+                .map(|pos| (at.0, pos))
+                .collect()
+        });
+        let here = game.room_name(at.0, at.1);
+        for (one, two) in SHAFTS {
+            let other = if here == one {
+                Some(two)
+            } else if here == two {
+                Some(one)
+            } else {
+                None
+            };
+            rooms.extend(other.and_then(|room| game.house.find(room)));
+        }
+        rooms.retain(|&room| !game.is_closed(room));
+        rooms
     }
 }
 
@@ -48,11 +84,73 @@ impl HauntScript for Souls {
                     sanity: game.party[hero]
                         .stats
                         .get(Stat::Sanity)
-                        .value()
+                        .start_value()
                         .unwrap_or(3),
                     marks: 0,
                 });
             }
+        }
+    }
+
+    /// Room text about the body means nothing to a Soul.
+    fn ignores_room(&self, game: &Game, member: usize, room: &str) -> bool {
+        game.has_state(member, SOUL)
+            && game.data.rooms.iter().any(|each| {
+                each.id == room
+                    && each.text.as_deref().is_some_and(|text| {
+                        ["Might", "Speed", "physical"]
+                            .iter()
+                            .any(|word| text.contains(word))
+                    })
+            })
+    }
+
+    /// A Soul gets nothing new.
+    fn may_take(&self, game: &Game, member: usize, _item: &str) -> bool {
+        !game.has_state(member, SOUL)
+    }
+
+    fn on_death(&mut self, game: &mut Game, member: usize) {
+        // A body broken this way is no use to the Spirit.
+        if self.striking != Some(member) {
+            return;
+        }
+        if let Some(body) = self.bodies.iter().find(|body| body.owner == member)
+            && let Some(tokens) = game.tokens.get_mut(&body.at)
+            && let Some(place) = tokens.iter().position(|token| token == BODY)
+        {
+            tokens.remove(place);
+        }
+        self.bodies.retain(|body| body.owner != member);
+    }
+
+    fn turn_start(
+        &mut self,
+        _game: &mut Game,
+        _member: usize,
+        _role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
+        self.striking = None;
+    }
+
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
+        if game.traitor() == Some(member) && !std::mem::take(&mut self.stunned_now) {
+            game.remove_state(member, DAZED);
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        to: Room,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == DRIFT && game.moves_left > 0 {
+            game.moves_left -= 1;
+            game.place_explorer(member, to, rng);
         }
     }
 
@@ -112,13 +210,28 @@ impl HauntScript for Souls {
             // A Soul that goes for it and loses is not hurt.
             (Foe::Monster(token), Foe::Explorer(_)) => fight.attacker != Foe::Monster(token),
             // A Soul's blows do the traitor no harm.
-            (Foe::Explorer(winner), Foe::Explorer(_)) => soul(winner) && fight.stat != Stat::Might,
+            (Foe::Explorer(winner), Foe::Explorer(loser)) => {
+                let mental = !matches!(fight.stat, Stat::Might | Stat::Speed);
+                let stuns = soul(winner) && mental && game.traitor() == Some(loser);
+                if stuns {
+                    self.stunned_now = game.active == loser;
+                    game.add_state(loser, DAZED);
+                }
+                stuns
+            }
             _ => false,
         }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
-        if game.role(member) == Role::Hero || game.attacked {
+        if game.role(member) == Role::Hero {
+            return if game.moves_left > 0 && game.has_state(member, SOUL) {
+                vec![HauntOption::new(DRIFT, "Drift through a wall (1 move)")]
+            } else {
+                Vec::new()
+            };
+        }
+        if game.attacked {
             return Vec::new();
         }
         self.bodies
@@ -133,16 +246,21 @@ impl HauntScript for Souls {
             .collect()
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, _member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        if id == DRIFT {
+            let rooms = game
+                .room_of(member)
+                .map(|at| Self::drifts(game, at))
+                .unwrap_or_default();
+            game.ask_room(member, DRIFT, "Where do you drift?", rooms, Vec::new());
+            return;
+        }
         let Some(owner) = id.strip_prefix(STRIKE).and_then(|s| s.parse().ok()) else {
             return;
         };
         game.attacked = true;
         let harm = game.dice_roll(2, rng);
+        self.striking = Some(owner);
         game.damage(owner, DamageKind::Mental, harm);
-        // A body broken this way is no use to the Spirit.
-        if game.party[owner].dead {
-            self.bodies.retain(|body| body.owner != owner);
-        }
     }
 }

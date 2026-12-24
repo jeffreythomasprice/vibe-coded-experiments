@@ -1057,3 +1057,147 @@ fn a_hidden_traitor_does_not_choose_the_elevator_until_known() -> TestResult {
     assert_eq!(game.elevator_chooser(hero), Some(traitor));
     Ok(())
 }
+
+// ---------------------------------------------------------------- framework fixes
+
+const THE_WRAITH: &str = r#"
+number = 3
+name = "The Wraith"
+traitor = { rule = "left_of_revealer" }
+setup = [{ do = "spawn", monster = "wraith" }]
+
+[[monsters]]
+id = "wraith"
+name = "Wraith"
+moves = "auto"
+stats = [
+  { stat = "might", value = { kind = "fixed", value = 0 } },
+  { stat = "sanity", value = { kind = "fixed", value = 0 } },
+]
+attacks_with = ["sanity"]
+fixed_moves = { kind = "fixed", value = 1 }
+spawn = { kind = "revealer_room" }
+"#;
+
+#[test]
+fn a_monster_that_attacks_and_loses_is_stunned_and_uses_only_its_traits() -> TestResult {
+    let (mut game, mut rng, number) = game_with(3, THE_WRAITH)?;
+    begin(&mut game, number, 0, &mut rng);
+    let mut said = Vec::new();
+    for _ in 0..60 {
+        clear_cards(&mut game, &mut rng);
+        game.end_turn(&mut rng);
+        said.extend(
+            game.take_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Notice(text) => Some(text),
+                    _ => None,
+                }),
+        );
+        if game.monsters.iter().any(|each| each.monster.stunned) {
+            break;
+        }
+    }
+    assert!(
+        game.monsters.iter().any(|each| each.monster.stunned),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|text| text.contains("with Sanity")));
+    assert!(!said.iter().any(|text| text.contains("with Might")));
+    Ok(())
+}
+
+/// Sends every monster to one room.
+struct SendTo(&'static str);
+
+impl HauntScript for SendTo {
+    fn monster_targets(&self, game: &Game, _token: u32) -> Option<Vec<(Area, house::Pos)>> {
+        game.house.find(self.0).map(|at| vec![at])
+    }
+}
+
+#[test]
+fn a_monster_beside_a_hero_can_still_move_one_room() -> TestResult {
+    let (mut game, mut rng, number) = game_with(3, THE_WRAITH)?;
+    game.register_script(number, Box::new(SendTo("grand_staircase")));
+    begin(&mut game, number, 0, &mut rng);
+    let start = game.room_of(0).ok_or("nowhere")?;
+    let kind = rules::monsters::Kind {
+        mover: rules::monsters::Mover::Game,
+        fixed_moves: Some(1),
+        attacks: false,
+        ..rules::monsters::Kind::new("Ghoul", vec![(Stat::Might, 1)])
+    };
+    let token = game.spawn_monster(kind, start.0, start.1);
+    end_turns_until(&mut game, &mut rng, 12, |game| game.rounds() >= 1);
+    let found = game
+        .monsters
+        .iter()
+        .find(|each| each.monster.token == token);
+    let at = found.ok_or("gone")?.at;
+    assert_ne!(at, start);
+    Ok(())
+}
+
+const THE_DEAD_HAND: &str = r#"
+number = 3
+name = "The Dead Hand"
+traitor = { rule = "left_of_revealer" }
+
+[track]
+name = "Clock"
+start = 0
+step = 1
+end = 9
+advance = "revealer_turn_end"
+"#;
+
+#[test]
+fn a_dead_revealers_clock_goes_on() -> TestResult {
+    let (mut game, mut rng, number) = game_with(4, THE_DEAD_HAND)?;
+    begin(&mut game, number, 0, &mut rng);
+    clear_cards(&mut game, &mut rng);
+    game.end_turn(&mut rng);
+    game.kill(0);
+    let before = game.track_position().ok_or("no track")?;
+    end_turns_until(&mut game, &mut rng, 30, |game| game.rounds() >= 3);
+    assert!(game.track_position().ok_or("no track")? >= before + 2);
+    Ok(())
+}
+
+const TWO_RITES: &str = r#"
+number = 3
+name = "Two Rites"
+traitor = { rule = "left_of_revealer" }
+
+[[actions]]
+id = "first"
+label = "First rite"
+once = "game"
+roll = { stat = "might", at_least = { kind = "fixed", value = 9 } }
+
+[[actions]]
+id = "second"
+label = "Second rite"
+once = "game"
+roll = { stat = "sanity", at_least = { kind = "fixed", value = 9 } }
+"#;
+
+#[test]
+fn only_one_haunt_roll_can_be_tried_a_turn() -> TestResult {
+    let (mut game, mut rng, number) = game_with(3, TWO_RITES)?;
+    begin(&mut game, number, 0, &mut rng);
+    clear_cards(&mut game, &mut rng);
+    game.end_turn(&mut rng);
+    clear_cards(&mut game, &mut rng);
+    assert_eq!(game.haunt_actions().len(), 2, "{:?}", game.haunt_actions());
+    game.do_haunt_action("first", &mut rng);
+    clear_cards(&mut game, &mut rng);
+    assert!(
+        game.haunt_actions().is_empty(),
+        "{:?}",
+        game.haunt_actions()
+    );
+    Ok(())
+}

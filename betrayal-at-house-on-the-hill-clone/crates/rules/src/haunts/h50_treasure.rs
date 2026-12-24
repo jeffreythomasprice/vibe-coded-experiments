@@ -1,16 +1,22 @@
-//! Haunt 50, Treasure Hunt. Nobody is the traitor and one hero alone wins. Clues are kept
-//! by whoever finds them and do not change hands.
+//! Haunt 50, Treasure Hunt. Nobody is the traitor and one hero alone wins.
 
-use data::{Area, DamageKind, Stat};
+use data::{Area, DamageKind, Stat, Winner};
 use house::Pos;
 
-use super::{Room, heroes_win, ruin};
-use crate::game::{Game, HauntOption, HauntScript};
+use super::{Room, ruin};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 
 const CLUE: &str = "clue_token";
 const SEARCH: &str = "search_treasure";
+const GIVE: &str = "give_clue:";
 const CLUES: u32 = 20;
+const COLLAPSE: &str = "collapse";
+/// Questions: one point lost to a trait, Might or Speed, the puzzle box, what a fight won.
+const POINT: &str = "point";
+const DODGE: &str = "dodge";
+const PUZZLE: &str = "puzzle";
+const SPOILS: &str = "spoils";
 
 #[derive(Default)]
 pub(super) struct Treasure {
@@ -22,6 +28,10 @@ pub(super) struct Treasure {
     held: Vec<(usize, u32)>,
     /// Those the poison dart has struck.
     poisoned: Vec<usize>,
+    /// Points of harm each still has to put on traits of their choosing.
+    pain: Vec<(usize, u32)>,
+    /// The fight being asked about: winner, loser and by how much.
+    won: Option<(usize, usize, u32)>,
 }
 
 impl Treasure {
@@ -39,15 +49,21 @@ impl Treasure {
         game.room_cards.get(id).copied().flatten().is_some()
     }
 
-    /// What the member's clues add in the room they are in.
-    fn bonus(&self, game: &Game, member: usize) -> u32 {
+    /// Whether the member stands where clue 15 helps.
+    fn outside(game: &Game, member: usize) -> bool {
         let room = game.room_id_of(member);
-        let at = game.room_of(member);
-        let window = at.is_some_and(|at| {
+        let window = game.room_of(member).is_some_and(|at| {
             game.house
                 .board(at.0)
                 .is_some_and(|board| board.has_outside_window(at.1))
         });
+        window || ["tower", "balcony"].contains(&room.as_str())
+    }
+
+    /// What the member's clues add in the room they are in.
+    fn bonus(&self, game: &Game, member: usize) -> u32 {
+        let room = game.room_id_of(member);
+        let at = game.room_of(member);
         let value = |stat: Stat| game.party[member].stats.get(stat).value().unwrap_or(0);
         let in_any = |ids: &[&str]| ids.contains(&room.as_str());
         self.held
@@ -71,7 +87,7 @@ impl Treasure {
                     12 if in_any(&["game_room"]) => value(Stat::Knowledge),
                     13 if in_any(&["statuary_corridor"]) => value(Stat::Might),
                     14 if in_any(&["furnace_room"]) => value(Stat::Sanity),
-                    15 if window || in_any(&["tower", "balcony"]) => 6,
+                    15 if Self::outside(game, member) => 6,
                     16 if in_any(&["chasm"]) => value(Stat::Might).max(value(Stat::Sanity)),
                     _ => 0,
                 }
@@ -80,9 +96,41 @@ impl Treasure {
     }
 
     fn deadly(&self, game: &Game, member: usize) -> bool {
-        let room = game.room_id_of(member);
         let has = |clue| self.held.contains(&(member, clue));
-        (has(15) && ["tower", "balcony"].contains(&room.as_str())) || (has(16) && room == "chasm")
+        (has(15) && Self::outside(game, member)) || (has(16) && game.room_id_of(member) == "chasm")
+    }
+
+    /// Asks which trait takes the next point of the member's harm.
+    fn ask_point(&self, game: &mut Game, member: usize) {
+        let left: u32 = self
+            .pain
+            .iter()
+            .filter(|each| each.0 == member)
+            .map(|each| each.1)
+            .sum();
+        if left == 0 || game.party[member].dead {
+            return;
+        }
+        game.ask(
+            member,
+            POINT,
+            &format!(
+                "{}: lose a point of which trait? ({left} to lose)",
+                game.name_of(member)
+            ),
+            Stat::ALL
+                .iter()
+                .map(|stat| stat.name().to_owned())
+                .collect(),
+        );
+    }
+
+    fn hurt_freely(&mut self, game: &mut Game, member: usize, dice: u32, rng: &mut fastrand::Rng) {
+        let harm = game.dice_roll(dice, rng);
+        if harm > 0 {
+            self.pain.push((member, harm));
+            self.ask_point(game, member);
+        }
     }
 
     fn found(&mut self, game: &mut Game, member: usize, clue: u32, rng: &mut fastrand::Rng) {
@@ -90,68 +138,101 @@ impl Treasure {
         game.notice(format!("{} finds clue {clue}", game.name_of(member)));
         match clue {
             17 => self.poisoned.push(member),
-            18 => {
-                if game.trait_roll(member, Stat::Speed, 0, rng) < 4 {
-                    let harm = game.dice_roll(3, rng);
-                    game.damage(member, DamageKind::Physical, harm);
-                }
-            }
+            18 => game.ask(
+                member,
+                DODGE,
+                "The ceiling comes down! Dodge it how?",
+                vec!["Might".to_owned(), "Speed".to_owned()],
+            ),
             19 => {
                 let floor = game.room_of(member).map(|at| at.0);
                 for each in game.heroes() {
                     if game.room_of(each).map(|at| at.0) == floor
                         && game.trait_roll(each, Stat::Might, 0, rng) < 3
                     {
-                        let harm = game.dice_roll(3, rng);
-                        game.damage(each, DamageKind::Physical, harm);
+                        self.hurt_freely(game, each, 3, rng);
                     }
-                }
-            }
-            20 => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5 {
-                    for _ in 0..2 {
-                        if let Some(extra) = self.spare.pop() {
-                            self.held.push((member, extra));
-                        }
-                    }
-                } else {
-                    let harm = game.dice_roll(4, rng);
-                    game.damage(member, DamageKind::Physical, harm);
                 }
             }
             _ => {}
         }
     }
 
-    /// The upper floor falls first, then the ground floor, and the basement with it.
-    fn collapse(game: &mut Game, rng: &mut fastrand::Rng) {
-        let started = game.change_counter("collapsed", 1) > 1;
-        let floor = [Area::SecondFloor, Area::GroundFloor]
-            .into_iter()
-            .map(|area| ruin::floor(game, area))
-            .find(|rooms| !rooms.is_empty());
-        let Some(floor) = floor else {
-            for at in ruin::floor(game, Area::Basement) {
-                ruin::ruin(game, at, "is buried", false, rng);
+    /// Takes a clue from somewhere in the house, or from those never put down.
+    fn extra(&mut self, rng: &mut fastrand::Rng) -> Option<u32> {
+        let hidden: Vec<usize> = (0..self.rooms.len())
+            .filter(|&place| !self.rooms[place].2)
+            .collect();
+        match rng.choice(hidden) {
+            Some(place) => {
+                self.rooms[place].2 = true;
+                Some(self.rooms[place].1)
             }
-            return;
-        };
+            None => self.spare.pop(),
+        }
+    }
+
+    /// The clue hidden in the room, taken.
+    fn take_from(&mut self, at: Option<Room>) -> Option<u32> {
+        let room = self
+            .rooms
+            .iter_mut()
+            .find(|room| Some(room.0) == at && !room.2)?;
+        room.2 = true;
+        Some(room.1)
+    }
+
+    /// The rooms that can go next: the upper floor first, then the ground floor from the
+    /// Grand Staircase.
+    fn falling(game: &Game, started: bool) -> Vec<Room> {
+        let upper = ruin::floor(game, Area::SecondFloor);
+        let ground = ruin::floor(game, Area::GroundFloor);
+        let on_ground = upper.is_empty();
+        let floor = if on_ground { ground } else { upper };
+        if on_ground
+            && let Some(stairs) = game.house.find("grand_staircase")
+            && floor.contains(&stairs)
+        {
+            return vec![stairs];
+        }
         let near: Vec<Room> = ruin::frontier(game)
             .into_iter()
             .filter(|room| floor.contains(room))
             .collect();
+        if started && !near.is_empty() {
+            return near;
+        }
         let empty: Vec<Room> = floor
             .iter()
             .copied()
             .filter(|&at| (0..game.party.len()).all(|each| game.room_of(each) != Some(at)))
             .collect();
-        let pick = if started && !near.is_empty() {
-            rng.choice(near)
-        } else {
-            rng.choice(empty).or_else(|| rng.choice(floor))
-        };
-        if let Some(at) = pick {
-            ruin::ruin(game, at, "collapses", false, rng);
+        if empty.is_empty() { floor } else { empty }
+    }
+
+    /// With nothing above left standing, the basement goes too.
+    fn bury(game: &mut Game, rng: &mut fastrand::Rng) {
+        if ruin::floor(game, Area::SecondFloor).is_empty()
+            && ruin::floor(game, Area::GroundFloor).is_empty()
+        {
+            for at in ruin::floor(game, Area::Basement) {
+                ruin::ruin(game, at, "is buried", false, rng);
+            }
+        }
+    }
+
+    fn clues_of(&self, member: usize) -> Vec<u32> {
+        self.held
+            .iter()
+            .filter(|each| each.0 == member)
+            .map(|each| each.1)
+            .collect()
+    }
+
+    fn pass(&mut self, game: &mut Game, clue: u32, from: usize, to: usize) {
+        if let Some(each) = self.held.iter_mut().find(|each| **each == (from, clue)) {
+            each.0 = to;
+            game.notice(format!("{} now has clue {clue}", game.name_of(to)));
         }
     }
 }
@@ -187,21 +268,143 @@ impl HauntScript for Treasure {
         _rng: &mut fastrand::Rng,
     ) {
         if self.poisoned.contains(&member) {
-            game.damage(member, DamageKind::Physical, 1);
+            self.pain.push((member, 1));
+            self.ask_point(game, member);
+        }
+    }
+
+    /// A fight never takes a trait to the skull here.
+    fn spares(&self, _game: &Game, _victim: usize) -> bool {
+        true
+    }
+
+    /// Two or more physical damage may be traded for a clue.
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        let (Foe::Explorer(winner), Foe::Explorer(loser)) = (fight.winner, fight.loser) else {
+            return false;
+        };
+        let physical = matches!(fight.stat, Stat::Might | Stat::Speed);
+        let ranged = matches!(fight.weapon.as_deref(), Some("revolver" | "dynamite"));
+        let clues = self.clues_of(loser);
+        if !physical || ranged || fight.margin < 2 || clues.is_empty() {
+            return false;
+        }
+        self.won = Some((winner, loser, fight.margin));
+        let mut options = vec!["Deal the damage".to_owned()];
+        options.extend(clues.iter().map(|clue| format!("Steal clue {clue}")));
+        game.ask(winner, SPOILS, "Take what from them?", options);
+        true
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            POINT => {
+                let stat = Stat::ALL[option.min(Stat::ALL.len() - 1)];
+                game.change_trait(member, stat, -1);
+                if let Some(owed) = self.pain.iter_mut().find(|each| each.0 == member) {
+                    owed.1 -= 1;
+                }
+                self.pain.retain(|each| each.1 > 0);
+                self.ask_point(game, member);
+            }
+            DODGE => {
+                let stat = if option == 0 {
+                    Stat::Might
+                } else {
+                    Stat::Speed
+                };
+                if game.trait_roll(member, stat, 0, rng) < 4 {
+                    let harm = game.dice_roll(3, rng);
+                    game.damage(member, DamageKind::Physical, harm);
+                }
+            }
+            PUZZLE if option == 1 => {
+                let here = game.room_of(member);
+                let Some(clue) = self.take_from(here) else {
+                    return;
+                };
+                self.found(game, member, clue, rng);
+                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5 {
+                    for _ in 0..2 {
+                        if let Some(extra) = self.extra(rng) {
+                            self.found(game, member, extra, rng);
+                        }
+                    }
+                } else {
+                    self.hurt_freely(game, member, 4, rng);
+                }
+            }
+            SPOILS => {
+                let Some((winner, loser, margin)) = self.won.take() else {
+                    return;
+                };
+                match option
+                    .checked_sub(1)
+                    .and_then(|place| self.clues_of(loser).get(place).copied())
+                {
+                    Some(clue) => self.pass(game, clue, loser, winner),
+                    None => game.hurt(Foe::Explorer(loser), DamageKind::Physical, margin),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whoever searched says which room goes.
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == COLLAPSE {
+            ruin::ruin(game, at, "collapses", false, rng);
+            Self::bury(game, rng);
         }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        let mut actions = Vec::new();
         let here = game.room_of(member);
         let clued = self.rooms.iter().any(|room| Some(room.0) == here);
         if clued && game.moves_left > 0 {
-            vec![HauntOption::new(SEARCH, "Search for the treasure (1 move)")]
-        } else {
-            Vec::new()
+            actions.push(HauntOption::new(SEARCH, "Search for the treasure (1 move)"));
         }
+        for clue in self.clues_of(member) {
+            // Each clue changes hands once a turn.
+            let given =
+                (0..game.party.len()).any(|other| game.acted(&format!("{GIVE}{clue}:{other}")));
+            if given {
+                continue;
+            }
+            for other in game.heroes() {
+                if other != member && game.room_of(other) == here {
+                    actions.push(HauntOption::new(
+                        format!("{GIVE}{clue}:{other}"),
+                        format!("Give clue {clue} to {}", game.name_of(other)),
+                    ));
+                }
+            }
+        }
+        actions
     }
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        if let Some((clue, to)) = id.strip_prefix(GIVE).and_then(|rest| rest.split_once(':')) {
+            if let (Ok(clue), Ok(to)) = (clue.parse::<u32>(), to.parse::<usize>()) {
+                self.pass(game, clue, member, to);
+            }
+            return;
+        }
         if id != SEARCH {
             return;
         }
@@ -221,22 +424,33 @@ impl HauntScript for Treasure {
             1..=3 => {}
             4..=12 => {
                 let here = game.room_of(member);
-                let clue = self
+                let hidden = self
                     .rooms
-                    .iter_mut()
+                    .iter()
                     .find(|room| Some(room.0) == here && !room.2)
-                    .map(|room| {
-                        room.2 = true;
-                        room.1
-                    });
-                if let Some(clue) = clue {
+                    .map(|room| room.1);
+                // The puzzle box may be left where it is.
+                if hidden == Some(20) {
+                    game.ask(
+                        member,
+                        PUZZLE,
+                        "A puzzle box, with a spider. Try it?",
+                        vec!["Leave it".to_owned(), "Try to solve it".to_owned()],
+                    );
+                } else if let Some(clue) = self.take_from(here) {
                     self.found(game, member, clue, rng);
                 }
             }
-            13..=15 => Self::collapse(game, rng),
+            13..=15 => {
+                let started = game.change_counter("collapsed", 1) > 1;
+                let rooms = Self::falling(game, started);
+                game.ask_room(member, COLLAPSE, "Which room collapses?", rooms, Vec::new());
+            }
             _ => {
                 let name = game.name_of(member);
-                game.finish(heroes_win(&format!("{name} finds the treasure")));
+                let mut outcome = Outcome::new(Winner::Heroes, "the treasure is found");
+                outcome.names = vec![name];
+                game.finish(outcome);
             }
         }
     }

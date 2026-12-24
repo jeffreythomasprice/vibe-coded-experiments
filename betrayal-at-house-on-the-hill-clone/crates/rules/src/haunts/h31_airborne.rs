@@ -71,6 +71,29 @@ impl HauntScript for Airborne {
         self.begun = true;
     }
 
+    /// Heroes slow each other as monsters would.
+    fn step_surcharge(&self, game: &Game, member: usize, at: (Area, Pos)) -> u32 {
+        let others = game
+            .heroes()
+            .into_iter()
+            .filter(|&other| other != member && game.room_of(other) == Some(at));
+        u32::try_from(others.count()).unwrap_or(0)
+    }
+
+    /// Nobody can carry two Parachutes.
+    fn may_take(&self, game: &Game, member: usize, item: &str) -> bool {
+        item != PACK || game.held(member, PACK) == 0
+    }
+
+    fn area_open(&self, _game: &Game, area: Area) -> bool {
+        area != Area::Basement
+    }
+
+    /// The ways down go nowhere now.
+    fn ignores_room(&self, _game: &Game, _member: usize, room: &str) -> bool {
+        ["collapsed_room", "coal_chute"].contains(&room)
+    }
+
     /// Nothing below ground is left.
     fn may_enter(&self, _game: &Game, _member: Option<usize>, room: (Area, Pos)) -> bool {
         room.0 != Area::Basement
@@ -109,7 +132,11 @@ impl HauntScript for Airborne {
                     }
                 }
             }
-        } else if EXITS.contains(&game.room_id_of(member).as_str()) && game.moves_left > 0 {
+        } else if EXITS.contains(&game.room_id_of(member).as_str())
+            && game.moves_left > 0
+            && !game.acted(JUMP_MIND)
+            && !game.acted(JUMP_NERVE)
+        {
             actions.push(HauntOption::new(JUMP_MIND, "Jump (Knowledge 4+)"));
             actions.push(HauntOption::new(JUMP_NERVE, "Jump (Sanity 4+)"));
         }

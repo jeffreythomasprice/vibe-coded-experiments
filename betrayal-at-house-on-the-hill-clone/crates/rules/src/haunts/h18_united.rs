@@ -1,17 +1,23 @@
 //! Haunt 18, United We Stand.
 
-use data::Stat;
+use data::{Area, DamageKind, Stat};
+use house::Pos;
 
 use super::{door, heroes_win, ruin, traitor_wins};
-use crate::game::{Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 
+/// The roll that opens the front door.
+const DOOR: u32 = 4;
 const MONSTROUS: &str = "monstrous";
 const HEAT: &str = "overheat";
 const PULL: &str = "pull_back:";
 const FLEE: &str = "slip_out";
+const BURN: &str = "burn";
+const DRIVE: &str = "drive";
+const BLOWN: &str = "blown";
 /// Where the traitor can reach those outside from.
-const OPENINGS: [&str; 11] = [
+const OPENINGS: [&str; 12] = [
     "entrance_hall",
     "grand_staircase",
     "master_bedroom",
@@ -23,6 +29,7 @@ const OPENINGS: [&str; 11] = [
     "graveyard",
     "patio",
     "tower",
+    "balcony",
 ];
 const HEART: [&str; 3] = ["foyer", "entrance_hall", "grand_staircase"];
 
@@ -36,13 +43,25 @@ pub(super) struct United {
     begun: bool,
     /// A pull has failed this turn.
     spent: bool,
+    /// The moves the traitor rolled for this turn.
+    rolled: u32,
+    /// How far the Ring's bearer may drive the traitor, and who the bearer is.
+    drive: Option<(usize, u32)>,
 }
 
 impl United {
-    fn spread(game: &mut Game, rng: &mut fastrand::Rng) {
-        if let Some(at) = rng.choice(ruin::frontier(game)) {
-            ruin::ruin(game, at, "burns", false, rng);
+    /// The fire takes one more room, of the player's choosing.
+    fn spread(game: &mut Game, member: usize, rng: &mut fastrand::Rng) {
+        let rooms = ruin::frontier(game);
+        match rooms[..] {
+            [] => {}
+            [only] => Self::burn(game, only, rng),
+            _ => game.ask_room(member, BURN, "Which room catches fire?", rooms, Vec::new()),
         }
+    }
+
+    fn burn(game: &mut Game, at: (Area, Pos), rng: &mut fastrand::Rng) {
+        ruin::ruin(game, at, "burns", false, rng);
         let gone = HEART
             .iter()
             .all(|id| game.house.find(id).is_some_and(|at| game.is_closed(at)));
@@ -67,7 +86,12 @@ impl HauntScript for United {
         if let Some(traitor) = game.traitor() {
             game.add_state(traitor, MONSTROUS);
             let track = game.party[traitor].stats.get_mut(Stat::Might);
-            // The track has only so many steps.
+            // The track has only so many steps, and may step over 5.
+            for _ in 0..8 {
+                if track.value().is_some_and(|might| might > 5) {
+                    track.adjust(-1);
+                }
+            }
             for _ in 0..8 {
                 if track.value().is_some_and(|might| might < 5) {
                     track.adjust(1);
@@ -83,13 +107,31 @@ impl HauntScript for United {
             let speed = (game.party.len() + 1)
                 .saturating_sub(usize::try_from(game.counter("absorbed")).unwrap_or(0));
             let dice = u32::try_from(speed).unwrap_or(1).min(cards::dice::MAX_DICE);
-            game.moves_left = game.dice_roll(dice, rng).max(1);
+            self.rolled = game.dice_roll(dice, rng).max(1);
         }
     }
 
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn speed(&self, game: &Game, member: usize, speed: u32) -> u32 {
+        if game.traitor() == Some(member) {
+            self.rolled
+        } else {
+            speed
+        }
+    }
+
+    fn plays_when_dead(&self, _game: &Game, member: usize) -> bool {
+        self.stoker == Some(member) && !self.burning
+    }
+
+    fn turn_end(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
+        if role == Role::Traitor {
+            game.remove_state(member, BLOWN);
+        }
         if self.burning {
-            Self::spread(game, rng);
+            // The dead heroes' players do not spread it.
+            if role == Role::Traitor || !game.party[member].dead {
+                Self::spread(game, member, rng);
+            }
         } else if self.stoker == Some(member) {
             if self.fuse > 0 {
                 self.fuse -= 1;
@@ -99,6 +141,90 @@ impl HauntScript for United {
             }
         }
         game.check_outcome();
+    }
+
+    fn blast(&mut self, game: &mut Game, rooms: &[(Area, Pos)]) {
+        if let Some(traitor) = game.traitor()
+            && game.room_of(traitor).is_some_and(|at| rooms.contains(&at))
+        {
+            game.add_state(traitor, BLOWN);
+        }
+    }
+
+    /// The Ring's bearer may drive the traitor off instead of hurting them.
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        let (Foe::Explorer(hero), Foe::Explorer(traitor)) = (fight.winner, fight.loser) else {
+            return false;
+        };
+        if game.traitor() != Some(traitor)
+            || fight.attacker != fight.winner
+            || fight.stat != Stat::Sanity
+            || game.held(hero, "ring") == 0
+        {
+            return false;
+        }
+        let Some(start) = game.room_of(traitor) else {
+            return false;
+        };
+        let mut rooms = vec![start];
+        let mut edge = vec![start];
+        for _ in 0..fight.margin {
+            let mut next = Vec::new();
+            for at in edge {
+                for room in game.rooms_beside(at, false) {
+                    if !rooms.contains(&room) && !game.is_closed(room) {
+                        rooms.push(room);
+                        next.push(room);
+                    }
+                }
+            }
+            edge = next;
+        }
+        rooms.remove(0);
+        if rooms.is_empty() {
+            return false;
+        }
+        self.drive = Some((traitor, fight.margin));
+        game.ask_room(
+            hero,
+            DRIVE,
+            "Drive the monster where?",
+            rooms,
+            vec!["Hurt it instead".to_owned()],
+        );
+        true
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == DRIVE
+            && let Some((traitor, harm)) = self.drive.take()
+        {
+            game.damage(traitor, DamageKind::Mental, harm);
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == BURN {
+            Self::burn(game, at, rng);
+        } else if key == DRIVE
+            && let Some((traitor, _)) = self.drive.take()
+        {
+            game.place_explorer(traitor, at, rng);
+        }
     }
 
     fn on_death(&mut self, game: &mut Game, member: usize) {
@@ -137,7 +263,10 @@ impl HauntScript for United {
                     "Overheat the furnace (Knowledge 5+)",
                 ));
             }
-            actions.extend(door::actions(game, member));
+            actions.extend(door::actions(game, member, DOOR));
+            return actions;
+        }
+        if game.has_state(member, BLOWN) {
             return actions;
         }
         if OPENINGS.contains(&game.room_id_of(member).as_str()) && !self.spent {
@@ -181,7 +310,7 @@ impl HauntScript for United {
         } else if id == FLEE {
             game.finish(traitor_wins("the monster gets out into the world"));
         } else {
-            door::step(game, id, member, rng);
+            door::step(game, id, member, DOOR, rng);
         }
     }
 

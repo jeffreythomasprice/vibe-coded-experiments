@@ -13,7 +13,7 @@ use data::{
 use house::{Placement, Pos};
 
 use super::script::{AttackInfo, AttackMods, DataScript, DefeatResult, FightReport, Hit, Outcome};
-use super::{Event, Foe, Game, HauntScript};
+use super::{Event, Foe, Game, HauntOption, HauntScript};
 use crate::framework::{self, Context, Counters, Secrets, Snapshot, Track};
 use crate::haunt::Role;
 use crate::monsters::{Kind, Mover};
@@ -317,6 +317,139 @@ impl Game {
         handled
     }
 
+    pub(super) fn haunt_settled(
+        &mut self,
+        attacker: Foe,
+        defender: Foe,
+        winner: Option<Foe>,
+        rng: &mut fastrand::Rng,
+    ) {
+        self.with_scripts(|script, game| script.settled(game, attacker, defender, winner, rng));
+    }
+
+    pub(super) fn haunt_reduce_attack(
+        &self,
+        victim: usize,
+        kind: data::DamageKind,
+        amount: u32,
+    ) -> u32 {
+        self.scripts_now().fold(amount, |amount, script| {
+            script.reduce_attack(self, victim, kind, amount)
+        })
+    }
+
+    pub(super) fn haunt_controller(&self, token: u32) -> Option<usize> {
+        self.scripts_now()
+            .find_map(|script| script.monster_controller(self, token))
+    }
+
+    pub(super) fn haunt_monster_rooms(&self, token: u32, rooms: &mut Vec<(Area, Pos)>) -> bool {
+        let mut must = false;
+        for script in self.scripts_now() {
+            must |= script.monster_rooms(self, token, rooms);
+        }
+        must
+    }
+
+    pub(super) fn haunt_passage(&self, token: u32, moves: u32) -> bool {
+        self.scripts_now()
+            .any(|script| script.passage(self, token, moves))
+    }
+
+    pub(super) fn haunt_monster_phase(&mut self, rng: &mut fastrand::Rng) {
+        self.with_scripts(|script, game| script.monster_phase(game, rng));
+    }
+
+    pub(super) fn haunt_monster_steps(&self, token: u32, steps: u32) -> u32 {
+        self.scripts_now().fold(steps, |steps, script| {
+            script.monster_steps(self, token, steps)
+        })
+    }
+
+    pub(super) fn haunt_surcharge(&self, member: usize, at: (Area, Pos)) -> u32 {
+        self.scripts_now()
+            .map(|script| script.step_surcharge(self, member, at))
+            .sum()
+    }
+
+    pub(super) fn haunt_monster_blocked(
+        &self,
+        token: u32,
+        from: (Area, Pos),
+        to: (Area, Pos),
+    ) -> bool {
+        self.scripts_now()
+            .any(|script| script.monster_blocked(self, token, from, to))
+    }
+
+    pub(super) fn haunt_spares(&self, victim: usize) -> bool {
+        self.scripts_now().any(|script| script.spares(self, victim))
+    }
+
+    pub(super) fn haunt_may_take(&self, member: usize, item: &str) -> bool {
+        self.scripts_now()
+            .all(|script| script.may_take(self, member, item))
+    }
+
+    pub(super) fn haunt_area_open(&self, area: Area) -> bool {
+        self.scripts_now()
+            .all(|script| script.area_open(self, area))
+    }
+
+    pub(super) fn haunt_ignores_room(&self, member: usize, room: &str) -> bool {
+        self.scripts_now()
+            .any(|script| script.ignores_room(self, member, room))
+    }
+
+    pub(super) fn haunt_monster_takes(&self, token: u32) -> bool {
+        self.scripts_now()
+            .all(|script| script.monster_takes(self, token))
+    }
+
+    pub(super) fn haunt_stairs_roll(&self, member: usize) -> Option<(Stat, u32)> {
+        self.scripts_now()
+            .find_map(|script| script.stairs_roll(self, member))
+    }
+
+    pub(super) fn haunt_weapon_allowed(&self, foe: Foe, weapon: Option<&str>) -> bool {
+        self.scripts_now()
+            .all(|script| script.weapon_allowed(self, foe, weapon))
+    }
+
+    pub(super) fn haunt_monster_strike(&mut self, token: u32, rng: &mut fastrand::Rng) -> bool {
+        let mut struck = false;
+        self.with_scripts(|script, game| struck |= script.monster_strike(game, token, rng));
+        struck
+    }
+
+    pub(super) fn haunt_monster_options(&self, token: u32) -> Vec<HauntOption> {
+        self.scripts_now()
+            .flat_map(|script| script.monster_options(self, token))
+            .collect()
+    }
+
+    pub(super) fn haunt_monster_option(&mut self, token: u32, id: &str, rng: &mut fastrand::Rng) {
+        self.with_scripts(|script, game| script.monster_option(game, token, id, rng));
+        self.check_outcome();
+    }
+
+    pub(super) fn haunt_blast(&mut self, rooms: &[(Area, Pos)]) {
+        self.with_scripts(|script, game| script.blast(game, rooms));
+    }
+
+    pub(super) fn haunt_elevator_works(&self) -> bool {
+        self.scripts_now().all(|script| script.elevator_works(self))
+    }
+
+    pub(super) fn haunt_monster_rides(&self, token: u32) -> bool {
+        self.scripts_now()
+            .any(|script| script.monster_rides(self, token))
+    }
+
+    pub(super) fn haunt_draws_at_end(&self) -> bool {
+        self.scripts_now().any(|script| script.draws_at_end(self))
+    }
+
     pub(super) fn haunt_speed(&self, member: usize, speed: u32) -> u32 {
         self.scripts_now()
             .fold(speed, |speed, script| script.speed(self, member, speed))
@@ -506,6 +639,7 @@ impl Game {
         self.watch_rooms(rng);
         self.watch_moves(rng);
         self.watch_items();
+        self.with_scripts(|script, game| script.watch(game, rng));
         self.check_outcome();
         if let Some(rt) = &mut self.rt {
             rt.watching = false;
@@ -702,6 +836,42 @@ impl Game {
             self.advance_track(rng);
         }
         self.check_outcome();
+    }
+
+    /// Where a dead explorer's turn would have come: the clock a traitor or revealer
+    /// keeps goes on, and a script is asked whether there is more they must still do.
+    pub(super) fn haunt_dead_turn(&mut self, seat: usize, rng: &mut fastrand::Rng) {
+        if self.rt.is_none() || self.is_over() {
+            return;
+        }
+        let was = std::mem::replace(&mut self.active, seat);
+        let role = self.role(seat);
+        let revealer = self.haunt.as_ref().map(|haunt| haunt.revealer);
+        let advances = self
+            .rt
+            .as_ref()
+            .and_then(|rt| rt.track.as_ref())
+            .map(|track| track.advance);
+        let plays = self
+            .scripts_now()
+            .any(|script| script.plays_when_dead(self, seat));
+        if advances == Some(data::TrackAdvance::TraitorTurn) && role != Role::Hero {
+            self.advance_track(rng);
+        }
+        if plays {
+            self.with_scripts(|script, game| script.turn_start(game, seat, role, rng));
+            self.with_scripts(|script, game| script.turn_end(game, seat, role, rng));
+        }
+        let moves_on = match advances {
+            Some(data::TrackAdvance::TraitorTurnEnd) => role != Role::Hero,
+            Some(data::TrackAdvance::RevealerTurnEnd) => revealer == Some(seat),
+            _ => false,
+        };
+        if moves_on {
+            self.advance_track(rng);
+        }
+        self.check_outcome();
+        self.active = was;
     }
 
     /// Every hero, the traitor and the monsters have had a turn.
@@ -1231,8 +1401,10 @@ impl Game {
             Some(Defeat::Stun) | None => {}
         }
         kind.slows = def.slows;
+        kind.unslowed = def.unslowed;
         kind.carries_items = def.carries;
         kind.explores = def.explores;
+        kind.must_attack = def.must_attack;
         kind.passes_walls = def.passes_walls;
         kind.group_moves = def.group_moves;
         kind.fixed_moves = def.fixed_moves.as_ref().map(value);
@@ -1251,6 +1423,7 @@ impl Game {
         kind.attacks = def.attacks;
         kind.attackable = def.attackable;
         kind.attacked_with = def.attacked_with.clone();
+        kind.attacks_with = def.attacks_with.clone();
         kind
     }
 
@@ -1293,6 +1466,17 @@ impl Game {
     /// A monster that is stunned or dead lets go of what it carries, into the pile in its
     /// room.
     pub(super) fn drop_carried(&mut self, token: u32) {
+        let living = self
+            .monsters
+            .iter()
+            .any(|each| each.monster.token == token && !each.monster.dead);
+        if living
+            && self
+                .scripts_now()
+                .any(|script| script.keeps_carried(self, token))
+        {
+            return;
+        }
         let Some(each) = self
             .monsters
             .iter_mut()
@@ -1367,6 +1551,9 @@ impl Game {
         };
         self.events.push(Event::Notice(said));
         self.drop_carried(token);
+        if matches!(result, DefeatResult::Stun | DefeatResult::Damage(_)) {
+            self.with_scripts(|script, game| script.monster_defeated(game, token));
+        }
         self.events.push(Event::MonstersChanged);
         self.check_outcome();
     }
@@ -1551,6 +1738,17 @@ impl Game {
             .push(Event::Died(vec![format!("{name} has died")]));
         self.haunt_death(member);
         self.check_outcome();
+    }
+
+    /// Whether a token stands for the monster on the map, so that it is not drawn itself.
+    pub fn monster_unmarked(&self, token: u32) -> bool {
+        let id = self
+            .monsters
+            .iter()
+            .find(|each| each.monster.token == token)
+            .and_then(|each| each.kind.def.as_deref());
+        id.and_then(|id| self.def_monster(id))
+            .is_some_and(|def| def.unmarked)
     }
 
     /// The living monsters of a kind, or those of them where the place says.
@@ -1771,7 +1969,16 @@ impl Game {
         if !self.exchange_partners().contains(&with) {
             return Err(HauntError::NobodyToExchangeWith);
         }
-        let active = self.active;
+        self.swap_tokens(self.active, with, rng)
+    }
+
+    /// The two swap a token each, whatever the haunt says about asking to.
+    pub(crate) fn swap_tokens(
+        &mut self,
+        active: usize,
+        with: usize,
+        rng: &mut fastrand::Rng,
+    ) -> Result<(), HauntError> {
         let Some(secrets) = self.rt.as_mut().and_then(|rt| rt.secrets.as_mut()) else {
             return Err(HauntError::NotHidden);
         };

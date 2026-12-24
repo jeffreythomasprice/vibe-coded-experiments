@@ -95,7 +95,7 @@ impl Map {
         }
         let mut found: Vec<(u32, Who<'_>, Rect)> = Vec::new();
         for (index, member) in self.game.party.iter().enumerate() {
-            let hidden = self.unseen(index) && index != self.game.active;
+            let hidden = self.hidden_now(index);
             if let Some(spot) = Spot::of(&layout, &member.mob).filter(|_| !member.dead && !hidden) {
                 found.push((spot.near.row, Who::Explorer(index), around(&spot)));
             }
@@ -211,6 +211,9 @@ impl Map {
         if monster.monster.stunned {
             text.push("Stunned".to_owned());
         }
+        if self.game.hears_music_box(monster.monster.token) {
+            text.push("The Music Box may hold it: Sanity 4+ each turn".to_owned());
+        }
         let carried = monster.carried.iter().map(|item| item.name.as_str());
         text.extend(listed("Carries", carried));
         let def = self.game.haunt_def().and_then(|def| {
@@ -227,8 +230,10 @@ impl Map {
     /// What it would cost to get to the room of the thing pointed at, when a click would
     /// take the active character there.
     fn travel_lines(&self, (area, pos): (Area, Pos)) -> Vec<String> {
-        let free =
-            self.game.card.is_none() && self.game.reveal.is_none() && self.game.asking().is_none();
+        let free = self.game.card.is_none()
+            && self.game.reveal.is_none()
+            && self.game.asking().is_none()
+            && !self.veiled();
         match self
             .game
             .move_cost(area, pos)

@@ -228,6 +228,16 @@ impl Game {
         }
     }
 
+    /// Whether an open Music Box is playing where a monster with Sanity stands, so that
+    /// it may be held.
+    pub fn hears_music_box(&self, token: u32) -> bool {
+        self.monsters.iter().any(|each| {
+            each.monster.token == token
+                && each.kind.stat(Stat::Sanity).is_some()
+                && self.music_box_playing(each.at)
+        })
+    }
+
     /// Whether a monster with Sanity is held by an open Music Box where it stands: it
     /// makes the roll, and a failure ends its turn.
     pub(super) fn monster_mesmerized(&mut self, index: usize, rng: &mut fastrand::Rng) -> bool {

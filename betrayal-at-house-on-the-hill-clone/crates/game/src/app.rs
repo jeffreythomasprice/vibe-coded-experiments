@@ -104,6 +104,7 @@ fn key(code: KeyCode) -> Option<Key> {
         KeyCode::KeyE => Key::TurnRight,
         KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter => Key::EndTurn,
         KeyCode::Escape => Key::Cancel,
+        KeyCode::KeyP => Key::Peek,
         _ => return None,
     })
 }

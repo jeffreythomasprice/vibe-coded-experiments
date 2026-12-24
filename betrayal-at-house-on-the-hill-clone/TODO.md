@@ -1,15 +1,31 @@
 in flight:
 
-notes from when we implemented the haunts:
-  Where it differs from the books or the plan
-  - Many haunts have a simplification, marked ⚠️  in RULES.md. For example, haunts 18 and 22 pick which rooms collapse or burn, and haunt 34 uses a roll table I made up for taking keys.
-  - Secrecy relies on people not looking at the shared screen. An invisible traitor's figure is hidden, but the outlines of rooms they can reach still show where they are.
-  - Hovering over a monster doesn't show its stats, and the only status mark on monsters is "stunned".
+previous attempt to fix all of HAUNT_FIXES.md
+● All the items in HAUNT_FIXES.md are done. I re-ran the tests myself at the end: 603 passed, none failed. The last batch also reported clean fmt and clippy, a successful trunk build, and
+  600 simulated games across all 50 haunts with no panics or stalls.
 
-How much of these are still true, and what could we do to resolve any issues found.
+  Nothing has been tried in a browser. That's the main gap, especially for the invisible traitor's hold-P peek and the many new buttons and prompts. Some new behaviour also has no test, so
+  passing tests don't show every fix is right.
+
+  Calls worth checking, where the book was silent or I had to approximate:
+  - Invisible traitor: they no longer slow heroes, and are shown only while P is held.
+  - 35, Small Change: leaving a room costs small explorers one extra move, instead of halving Speed.
+  - 39, The Heir: asking the traitor about an Assassin puts up a pass-the-screen cover, so the heroes learn one is there.
+  - 43, Star-Sickness: a willing traitor who takes the Serum dies.
+  - 46, The Feast: you can lead a Victim only before moving, and it costs no Speed.
+  - 49, You Wear It Well: Souls pass through walls with a button rather than by walking.
+  - Every haunt: a computer-moved monster with several possible targets now picks one at random.
+
+  Still different from the books: some smaller gaps remain, noted in RULES.md. For example, the Demon fights in 28 and the domination rolls in 30 can't use roll aids.
+
+  Balance: heroes won only 48 of the 600 simulated games, and none in 34 haunts. The simulated players move at random and there's no earlier run to compare with, so this may mean nothing.
+  Playing a few of those haunts yourself would tell you more.
 
 
 todo:
+
+remove HAUNT_FIXES.md
+
 
 event log
 view all cards drawn, dice rolls and their results, items or omens gained or lost, etc.

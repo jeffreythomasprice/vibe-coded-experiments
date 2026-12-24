@@ -2,17 +2,28 @@
 
 use std::collections::HashMap;
 
-use data::Stat;
+use data::{Area, Stat};
+use house::Pos;
 
 use super::{Room, by_distance, far_room, heroes_win};
-use crate::game::{FightReport, Foe, Game, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 use crate::monsters::Mover;
 
+const PUSH: &str = "push_vampire";
+const PULL: &str = "pull_victim";
+const DOMINATE: &str = "dominate:";
+
 #[derive(Default)]
 pub(super) struct Dracula {
-    /// Where each Vampire was last, to turn it back to.
+    /// Where each Vampire monster was last, to turn it back to.
     last: HashMap<u32, Room>,
+    /// The same for the Vampires who are explorers.
+    walked: HashMap<usize, Room>,
+    /// A Vampire being driven back: which, by whom, and how many rooms more.
+    push: Option<(Foe, usize, u32)>,
+    /// Who may be pulled where by the Vampire that has bent them.
+    pull: Option<(usize, Room)>,
     begun: bool,
 }
 
@@ -26,9 +37,9 @@ impl Dracula {
     /// Whether the room is one a Vampire must brace itself to enter.
     fn warded(game: &Game, room: Room) -> bool {
         game.house.find("chapel") == Some(room)
-            || game
-                .holder_of("holy_symbol")
-                .is_some_and(|member| game.room_of(member) == Some(room))
+            || game.holder_of("holy_symbol").is_some_and(|member| {
+                game.role(member) == Role::Hero && game.room_of(member) == Some(room)
+            })
     }
 
     fn wake(game: &mut Game, awake: bool) {
@@ -40,54 +51,129 @@ impl Dracula {
         }
     }
 
-    /// A Vampire tries to bend a hero of the other sex to its will.
-    fn dominate(game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        let Some(at) = game.monster_room(token) else {
-            return;
-        };
-        let Some(sanity) = game
-            .monsters
+    /// Whether the character with this id is a man.
+    fn male(game: &Game, id: &str) -> Option<bool> {
+        game.data
+            .characters
             .iter()
-            .find(|each| each.monster.token == token)
-            .and_then(|each| each.kind.stat(Stat::Sanity))
-        else {
-            return;
-        };
-        // The count and his bride each sway the other sex.
-        let bride = game.living_monsters("bride").contains(&token);
+            .find(|each| each.id == id)
+            .map(|each| each.sex == data::CharacterSex::Male)
+    }
+
+    /// The heroes of the other sex in the room or through a door from it, whom a
+    /// Vampire in it can dominate.
+    fn prey(game: &Game, at: Room, male: bool) -> Vec<usize> {
         let near = game.rooms_beside(at, false);
-        let prey: Vec<usize> = game
-            .heroes()
+        game.heroes()
             .into_iter()
             .filter(|&hero| {
                 game.room_of(hero)
                     .is_some_and(|room| room == at || near.contains(&room))
             })
-            .filter(|&hero| {
-                let id = game.party[hero].id.as_str();
-                game.data
-                    .characters
-                    .iter()
-                    .find(|each| each.id == id)
-                    .is_some_and(|each| (each.sex == data::CharacterSex::Male) == bride)
-            })
-            .collect();
-        let Some(hero) = rng.choice(prey) else {
-            return;
-        };
-        let call = game.dice_roll(sanity, rng);
+            .filter(|&hero| Self::male(game, &game.party[hero].id) == Some(!male))
+            .collect()
+    }
+
+    /// The room of a Vampire monster, and those it can dominate.
+    fn monster_prey(game: &Game, token: u32) -> Option<(Room, Vec<usize>)> {
+        if !Self::vampires(game).contains(&token) {
+            return None;
+        }
+        let asleep = game.living_monsters("dracula").contains(&token) && game.counter("turn") < 2;
+        let each = game
+            .monsters
+            .iter()
+            .find(|each| each.monster.token == token)?;
+        if asleep || each.monster.stunned {
+            return None;
+        }
+        // The count is a man and his bride a woman.
+        let male = game.living_monsters("dracula").contains(&token);
+        Some((each.at, Self::prey(game, each.at, male)))
+    }
+
+    fn sanity(game: &Game, token: u32) -> u32 {
+        game.monsters
+            .iter()
+            .find(|each| each.monster.token == token)
+            .and_then(|each| each.kind.stat(Stat::Sanity))
+            .unwrap_or(0)
+    }
+
+    /// A contest of wills. A hero who loses it loses Speed, and may be drawn to the
+    /// Vampire: `true` if so.
+    fn dominate(
+        &mut self,
+        game: &mut Game,
+        call: u32,
+        hero: usize,
+        rng: &mut fastrand::Rng,
+    ) -> bool {
         let will = game.trait_roll(hero, Stat::Sanity, 0, rng);
         if call <= will {
-            return;
+            game.notice(format!("{} resists", game.name_of(hero)));
+            return false;
         }
         let drop = i32::try_from(call - will).unwrap_or(1);
         game.party[hero].stats.get_mut(Stat::Speed).adjust(-drop);
         game.notice(format!("{} falls under its sway", game.name_of(hero)));
         if game.party[hero].stats.get(Stat::Speed).is_dead() {
             Self::turn(game, hero);
-        } else {
-            game.place_explorer(hero, at, rng);
+            if let Some(at) = game.room_of(hero) {
+                self.walked.insert(hero, at);
+            }
+            return false;
         }
+        true
+    }
+
+    /// Asks whether to draw the hero into the Vampire's room.
+    fn offer_pull(&mut self, game: &mut Game, chooser: usize, hero: usize, to: Room) {
+        if game.room_of(hero) == Some(to) {
+            return;
+        }
+        self.pull = Some((hero, to));
+        let prompt = format!("Draw {} into the Vampire's room?", game.name_of(hero));
+        game.ask(
+            chooser,
+            PULL,
+            &prompt,
+            vec!["Yes".to_owned(), "No".to_owned()],
+        );
+    }
+
+    fn room_of_foe(game: &Game, foe: Foe) -> Option<Room> {
+        match foe {
+            Foe::Explorer(member) => game.room_of(member),
+            Foe::Monster(token) => game.monster_room(token),
+        }
+    }
+
+    /// Asks the bearer of the Holy Symbol where to drive the Vampire next.
+    fn ask_push(&mut self, game: &mut Game) {
+        let Some((vampire, hero, left)) = self.push else {
+            return;
+        };
+        let (Some(from), Some(at)) = (game.room_of(hero), Self::room_of_foe(game, vampire)) else {
+            return;
+        };
+        let now = game.rooms_between(from, at).unwrap_or(0);
+        let away: Vec<Room> = game
+            .rooms_beside(at, false)
+            .into_iter()
+            .filter(|&room| game.rooms_between(from, room).is_some_and(|far| far > now))
+            .collect();
+        if left == 0 || away.is_empty() {
+            self.push = None;
+            return;
+        }
+        game.ask_room(
+            hero,
+            PUSH,
+            &format!("Drive the Vampire back ({left} more)"),
+            away,
+            vec!["Leave it there".to_owned()],
+        );
     }
 
     /// The hero rises again as a Vampire.
@@ -131,17 +217,25 @@ impl HauntScript for Dracula {
         for stat in Stat::ALL {
             game.party[traitor].stats.get_mut(stat).adjust(1);
         }
-        let near: Vec<Room> = game
-            .heroes()
-            .into_iter()
-            .filter_map(|hero| game.room_of(hero))
+        let near: Vec<Room> = (0..game.party.len())
+            .filter_map(|each| game.room_of(each))
             .collect();
         let tomb = rng.choice(game.found(&["crypt", "graveyard"])).or_else(|| {
             let from = near.first().copied()?;
-            let rooms: Vec<(u32, Room)> = by_distance(game, from, None)
+            // How far each room is from whoever is closest to it.
+            let mut rooms: Vec<(u32, Room)> = by_distance(game, from, None)
                 .into_iter()
                 .filter(|(_, room)| !near.contains(room))
+                .map(|(_, room)| {
+                    let closest = near
+                        .iter()
+                        .filter_map(|&one| game.rooms_between(one, room))
+                        .min()
+                        .unwrap_or(u32::MAX);
+                    (closest, room)
+                })
                 .collect();
+            rooms.sort_by_key(|&(distance, _)| std::cmp::Reverse(distance));
             far_room(&rooms, 4, rng)
         });
         if let Some((area, pos)) = tomb {
@@ -155,8 +249,15 @@ impl HauntScript for Dracula {
                 self.last.insert(token, at);
             }
         }
+        if let Some(at) = game.room_of(traitor) {
+            self.walked.insert(traitor, at);
+        }
         Self::wake(game, false);
         self.begun = true;
+    }
+
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        game.traitor() == Some(member)
     }
 
     fn turn_start(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
@@ -178,10 +279,164 @@ impl HauntScript for Dracula {
         }
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        let asleep = game.living_monsters("dracula").contains(&token) && game.counter("turn") < 2;
-        if !asleep && Self::vampires(game).contains(&token) {
-            Self::dominate(game, token, rng);
+    /// The game's Vampires dominate when that is the better blow, or the only one.
+    fn monster_strike(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) -> bool {
+        let Some((at, prey)) = Self::monster_prey(game, token) else {
+            return false;
+        };
+        let here = game
+            .heroes()
+            .into_iter()
+            .any(|h| game.room_of(h) == Some(at));
+        let worth: Vec<usize> = prey
+            .into_iter()
+            .filter(|&hero| {
+                let stats = &game.party[hero].stats;
+                !here || stats.get(Stat::Sanity).value() <= stats.get(Stat::Might).value()
+            })
+            .collect();
+        let Some(hero) = rng.choice(worth) else {
+            return false;
+        };
+        let call = game.dice_roll(Self::sanity(game, token), rng);
+        if self.dominate(game, call, hero, rng) {
+            game.place_explorer(hero, at, rng);
+        }
+        true
+    }
+
+    fn monster_options(&self, game: &Game, token: u32) -> Vec<HauntOption> {
+        Self::monster_prey(game, token).map_or_else(Vec::new, |(_, prey)| {
+            prey.into_iter()
+                .map(|hero| {
+                    HauntOption::new(
+                        format!("{DOMINATE}{hero}"),
+                        format!("Dominate {}", game.name_of(hero)),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    fn monster_option(&mut self, game: &mut Game, token: u32, id: &str, rng: &mut fastrand::Rng) {
+        let hero = id
+            .strip_prefix(DOMINATE)
+            .and_then(|s| s.parse::<usize>().ok());
+        let (Some(hero), Some(at), Some(traitor)) =
+            (hero, game.monster_room(token), game.traitor())
+        else {
+            return;
+        };
+        let call = game.dice_roll(Self::sanity(game, token), rng);
+        if self.dominate(game, call, hero, rng) {
+            self.offer_pull(game, traitor, hero, at);
+        }
+    }
+
+    /// Those who have become Vampires dominate on their own turns.
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        let (Some(at), Some(male)) = (
+            game.room_of(member),
+            Self::male(game, &game.party[member].id),
+        ) else {
+            return Vec::new();
+        };
+        if game.role(member) == Role::Hero || game.attacked {
+            return Vec::new();
+        }
+        Self::prey(game, at, male)
+            .into_iter()
+            .map(|hero| {
+                HauntOption::new(
+                    format!("{DOMINATE}{hero}"),
+                    format!("Dominate {}", game.name_of(hero)),
+                )
+            })
+            .collect()
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        let hero = id
+            .strip_prefix(DOMINATE)
+            .and_then(|s| s.parse::<usize>().ok());
+        let (Some(hero), Some(at)) = (hero, game.room_of(member)) else {
+            return;
+        };
+        game.attacked = true;
+        let call = game.trait_roll(member, Stat::Sanity, 0, rng);
+        if self.dominate(game, call, hero, rng) {
+            self.offer_pull(game, member, hero, at);
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == PULL {
+            if let Some((hero, to)) = self.pull.take()
+                && option == 0
+            {
+                game.place_explorer(hero, to, rng);
+            }
+        } else if key == PUSH {
+            self.push = None;
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key != PUSH {
+            return;
+        }
+        let Some((vampire, _, left)) = &mut self.push else {
+            return;
+        };
+        *left = left.saturating_sub(1);
+        match *vampire {
+            Foe::Explorer(member) => {
+                game.place_explorer(member, at, rng);
+                self.walked.insert(member, at);
+            }
+            Foe::Monster(token) => {
+                game.move_monster(token, at);
+                self.last.insert(token, at);
+            }
+        }
+        self.ask_push(game);
+    }
+
+    /// Vampires who are explorers brace themselves as the others do.
+    fn on_enter_room(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        area: Area,
+        pos: Pos,
+        rng: &mut fastrand::Rng,
+    ) {
+        if game.role(member) == Role::Hero {
+            return;
+        }
+        let at = (area, pos);
+        if Self::warded(game, at)
+            && game.trait_roll(member, Stat::Sanity, 0, rng) < 6
+            && let Some(&back) = self.walked.get(&member)
+        {
+            game.place_explorer(member, back, rng);
+            game.notice("The Vampire cannot bring itself to enter");
+        } else {
+            self.walked.insert(member, at);
         }
     }
 
@@ -193,7 +448,7 @@ impl HauntScript for Dracula {
             return;
         };
         if Self::warded(game, at)
-            && game.dice_roll(6, rng) < 6
+            && game.dice_roll(Self::sanity(game, token), rng) < 6
             && let Some(&back) = self.last.get(&token)
         {
             game.move_monster(token, back);
@@ -207,6 +462,19 @@ impl HauntScript for Dracula {
         let staked = matches!(fight.winner, Foe::Explorer(hero) if game.role(hero) == Role::Hero)
             && fight.weapon.as_deref() == Some("spear")
             && fight.stat == Stat::Might;
+        // The Holy Symbol drives back the Vampire its bearer beats.
+        if !staked
+            && let Foe::Explorer(hero) = fight.winner
+            && game.role(hero) == Role::Hero
+            && game.held(hero, "holy_symbol") > 0
+            && match fight.loser {
+                Foe::Explorer(other) => game.role(other) != Role::Hero,
+                Foe::Monster(token) => Self::vampires(game).contains(&token),
+            }
+        {
+            self.push = Some((fight.loser, hero, fight.margin));
+            self.ask_push(game);
+        }
         match fight.loser {
             Foe::Monster(token) if staked && Self::vampires(game).contains(&token) => {
                 game.kill_monster(token);

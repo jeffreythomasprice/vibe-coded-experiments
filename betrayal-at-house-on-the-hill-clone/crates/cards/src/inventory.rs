@@ -161,7 +161,7 @@ impl Item {
             after_haunt_only: false,
             on_gain: Vec::new(),
             on_lose: Vec::new(),
-            immune_in: Vec::new(),
+            immune_in: item.immune_in.clone(),
             set_bonus: None,
             damage_reduction: None,
             mental_as_physical: false,

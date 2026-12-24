@@ -5,7 +5,7 @@ use ::rules::game::MonsterToken;
 use data::{HauntPage, Winner};
 use glam::Vec2;
 
-use super::{GLIDE_SPEED, Map, PlayerCharacter, Spot};
+use super::{GLIDE_SPEED, Key, Map, PlayerCharacter, Spot};
 use crate::gfx::{DrawList, SpriteTable};
 use crate::layout::Layout;
 use crate::map_view::Screen;
@@ -229,7 +229,18 @@ impl Map {
 
     /// Whether the member cannot be seen just now.
     pub(crate) fn unseen(&self, member: usize) -> bool {
-        self.game.has_state(member, "invisible")
+        self.game.effects_of(member).unseen
+    }
+
+    /// Whether it is an unseen explorer's turn and they are not peeking, so that nothing
+    /// on screen may tell where they are.
+    pub(crate) fn veiled(&self) -> bool {
+        self.unseen(self.game.active) && !self.held.contains(&Key::Peek)
+    }
+
+    /// Whether the member is to be left off the screen.
+    pub(crate) fn hidden_now(&self, member: usize) -> bool {
+        self.unseen(member) && (member != self.game.active || self.veiled())
     }
 
     /// Takes a click on the map while a haunt's question waits for a room.

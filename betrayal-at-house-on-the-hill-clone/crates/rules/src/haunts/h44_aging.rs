@@ -1,5 +1,5 @@
-//! Haunt 44, Death Doth Find Us All. Where a decade leaves a choice of trait, the highest
-//! one gives way.
+//! Haunt 44, Death Doth Find Us All. Each player says which trait gives way where a decade
+//! leaves them the choice.
 
 use data::Stat;
 
@@ -19,28 +19,31 @@ const MEDALLION: &str = "medallion";
 const MARK: &str = "ritual_token";
 const SANITY: &str = "ritual_sanity";
 const KNOWLEDGE: &str = "ritual_knowledge";
+const WEAR_BODY: &str = "wear_body";
+const WEAR_MIND: &str = "wear_mind";
+const FEED: &str = "feed";
+const BODY: [Stat; 2] = [Stat::Might, Stat::Speed];
+const MIND: [Stat; 2] = [Stat::Sanity, Stat::Knowledge];
 
 #[derive(Default)]
 pub(super) struct Aging {
     /// Each explorer's age in decades, by seat.
     decades: Vec<u32>,
+    /// Deaths the traitor has yet to roll for.
+    unfed: u32,
+    /// Points the traitor has yet to put on a trait.
+    points: u32,
 }
 
 impl Aging {
-    /// Takes a point from whichever of these is highest.
-    fn wear(game: &mut Game, member: usize, stats: &[Stat]) {
-        let highest = stats
-            .iter()
-            .copied()
-            .max_by_key(|&stat| game.party[member].stats.get(stat).value());
-        if let Some(stat) = highest {
-            game.change_trait(member, stat, -1);
-        }
+    /// The member chooses which of the two gives way.
+    fn wear(game: &mut Game, member: usize, key: &str, stats: [Stat; 2]) {
+        let prompt = format!("{}: which trait gives way?", game.name_of(member));
+        let options = stats.iter().map(|stat| stat.name().to_owned()).collect();
+        game.ask(member, key, &prompt, options);
     }
 
     fn grow_older(&mut self, game: &mut Game, member: usize, decades: u32) {
-        const BODY: [Stat; 2] = [Stat::Might, Stat::Speed];
-        const MIND: [Stat; 2] = [Stat::Sanity, Stat::Knowledge];
         for _ in 0..decades {
             let Some(decade) = self.decades.get_mut(member) else {
                 return;
@@ -61,13 +64,13 @@ impl Aging {
                     game.change_trait(member, Stat::Sanity, 1);
                 }
                 5 => {
-                    Self::wear(game, member, &BODY);
-                    Self::wear(game, member, &MIND);
+                    Self::wear(game, member, WEAR_BODY, BODY);
+                    Self::wear(game, member, WEAR_MIND, MIND);
                 }
                 6 => {
                     game.change_trait(member, Stat::Might, -1);
                     game.change_trait(member, Stat::Speed, -1);
-                    Self::wear(game, member, &MIND);
+                    Self::wear(game, member, WEAR_MIND, MIND);
                 }
                 _ => {
                     for stat in Stat::ALL {
@@ -76,6 +79,15 @@ impl Aging {
                 }
             }
         }
+    }
+
+    fn ask_feed(&self, game: &mut Game) {
+        let Some(traitor) = game.traitor().filter(|_| self.points > 0) else {
+            return;
+        };
+        let prompt = format!("Feed on death: raise which trait? ({} to go)", self.points);
+        let options = Stat::ALL.map(|stat| stat.name().to_owned()).to_vec();
+        game.ask(traitor, FEED, &prompt, options);
     }
 
     fn marked(game: &Game, member: usize) -> bool {
@@ -105,6 +117,10 @@ impl HauntScript for Aging {
         }
     }
 
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        game.traitor() == Some(member)
+    }
+
     fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
         if game.traitor() != Some(member) {
             return;
@@ -121,16 +137,58 @@ impl HauntScript for Aging {
         if game.role(member) != Role::Hero {
             return;
         }
-        let traitor = game.traitor().filter(|&traitor| !game.party[traitor].dead);
-        if let Some(traitor) = traitor {
-            let mut rng = fastrand::Rng::with_seed(game.counter("ritual") as u64 + member as u64);
-            for point in 0..game.dice_roll(3, &mut rng) {
-                game.change_trait(traitor, Stat::ALL[point as usize % Stat::ALL.len()], 1);
-            }
-        }
+        self.unfed += 1;
         if let Some(bearer) = game.holder_of(MEDALLION).filter(|&bearer| bearer != member) {
             self.grow_older(game, bearer, 1);
         }
+    }
+
+    fn watch(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let deaths = std::mem::take(&mut self.unfed);
+        let alive = game
+            .traitor()
+            .is_some_and(|traitor| !game.party[traitor].dead);
+        if deaths == 0 || !alive {
+            return;
+        }
+        let asked = self.points > 0;
+        for _ in 0..deaths {
+            self.points += game.dice_roll(3, rng);
+        }
+        if !asked {
+            self.ask_feed(game);
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let stat = match key {
+            WEAR_BODY => BODY.get(option),
+            WEAR_MIND => MIND.get(option),
+            FEED => Stat::ALL.get(option),
+            _ => None,
+        };
+        let Some(&stat) = stat else {
+            return;
+        };
+        if key == FEED {
+            game.change_trait(member, stat, 1);
+            self.points = self.points.saturating_sub(1);
+            self.ask_feed(game);
+        } else {
+            game.change_trait(member, stat, -1);
+        }
+    }
+
+    /// The traitor can never have the Medallion.
+    fn may_take(&self, game: &Game, member: usize, item: &str) -> bool {
+        item != MEDALLION || game.role(member) == Role::Hero
     }
 
     fn on_item_gained(&mut self, game: &mut Game, member: usize, item: &str) {

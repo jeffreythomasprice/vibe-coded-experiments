@@ -80,7 +80,7 @@ impl Game {
     }
 
     /// The printed name of the room at a place.
-    pub(super) fn room_title(&self, area: Area, pos: Pos) -> String {
+    pub fn room_title(&self, area: Area, pos: Pos) -> String {
         let id = self.room_name(area, pos);
         self.data
             .rooms

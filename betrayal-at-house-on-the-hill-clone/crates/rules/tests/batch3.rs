@@ -145,7 +145,39 @@ fn the_shrunken_fly_away() -> TestResult {
         t.place(other, attic);
         t.act(other, "board_plane")?;
     }
+    // The plane takes off when the pilot's turn comes round again.
+    t.game.monsters.clear();
+    for _ in 0..4 {
+        let active = t.game.active;
+        t.end_turn_of(active);
+        if t.game.active == pilot {
+            break;
+        }
+    }
+    assert!(!t.game.has_state(pilot, "riding"));
     t.stand(pilot, "gardens")?;
     t.act(pilot, "fly_out")?;
     t.expect_winner(Winner::Heroes)
+}
+
+#[test]
+fn the_front_door_takes_the_roll_its_haunt_says() -> TestResult {
+    for (number, need) in [(16, 6), (18, 4), (46, 5)] {
+        let mut t = table(number, 3, &[])?;
+        let hero = t.hero(1)?;
+        t.stand(hero, "entrance_hall")?;
+        t.game.active = hero;
+        let labels: Vec<String> = t
+            .game
+            .haunt_actions()
+            .into_iter()
+            .map(|each| each.label)
+            .collect();
+        let wanted = format!("Might {need}+");
+        assert!(
+            labels.iter().any(|label| label.contains(&wanted)),
+            "haunt {number}: {labels:?}"
+        );
+    }
+    Ok(())
 }

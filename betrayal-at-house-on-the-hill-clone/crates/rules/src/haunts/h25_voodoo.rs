@@ -1,5 +1,7 @@
 //! Haunt 25, Voodoo.
 
+use std::collections::VecDeque;
+
 use data::{DamageKind, Stat};
 
 use super::{heroes_win, traitor_wins};
@@ -7,6 +9,9 @@ use crate::game::{Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 
 const SEARCH: &str = "search_doll";
+const HEAR: &str = "hear_clue";
+const DOLL: &str = "doll";
+const HIDE: &str = "doll_room";
 
 #[derive(Debug, Clone, Copy)]
 enum Doll {
@@ -49,6 +54,16 @@ impl Doll {
             Self::Rag => "Stabbing punctures. Dirt and blood.",
         }
     }
+
+    fn effect(self) -> &'static str {
+        match self {
+            Self::Wax => "Fire burns good and evil.",
+            Self::China => "A strong wind pushes you.",
+            Self::Stone => "You are sinking into grime. So dark. So dirty.",
+            Self::Glass => "Unholy presence, where once there was goodness.",
+            Self::Rag => "Blood red, rose death.",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -56,10 +71,45 @@ pub(super) struct Voodoo {
     /// Each hero's doll, and the room it is hidden in.
     dolls: Vec<(usize, Doll, &'static str)>,
     begun: bool,
+    /// The heroes who have no doll yet, and the dolls not yet given to one.
+    waiting: VecDeque<usize>,
+    spare: Vec<Doll>,
+    /// The doll whose room is being chosen.
+    choosing: Option<Doll>,
 }
 
 impl Voodoo {
+    /// Asks the traitor for the next hero's doll, or else reads out the clues.
+    fn next_doll(&mut self, game: &mut Game) {
+        let Some(traitor) = game.traitor() else {
+            return;
+        };
+        let Some(&hero) = self.waiting.front() else {
+            for &(hero, doll, _) in &self.dolls {
+                game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.clue()));
+            }
+            self.begun = true;
+            return;
+        };
+        let names = self
+            .spare
+            .iter()
+            .map(|doll| doll.name().to_owned())
+            .collect();
+        let prompt = format!("Which doll is {}'s?", game.name_of(hero));
+        game.ask(traitor, DOLL, &prompt, names);
+        game.ask_in_secret();
+    }
+
+    fn hide(&mut self, game: &mut Game, doll: Doll, room: &'static str) {
+        if let Some(hero) = self.waiting.pop_front() {
+            self.dolls.push((hero, doll, room));
+        }
+        self.next_doll(game);
+    }
+
     fn curse(game: &mut Game, hero: usize, doll: Doll, turn: i64, rng: &mut fastrand::Rng) {
+        game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.effect()));
         match doll {
             Doll::Wax => game.damage(hero, DamageKind::Physical, 1),
             Doll::Glass => game.damage(hero, DamageKind::Mental, 1),
@@ -86,22 +136,58 @@ impl Voodoo {
 }
 
 impl HauntScript for Voodoo {
-    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let mut dolls = Doll::ALL;
-        rng.shuffle(&mut dolls);
-        for (hero, doll) in game.heroes().into_iter().zip(dolls) {
+    fn setup(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
+        self.waiting = game.heroes().into_iter().take(Doll::ALL.len()).collect();
+        self.spare = Doll::ALL.to_vec();
+        self.next_doll(game);
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == DOLL && option < self.spare.len() {
+            let doll = self.spare.remove(option);
             // A room that is in the house, if only one of the two is.
             let [one, two] = doll.rooms();
-            let room = match (game.house.find(one), game.house.find(two)) {
-                (Some(_), None) => one,
-                (None, Some(_)) => two,
-                _ if rng.bool() => one,
-                _ => two,
-            };
-            self.dolls.push((hero, doll, room));
-            game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.clue()));
+            match (game.house.find(one), game.house.find(two)) {
+                (Some(_), None) => self.hide(game, doll, one),
+                (None, Some(_)) => self.hide(game, doll, two),
+                _ => {
+                    let Some(traitor) = game.traitor() else {
+                        return;
+                    };
+                    self.choosing = Some(doll);
+                    let names = doll
+                        .rooms()
+                        .iter()
+                        .map(|room| room.replace('_', " "))
+                        .collect();
+                    let prompt = format!("Where is the {}?", doll.name());
+                    game.ask(traitor, HIDE, &prompt, names);
+                    game.ask_in_secret();
+                }
+            }
+        } else if key == HIDE
+            && let Some(doll) = self.choosing.take()
+            && let Some(&room) = doll.rooms().get(option)
+        {
+            self.hide(game, doll, room);
         }
-        self.begun = true;
+    }
+
+    /// Nobody need stop at a room found on the way.
+    fn draws_at_end(&self, _game: &Game) -> bool {
+        true
+    }
+
+    /// The dolls go on working when the traitor is dead.
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        game.traitor() == Some(member)
     }
 
     fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
@@ -122,19 +208,32 @@ impl HauntScript for Voodoo {
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
-        let room = game.room_id_of(member);
-        let hiding = Doll::ALL
-            .iter()
-            .any(|doll| doll.rooms().contains(&room.as_str()));
-        if game.role(member) == Role::Hero && hiding && !game.acted(SEARCH) {
-            vec![HauntOption::new(SEARCH, "Search for a doll (Knowledge 2+)")]
-        } else {
-            Vec::new()
+        let mut actions = Vec::new();
+        if game.role(member) != Role::Hero {
+            return actions;
         }
+        if !game.acted(SEARCH) {
+            actions.push(HauntOption::new(SEARCH, "Search for a doll (Knowledge 2+)"));
+        }
+        if !game.acted(HEAR) && self.dolls.iter().any(|doll| doll.0 == member) {
+            actions.push(HauntOption::new(HEAR, "Ask to hear your clue again"));
+        }
+        actions
     }
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        if id != SEARCH || game.trait_roll(member, Stat::Knowledge, 0, rng) < 2 {
+        if id == HEAR {
+            if let Some(&(hero, doll, _)) = self.dolls.iter().find(|doll| doll.0 == member) {
+                game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.clue()));
+            }
+            return;
+        }
+        if id != SEARCH {
+            return;
+        }
+        // Searching a room just found draws what it has.
+        game.draw_pending(member);
+        if game.trait_roll(member, Stat::Knowledge, 0, rng) < 2 {
             return;
         }
         let room = game.room_id_of(member);

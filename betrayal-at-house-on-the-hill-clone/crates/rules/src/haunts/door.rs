@@ -14,7 +14,7 @@ fn open(game: &Game) -> bool {
 }
 
 /// What a hero in the Entrance Hall can do about the door.
-pub(super) fn actions(game: &Game, member: usize) -> Vec<HauntOption> {
+pub(super) fn actions(game: &Game, member: usize, need: u32) -> Vec<HauntOption> {
     if game.room_id_of(member) != "entrance_hall" {
         return Vec::new();
     }
@@ -24,15 +24,21 @@ pub(super) fn actions(game: &Game, member: usize) -> Vec<HauntOption> {
         }
     } else if !game.acted(FORCE) && !game.acted(PICK) {
         return vec![
-            HauntOption::new(FORCE, "Break down the door (Might 6+)"),
-            HauntOption::new(PICK, "Pick the lock (Knowledge 6+)"),
+            HauntOption::new(FORCE, format!("Break down the door (Might {need}+)")),
+            HauntOption::new(PICK, format!("Pick the lock (Knowledge {need}+)")),
         ];
     }
     Vec::new()
 }
 
 /// Does what was chosen. Says whether the member got out.
-pub(super) fn step(game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) -> bool {
+pub(super) fn step(
+    game: &mut Game,
+    id: &str,
+    member: usize,
+    need: u32,
+    rng: &mut fastrand::Rng,
+) -> bool {
     match id {
         FORCE | PICK => {
             let stat = if id == FORCE {
@@ -40,7 +46,7 @@ pub(super) fn step(game: &mut Game, id: &str, member: usize, rng: &mut fastrand:
             } else {
                 Stat::Knowledge
             };
-            if game.trait_roll(member, stat, 0, rng) >= 6 {
+            if game.trait_roll(member, stat, 0, rng) >= need {
                 if let Some(rt) = &mut game.rt {
                     rt.exit_open = true;
                 }

@@ -356,12 +356,7 @@ impl Game {
     /// The seat that takes the next turn, and whether a round ends on the way to it.
     pub(super) fn next_in_haunt(&mut self) -> Option<(usize, bool)> {
         let count = self.party.len();
-        let anchor = self.haunt.as_ref().map(|haunt| haunt.anchor);
-        let from_left = self.haunt.as_ref().is_some_and(|haunt| haunt.from_left);
-        let order: Vec<usize> = match anchor {
-            Some(anchor) if from_left => (1..=count).map(|step| (anchor + step) % count).collect(),
-            _ => (0..count).collect(),
-        };
+        let order = self.haunt_order();
         let alive = |seat: usize| self.party.get(seat).is_some_and(|member| !member.dead);
         // The first turn of the haunt is that of whoever starts the order.
         if self.restart_order.take() == Some(self.active) {
@@ -380,6 +375,30 @@ impl Game {
             }
         }
         None
+    }
+
+    /// The seats in the order of their turns.
+    fn haunt_order(&self) -> Vec<usize> {
+        let count = self.party.len();
+        match self.haunt.as_ref() {
+            Some(haunt) if haunt.from_left => (1..=count)
+                .map(|step| (haunt.anchor + step) % count)
+                .collect(),
+            _ => (0..count).collect(),
+        }
+    }
+
+    /// The dead seats passed over between the active one's turn and that of `next`.
+    pub(super) fn dead_before(&self, next: usize) -> Vec<usize> {
+        let order = self.haunt_order();
+        let Some(at) = order.iter().position(|&seat| seat == self.active) else {
+            return Vec::new();
+        };
+        (1..order.len())
+            .map(|step| order[(at + step) % order.len()])
+            .take_while(|&seat| seat != next)
+            .filter(|&seat| self.party.get(seat).is_some_and(|member| member.dead))
+            .collect()
     }
 
     /// Sees whether the haunt is over, by its script and the rule that goes for all.
@@ -438,7 +457,9 @@ impl Game {
                 items.push(item);
             }
         }
-        self.floors.leave_behind(&at, items, |item| item.companion);
+        if !self.effects_of(index).items_die {
+            self.floors.leave_behind(&at, items, |item| item.companion);
+        }
     }
 
     /// The area and place for a room's id, for the haunt's rooms.

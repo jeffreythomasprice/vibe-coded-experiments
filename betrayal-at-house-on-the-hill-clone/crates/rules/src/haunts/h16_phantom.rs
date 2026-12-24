@@ -1,12 +1,16 @@
 //! Haunt 16, The Phantom's Embrace.
 
 use data::{Area, CardKind, Stat};
+use house::Pos;
 
 use super::{Room, door, heroes_win, traitor_wins};
 use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
 use crate::haunt::Role;
 
+/// The roll that opens the front door.
+const DOOR: u32 = 6;
 const DEFUSE: &str = "defuse";
+const HIDE: &str = "hide_phantom";
 
 #[derive(Default)]
 pub(super) struct Phantom {
@@ -14,6 +18,8 @@ pub(super) struct Phantom {
     haunted: Vec<Room>,
     /// Where it was killed, which is where the bomb is.
     bomb: Option<Room>,
+    /// Who has to fight it now.
+    forced: Option<usize>,
 }
 
 impl Phantom {
@@ -57,7 +63,55 @@ impl HauntScript for Phantom {
             return false;
         }
         self.appear(game, at);
+        // Instead of the card, they have to fight it, there and then.
+        self.forced = Some(member);
+        game.attacked = false;
+        game.must_attack = true;
+        game.moves_left = 0;
         true
+    }
+
+    fn may_attack(
+        &self,
+        game: &Game,
+        attacker: Foe,
+        defender: Foe,
+        _stat: Option<Stat>,
+        _weapon: Option<&str>,
+    ) -> bool {
+        match (attacker, self.forced) {
+            (Foe::Explorer(member), Some(forced)) if member == forced && game.active == member => {
+                matches!(defender, Foe::Monster(token) if Self::abroad(game) == Some(token))
+            }
+            _ => true,
+        }
+    }
+
+    /// It does not attack, but whoever fails to beat it sees it flee.
+    fn settled(
+        &mut self,
+        game: &mut Game,
+        _attacker: Foe,
+        defender: Foe,
+        winner: Option<Foe>,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if matches!(defender, Foe::Monster(token) if Self::abroad(game) == Some(token)) {
+            self.forced = None;
+            if winner.is_none() {
+                Self::flee(game);
+            }
+        }
+    }
+
+    fn turn_end(
+        &mut self,
+        _game: &mut Game,
+        _member: usize,
+        _role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
+        self.forced = None;
     }
 
     fn round_end(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
@@ -66,17 +120,50 @@ impl HauntScript for Phantom {
             .house
             .board(Area::Basement)
             .is_some_and(|board| board.openings().is_empty());
-        if !explored {
+        if !explored || self.bomb.is_some() || Self::abroad(game).is_some() {
             return;
         }
-        let rooms: Vec<Room> = game
+        let basement: Vec<Room> = game
             .open_rooms()
             .into_iter()
             .filter(|room| room.1 == Area::Basement)
             .map(|room| (room.1, room.2))
+            .collect();
+        // Every room has had it once before any has it again.
+        if basement.iter().all(|room| self.haunted.contains(room)) {
+            self.haunted.clear();
+        }
+        let rooms: Vec<Room> = basement
+            .into_iter()
             .filter(|room| !self.haunted.contains(room))
             .collect();
-        if let Some(at) = rng.choice(rooms) {
+        match game.traitor() {
+            Some(traitor) => {
+                game.ask_room(
+                    traitor,
+                    HIDE,
+                    "Where does the Phantom hide?",
+                    rooms,
+                    Vec::new(),
+                );
+            }
+            None => {
+                if let Some(at) = rng.choice(rooms) {
+                    self.appear(game, at);
+                }
+            }
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == HIDE {
             self.appear(game, at);
         }
     }
@@ -125,7 +212,7 @@ impl HauntScript for Phantom {
         if self.bomb.is_some() && game.room_of(member) == self.bomb && !game.acted(DEFUSE) {
             actions.push(HauntOption::new(DEFUSE, "Defuse the bomb (Knowledge 7+)"));
         }
-        actions.extend(door::actions(game, member));
+        actions.extend(door::actions(game, member, DOOR));
         actions
     }
 
@@ -137,7 +224,7 @@ impl HauntScript for Phantom {
             return;
         }
         let with_girl = game.held(member, "girl") > 0;
-        if door::step(game, id, member, rng) && with_girl {
+        if door::step(game, id, member, DOOR, rng) && with_girl {
             game.finish(heroes_win("the Girl gets out before the house blows up"));
         }
     }

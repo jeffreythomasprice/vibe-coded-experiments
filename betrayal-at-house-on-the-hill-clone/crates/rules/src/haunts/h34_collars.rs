@@ -11,6 +11,9 @@ const KEY_TOKEN: &str = "key_token";
 const COLLAR: &str = "collared";
 const TAKE: &str = "take_key";
 const UNLOCK: &str = "unlock:";
+const JUMP: &str = "jump_for_key";
+/// Left in a Vault that has been opened.
+const OPENED: &str = "vault_empty_token";
 
 /// The rooms with a Key, and the roll it takes to get at it.
 const HIDING: [(&str, Option<(Stat, u32)>); 12] = [
@@ -53,10 +56,36 @@ impl Collars {
         })
     }
 
+    /// The member picks up the Key in their room.
+    fn collect(game: &mut Game, member: usize) {
+        if !game.party[member].dead
+            && let Some(at) = game.room_of(member)
+            && let Some(tokens) = game.tokens.get_mut(&at)
+            && let Some(place) = tokens.iter().position(|token| token == KEY_TOKEN)
+        {
+            tokens.remove(place);
+            game.grant(member, KEY);
+            game.moves_left = 0;
+        }
+    }
+
     fn take(game: &mut Game, member: usize, rng: &mut fastrand::Rng) {
         let room = game.room_id_of(member);
         let got = match HIDING.iter().find(|each| each.0 == room) {
-            Some(&(_, Some((stat, needed)))) => game.trait_roll(member, stat, 0, rng) >= needed,
+            Some(&(_, Some((stat, needed)))) => {
+                let got = game.trait_roll(member, stat, 0, rng) >= needed;
+                // As though leaving the room: failing costs what its tile says.
+                let cost = match room.as_str() {
+                    "attic" => Some(Stat::Might),
+                    "junk_room" => Some(Stat::Speed),
+                    "pentagram_chamber" => Some(Stat::Sanity),
+                    _ => None,
+                };
+                if let Some(lost) = cost.filter(|_| !got) {
+                    game.change_trait(member, lost, -1);
+                }
+                got
+            }
             // The X-ray shows the Key inside them.
             Some(("operating_laboratory", None)) => {
                 let all = Stat::ALL
@@ -68,15 +97,8 @@ impl Collars {
             }
             _ => true,
         };
-        if got
-            && !game.party[member].dead
-            && let Some(at) = game.room_of(member)
-            && let Some(tokens) = game.tokens.get_mut(&at)
-            && let Some(place) = tokens.iter().position(|token| token == KEY_TOKEN)
-        {
-            tokens.remove(place);
-            game.grant(member, KEY);
-            game.moves_left = 0;
+        if got {
+            Self::collect(game, member);
         }
     }
 }
@@ -117,6 +139,12 @@ impl HauntScript for Collars {
         }
     }
 
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        game.haunt
+            .as_ref()
+            .is_some_and(|haunt| haunt.revealer == member)
+    }
+
     /// The collars tighten at the end of each of the revealer's turns.
     fn turn_end(
         &mut self,
@@ -125,6 +153,17 @@ impl HauntScript for Collars {
         _role: crate::haunt::Role,
         rng: &mut fastrand::Rng,
     ) {
+        // The first to end a turn in the opened Vault has its Key.
+        let opened = game.room_of(member).is_some_and(|at| {
+            game.room_id_of(member) == "vault"
+                && game
+                    .tokens
+                    .get(&at)
+                    .is_some_and(|tokens| tokens.iter().any(|token| token == OPENED))
+        });
+        if opened && Self::key_here(game, member) {
+            Self::collect(game, member);
+        }
         if game
             .haunt
             .as_ref()
@@ -148,7 +187,16 @@ impl HauntScript for Collars {
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
         let mut actions = Vec::new();
         if Self::key_here(game, member) && !game.acted(TAKE) {
-            actions.push(HauntOption::new(TAKE, "Take the Key"));
+            match game.room_id_of(member).as_str() {
+                // It is only to be had by opening the Vault and ending a turn there.
+                "vault" => {}
+                "gallery" => {
+                    if game.house.find("ballroom").is_some() {
+                        actions.push(HauntOption::new(JUMP, "Jump to the Ballroom for the Key"));
+                    }
+                }
+                _ => actions.push(HauntOption::new(TAKE, "Take the Key")),
+            }
         }
         if game.held(member, KEY) >= 2 {
             for wearer in game.in_state(COLLAR) {
@@ -166,6 +214,14 @@ impl HauntScript for Collars {
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         if id == TAKE {
             Self::take(game, member, rng);
+        } else if id == JUMP {
+            let Some(to) = game.house.find("ballroom") else {
+                return;
+            };
+            Self::collect(game, member);
+            game.place_explorer(member, to, rng);
+            let harm = game.dice_roll(1, rng);
+            game.damage(member, DamageKind::Physical, harm);
         } else if let Some(wearer) = id.strip_prefix(UNLOCK).and_then(|s| s.parse().ok()) {
             game.take_item(member, KEY);
             game.take_item(member, KEY);

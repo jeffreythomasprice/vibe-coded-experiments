@@ -4,6 +4,7 @@ use data::Stat;
 
 use super::{Room, heroes_win, traitor_wins};
 use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::haunt::Role;
 
 const BODY: &str = "worm_body_token";
 const SKULL: &str = "skull_card";
@@ -55,13 +56,18 @@ impl Worm {
 }
 
 impl HauntScript for Worm {
-    fn setup(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
+    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
         let Some(revealer) = game.haunt.as_ref().map(|haunt| haunt.revealer) else {
             return;
         };
-        let at = game.traitor().and_then(|traitor| game.room_of(traitor));
-        let at = at.or_else(|| game.room_of(revealer));
+        let at = game.room_of(revealer);
         if let Some(traitor) = game.traitor() {
+            // Its things are left where the haunt was revealed.
+            if let Some(at) = at
+                && let Some(cell) = game.cell_in(traitor, at.0, at.1, rng)
+            {
+                game.party[traitor].mob.teleport(cell);
+            }
             for item in ["girl", "dog", "madman"] {
                 game.take_item(traitor, item);
             }
@@ -85,13 +91,28 @@ impl HauntScript for Worm {
         self.trail(game, token);
     }
 
+    /// The body is in the heroes' way as the heads are.
+    fn step_surcharge(&self, game: &Game, member: usize, at: Room) -> u32 {
+        u32::from(game.role(member) == Role::Hero && Self::covered(game, at))
+    }
+
+    /// The elevator is no way for a head.
+    fn may_enter(&self, game: &Game, member: Option<usize>, room: Room) -> bool {
+        member.is_some() || game.room_name(room.0, room.1) != "mystic_elevator"
+    }
+
+    /// Nor are the secret stairs and passages.
+    fn monster_blocked(&self, game: &Game, _token: u32, from: Room, to: Room) -> bool {
+        game.links.iter().any(|link| link.other(from) == Some(to))
+    }
+
     /// It goes where it has no body yet.
-    fn monster_targets(&self, game: &Game, _token: u32) -> Option<Vec<Room>> {
+    fn monster_targets(&self, game: &Game, token: u32) -> Option<Vec<Room>> {
         let bare: Vec<Room> = game
             .open_rooms()
             .into_iter()
             .map(|room| (room.1, room.2))
-            .filter(|&room| !Self::covered(game, room))
+            .filter(|&room| !Self::covered(game, room) && game.monster_room(token) != Some(room))
             .collect();
         (!bare.is_empty()).then_some(bare)
     }
@@ -123,6 +144,10 @@ impl HauntScript for Worm {
         let Some(place) = self.heads.iter().position(|head| head.token == token) else {
             return false;
         };
+        // A head that has not been weakened loses nothing by losing.
+        if !self.heads[place].weak {
+            return true;
+        }
         let needed = i64::try_from(game.party.len().div_ceil(2)).unwrap_or(1);
         if game.change_counter(self.heads[place].counter, 1) >= needed {
             self.heads.remove(place);

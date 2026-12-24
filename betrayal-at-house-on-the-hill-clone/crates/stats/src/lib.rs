@@ -32,6 +32,8 @@ pub struct Track {
     level: usize,
     /// Where it was rolled, which healing goes back to.
     start: usize,
+    /// Nothing moves it but [`Track::force`].
+    frozen: bool,
 }
 
 fn draw(Bounds([min, max]): &Bounds, rng: &mut fastrand::Rng) -> u32 {
@@ -53,6 +55,7 @@ impl Track {
             level,
             start: level,
             values,
+            frozen: false,
         }
     }
 
@@ -65,12 +68,19 @@ impl Track {
             values,
             level: start,
             start,
+            frozen: false,
         }
     }
 
     /// The present value, or `None` if this stat has run out: death.
     pub fn value(&self) -> Option<u32> {
         let index = self.level.checked_sub(1)?;
+        self.values.get(index).copied()
+    }
+
+    /// The value it started on.
+    pub fn start_value(&self) -> Option<u32> {
+        let index = self.start.checked_sub(1)?;
         self.values.get(index).copied()
     }
 
@@ -86,8 +96,22 @@ impl Track {
         self.level == 0
     }
 
+    /// Holds the track where it is, or lets it go.
+    pub fn freeze(&mut self, frozen: bool) {
+        self.frozen = frozen;
+    }
+
+    /// As [`Self::adjust`], even while held: for the one thing that can move it.
+    pub fn force(&mut self, delta: i32) {
+        let level = self.level.saturating_add_signed(delta as isize);
+        self.level = level.min(self.values.len());
+    }
+
     /// Moves up or down the track, stopping at either end.
     pub fn adjust(&mut self, delta: i32) {
+        if self.frozen {
+            return;
+        }
         let level = self.level.saturating_add_signed(delta as isize);
         self.level = level.min(self.values.len());
     }
@@ -95,7 +119,7 @@ impl Track {
     /// Drops to the lowest value above death, if it is alive; "to its lowest value" on a card
     /// never means the skull.
     pub fn to_lowest(&mut self) {
-        if self.level > 0 {
+        if self.level > 0 && !self.frozen {
             self.level = 1;
         }
     }
@@ -112,6 +136,9 @@ impl Track {
 
     /// Goes back up to where it started, if it is below that.
     pub fn heal(&mut self) {
+        if self.frozen {
+            return;
+        }
         self.level = self.level.max(self.start);
     }
 
@@ -119,7 +146,7 @@ impl Track {
     pub fn adjust_alive(&mut self, delta: i32) -> i32 {
         let before = self.level;
         self.adjust(delta);
-        if delta < 0 {
+        if delta < 0 && !self.frozen {
             self.level = self.level.max(before.min(1));
         }
         self.level as i32 - before as i32

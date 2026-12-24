@@ -1,4 +1,4 @@
-//! Haunt 43, The Star-Sickness. A dead traitor rises as an Alien at once.
+//! Haunt 43, The Star-Sickness.
 
 use data::Stat;
 
@@ -6,6 +6,8 @@ use super::{heroes_win, traitor_wins};
 use crate::framework::Secrets;
 use crate::game::{Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
+use data::Area;
+use house::Pos;
 
 const LAB: &str = "research_laboratory";
 const GROVES: [&str; 2] = ["conservatory", "gardens"];
@@ -15,12 +17,31 @@ const SAFE: &str = "inoculated";
 const BREW: &str = "brew";
 const ADD: &str = "add_herbs";
 const INJECT: &str = "inject:";
+const FORCE: &str = "force:";
+const FORCE_ALIEN: &str = "force_alien:";
+const BODY: &str = "inject_body:";
+const ACCEPT: &str = "accept:";
+const EXCHANGE: &str = "exchange";
+const ALIEN: &str = "star_alien";
+
+/// A dead traitor on the way to being an Alien.
+struct Changing {
+    member: usize,
+    at: (Area, Pos),
+    /// Their turns that have come round since they died.
+    turns: u32,
+}
 
 #[derive(Default)]
 pub(super) struct Sickness {
     begun: bool,
-    /// Explorers whose death was the Serum's doing.
+    /// Those whose death was the Serum's doing.
     cured: Vec<usize>,
+    changing: Vec<Changing>,
+    /// Those who have become traitors, in the order they did.
+    traitors: Vec<usize>,
+    /// Those the active character is choosing among to swap tokens with.
+    partners: Vec<usize>,
 }
 
 impl Sickness {
@@ -51,6 +72,59 @@ impl Sickness {
         }
         game.check_outcome();
     }
+
+    fn note_traitors(&mut self, game: &Game) {
+        for member in 0..game.party.len() {
+            if game.role(member) != Role::Hero && !self.traitors.contains(&member) {
+                self.traitors.push(member);
+            }
+        }
+    }
+
+    fn swap(&mut self, game: &mut Game, member: usize, with: usize, rng: &mut fastrand::Rng) {
+        match game.swap_tokens(member, with, rng) {
+            Ok(()) => self.note_traitors(game),
+            Err(error) => tracing::debug!(%error, "no tokens change hands"),
+        }
+    }
+
+    /// The first time in a turn that the active character is with others, they swap tokens
+    /// with one of them, like it or not. The inoculated are left out of it.
+    fn exchange(&mut self, game: &mut Game, member: usize, rng: &mut fastrand::Rng) {
+        if member != game.active || !self.partners.is_empty() || game.has_state(member, SAFE) {
+            return;
+        }
+        let here: Vec<usize> = game
+            .people_here()
+            .into_iter()
+            .filter(|&other| !game.has_state(other, SAFE))
+            .collect();
+        let partners = game
+            .rt
+            .as_ref()
+            .and_then(|rt| rt.secrets.as_ref())
+            .map_or_else(Vec::new, |secrets| secrets.partners(member, &here));
+        match partners[..] {
+            [] => {}
+            [only] => self.swap(game, member, only, rng),
+            _ => {
+                let names = partners.iter().map(|&each| game.name_of(each)).collect();
+                self.partners = partners;
+                game.ask(member, EXCHANGE, "Exchange tokens with whom?", names);
+            }
+        }
+    }
+
+    /// Those with the dead traitor's body in the room can put an end to it.
+    fn bodies_beside<'a>(
+        &'a self,
+        game: &'a Game,
+        member: usize,
+    ) -> impl Iterator<Item = &'a Changing> {
+        self.changing
+            .iter()
+            .filter(move |each| game.room_of(member) == Some(each.at))
+    }
 }
 
 impl HauntScript for Sickness {
@@ -75,14 +149,49 @@ impl HauntScript for Sickness {
                     game.set_role(other, Role::Hero);
                 }
             }
+            self.traitors.push(first);
         }
         game.build_room(LAB, rng);
         self.begun = true;
     }
 
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        self.changing.iter().any(|each| each.member == member)
+            || game
+                .haunt
+                .as_ref()
+                .is_some_and(|haunt| haunt.revealer == member)
+    }
+
+    fn turn_start(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+        self.partners.clear();
+        if let Some(place) = self.changing.iter().position(|each| each.member == member) {
+            // The first turn is missed; on the next the Alien is there.
+            self.changing[place].turns += 1;
+            if self.changing[place].turns > 1 {
+                let (area, pos) = self.changing.remove(place).at;
+                game.spawn_haunt_monster(ALIEN, area, pos, 1);
+                game.notice("The traitor has become an Alien");
+            }
+        } else if !game.party[member].dead {
+            self.exchange(game, member, rng);
+        }
+    }
+
+    fn on_enter_room(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        _area: Area,
+        _pos: Pos,
+        rng: &mut fastrand::Rng,
+    ) {
+        self.exchange(game, member, rng);
+    }
+
     /// The sickness works on everyone at the end of the revealer's turn.
-    fn turn_end(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
-        if role == Role::Hero
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+        if !game.party[member].dead
             && GROVES.contains(&game.room_id_of(member).as_str())
             && game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3
         {
@@ -112,9 +221,16 @@ impl HauntScript for Sickness {
     fn on_death(&mut self, game: &mut Game, member: usize) {
         if game.role(member) != Role::Hero
             && !self.cured.contains(&member)
-            && let Some((area, pos)) = game.room_of(member)
+            && let Some(at) = game.room_of(member)
         {
-            game.spawn_haunt_monster("star_alien", area, pos, 1);
+            let name = game.name_of(member);
+            let room = game.room_name(at.0, at.1).replace('_', " ");
+            game.notice(format!("{name} is changing into something in the {room}"));
+            self.changing.push(Changing {
+                member,
+                at,
+                turns: 0,
+            });
         }
     }
 
@@ -128,50 +244,136 @@ impl HauntScript for Sickness {
                 actions.push(HauntOption::new(ADD, "Add the herbs"));
             }
         }
-        if game.held(member, SERUM) > 0 && game.moves_left > 0 {
-            for other in 0..game.party.len() {
-                if !game.party[other].dead
-                    && !game.has_state(other, SAFE)
-                    && game.room_of(other) == game.room_of(member)
-                {
-                    actions.push(HauntOption::new(
-                        format!("{INJECT}{other}"),
-                        format!("Inoculate {} (1 move)", game.name_of(other)),
-                    ));
-                }
+        if game.held(member, SERUM) == 0 {
+            return actions;
+        }
+        for other in 0..game.party.len() {
+            if game.party[other].dead
+                || game.has_state(other, SAFE)
+                || game.room_of(other) != game.room_of(member)
+            {
+                continue;
+            }
+            let name = game.name_of(other);
+            if game.moves_left > 0 {
+                actions.push(HauntOption::new(
+                    format!("{INJECT}{other}"),
+                    format!("Offer {name} the Serum (1 move)"),
+                ));
+            }
+            if other != member && !game.attacked {
+                actions.push(HauntOption::new(
+                    format!("{FORCE}{other}"),
+                    format!("Force the Serum on {name} (Speed)"),
+                ));
+            }
+        }
+        for alien in game.living_monsters(ALIEN) {
+            if !game.attacked && game.monster_room(alien) == game.room_of(member) {
+                actions.push(HauntOption::new(
+                    format!("{FORCE_ALIEN}{alien}"),
+                    format!("Inject Alien {alien} (Speed)"),
+                ));
+            }
+        }
+        if game.moves_left > 0 {
+            for body in self.bodies_beside(game, member) {
+                actions.push(HauntOption::new(
+                    format!("{BODY}{}", body.member),
+                    format!("Inject {} (1 move)", game.name_of(body.member)),
+                ));
             }
         }
         actions
     }
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        match id {
-            BREW => {
-                let others = (0..game.party.len())
-                    .filter(|&other| {
-                        other != member
-                            && !game.party[other].dead
-                            && game.room_of(other) == game.room_of(member)
-                    })
-                    .count() as i32;
-                let book = i32::from(game.held(member, "book") > 0);
-                if game.trait_roll(member, Stat::Knowledge, others + book, rng) >= 5 {
-                    game.change_counter("lab", 1);
-                    Self::finish_brew(game, member);
-                }
+        let seat = |prefix: &str| {
+            id.strip_prefix(prefix)
+                .and_then(|s| s.parse::<usize>().ok())
+        };
+        if id == BREW {
+            let others = (0..game.party.len())
+                .filter(|&other| {
+                    other != member
+                        && !game.party[other].dead
+                        && game.room_of(other) == game.room_of(member)
+                })
+                .count() as i32;
+            // The Book helps whoever it is in the room with.
+            let held = (0..game.party.len()).any(|each| {
+                !game.party[each].dead
+                    && game.room_of(each) == game.room_of(member)
+                    && game.held(each, "book") > 0
+            });
+            let lying = game.room_of(member).is_some_and(|at| {
+                game.pile_at(at.0, at.1)
+                    .iter()
+                    .any(|item| item.id == "book")
+            });
+            let book = i32::from(held || lying);
+            if game.trait_roll(member, Stat::Knowledge, others + book, rng) >= 5 {
+                game.change_counter("lab", 1);
+                Self::finish_brew(game, member);
             }
-            ADD => {
-                if game.take_item(member, HERBS) {
-                    game.change_counter("herbs_brought", 1);
-                    Self::finish_brew(game, member);
-                }
+        } else if id == ADD {
+            if game.take_item(member, HERBS) {
+                game.change_counter("herbs_brought", 1);
+                Self::finish_brew(game, member);
             }
-            _ => {
-                if let Some(target) = id.strip_prefix(INJECT).and_then(|s| s.parse().ok()) {
-                    game.moves_left = game.moves_left.saturating_sub(1);
-                    self.inject(game, target);
-                }
+        } else if let Some(target) = seat(INJECT) {
+            game.moves_left = game.moves_left.saturating_sub(1);
+            if target == member {
+                self.inject(game, target);
+            } else {
+                let prompt = format!("{} offers you the Serum", game.name_of(member));
+                let options = vec!["Take it".to_owned(), "Refuse".to_owned()];
+                game.ask(target, &format!("{ACCEPT}{target}"), &prompt, options);
             }
+        } else if let Some(target) = seat(FORCE) {
+            game.attacked = true;
+            let mine = game.trait_roll(member, Stat::Speed, 0, rng);
+            let theirs = game.trait_roll(target, Stat::Speed, 0, rng);
+            if mine > theirs {
+                self.inject(game, target);
+            } else if theirs > mine {
+                game.damage(member, data::DamageKind::Physical, theirs - mine);
+            }
+        } else if let Some(alien) = id
+            .strip_prefix(FORCE_ALIEN)
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            game.attacked = true;
+            let mine = game.trait_roll(member, Stat::Speed, 0, rng);
+            let theirs = game.dice_roll(4, rng);
+            if mine > theirs {
+                game.kill_monster(alien);
+            } else if theirs > mine {
+                game.damage(member, data::DamageKind::Physical, theirs - mine);
+            }
+        } else if let Some(body) = seat(BODY) {
+            game.moves_left = game.moves_left.saturating_sub(1);
+            self.changing.retain(|each| each.member != body);
+            game.notice(format!("{} will not rise", game.name_of(body)));
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == EXCHANGE {
+            if let Some(&with) = self.partners.get(option) {
+                self.swap(game, member, with, rng);
+            }
+        } else if let Some(target) = key.strip_prefix(ACCEPT).and_then(|s| s.parse().ok())
+            && option == 0
+        {
+            self.inject(game, target);
         }
     }
 
@@ -179,14 +381,18 @@ impl HauntScript for Sickness {
         if !self.begun {
             return None;
         }
-        let heroes = game.heroes();
-        if heroes.is_empty() {
-            Some(traitor_wins("nobody is left uninfected"))
-        } else {
-            heroes
-                .iter()
-                .all(|&hero| game.has_state(hero, SAFE))
-                .then(|| heroes_win("everyone left is inoculated"))
+        self.note_traitors(game);
+        if game.heroes().is_empty() {
+            let mut outcome = traitor_wins("nobody is left uninfected");
+            // Whoever turned last has lost, if anyone turned before them.
+            if let [earlier @ .., _] = &self.traitors[..] {
+                outcome.names = earlier.iter().map(|&each| game.name_of(each)).collect();
+            }
+            return Some(outcome);
         }
+        let all_safe = (0..game.party.len())
+            .filter(|&each| !game.party[each].dead)
+            .all(|each| game.has_state(each, SAFE));
+        (game.counter("serum") > 0 && all_safe).then(|| heroes_win("everyone left is inoculated"))
     }
 }

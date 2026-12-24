@@ -9408,9 +9408,9 @@ counters = [
     { id = "spell", name = "Spell learned", min = 0, max = 1 },
 ]
 monsters = [
-    { id = "mummy", appearance = "An ancient mummy wrapped head to foot in frayed tan linen bandages, a few loose strips hanging from the arms, two glowing amber eyes in a dark slit.", name = "Mummy", carries = true, immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }] },
+    { id = "mummy", attacks_with = ["might"], appearance = "An ancient mummy wrapped head to foot in frayed tan linen bandages, a few loose strips hanging from the arms, two glowing amber eyes in a dark slit.", name = "Mummy", carries = true, must_attack = true, immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }] },
 ]
-tokens = [{ id = "sarcophagus_token", name = "Sarcophagus", shown = "floor", text = "The Mummy's coffin, where its true name can be sought.", icon = "An ancient Egyptian golden sarcophagus standing open." }]
+tokens = [{ id = "girl_token", name = "The Girl", shown = "floor", text = "She waits for whoever enters first.", icon = "A frightened young girl in a nightdress, sitting hugging her knees." }, { id = "sarcophagus_token", name = "Sarcophagus", shown = "floor", text = "The Mummy's coffin, where its true name can be sought.", icon = "An ancient Egyptian golden sarcophagus standing open." }]
 
 [[haunt_defs.actions]]
 id = "find_name"
@@ -9443,7 +9443,7 @@ counters = [
     { id = "clock", name = "Turns to bury the bones", min = 0, show = false },
 ]
 monsters = [
-    { id = "ghost", appearance = "A pale blue-white ghost, a hooded drifting sheet-like body that tapers to wisps with no feet, hollow black eyes and mouth.", name = "Ghost", passes_walls = true, attacked_with = ["sanity"], defeat = { kind = "kill" }, stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
+    { id = "ghost", attacks_with = ["sanity"], appearance = "A pale blue-white ghost, a hooded drifting sheet-like body that tapers to wisps with no feet, hollow black eyes and mouth.", name = "Ghost", passes_walls = true, attacked_with = ["sanity"], defeat = { kind = "kill" }, stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 items = [{ id = "corpse", name = "Corpse", text = "The Ghost's bones.", icon = "A bundle of old yellowed bones wrapped in a shroud." }]
 
@@ -9615,11 +9615,11 @@ name = "Ring of King Solomon"
 script = true
 counters = [{ id = "banished", name = "Demon Lord defeats", min = 0, max = 2 }]
 monsters = [
-    { id = "demon_lord", appearance = "A huge demon lord with deep red skin, large curved black horns, folded black bat wings, a gold belt and gold crown, cloven hooves.", name = "Demon Lord", immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 7 } }] },
-    { id = "demon_1", appearance = "A small imp-like demon with orange-red skin, short black horns, a pointed tail and black claws.", art = "demon", name = "Demon 1", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 5 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }] },
-    { id = "demon_2", art = "demon", name = "Demon 2", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
-    { id = "demon_3", art = "demon", name = "Demon 3", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 5 } }, { stat = "might", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 3 } }] },
-    { id = "demon_4", art = "demon", name = "Demon 4", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 6 } }, { stat = "might", value = { kind = "fixed", value = 2 } }, { stat = "sanity", value = { kind = "fixed", value = 2 } }] },
+    { id = "demon_lord", appearance = "A huge demon lord with deep red skin, large curved black horns, folded black bat wings, a gold belt and gold crown, cloven hooves.", name = "Demon Lord", immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 7 } }], fixed_moves = { kind = "fixed", value = 2 } },
+    { id = "demon_1", appearance = "A small imp-like demon with orange-red skin, short black horns, a pointed tail and black claws.", art = "demon", name = "Demon 1", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 5 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }], fixed_moves = { kind = "fixed", value = 3 } },
+    { id = "demon_2", art = "demon", name = "Demon 2", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }], fixed_moves = { kind = "fixed", value = 4 } },
+    { id = "demon_3", art = "demon", name = "Demon 3", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 5 } }, { stat = "might", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 3 } }], fixed_moves = { kind = "fixed", value = 5 } },
+    { id = "demon_4", art = "demon", name = "Demon 4", carries = true, moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 6 } }, { stat = "might", value = { kind = "fixed", value = 2 } }, { stat = "sanity", value = { kind = "fixed", value = 2 } }], fixed_moves = { kind = "fixed", value = 6 } },
 ]
 
 [[haunt_defs]]
@@ -9671,7 +9671,7 @@ script = true
 counters = [{ id = "exorcism", name = "Exorcism", min = 0 }]
 goals = { heroes = { kind = "counter_at_least", counter = "exorcism", target = { kind = "players" } } }
 monsters = [
-    { id = "firebat", appearance = "A bat made of fire, wings spread, bright orange and yellow flames for a body, glowing white eyes.", name = "Firebat", moves = "auto", attacks = false, attackable = false, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }] },
+    { id = "firebat", appearance = "A bat made of fire, wings spread, bright orange and yellow flames for a body, glowing white eyes.", name = "Firebat", attacks = false, attackable = false, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }] },
 ]
 
 [[haunt_defs.actions]]
@@ -9750,6 +9750,9 @@ success = [{ do = "change_counter", counter = "exorcism", by = { kind = "fixed",
 number = 5
 name = "I Was a Teenage Lycanthrope"
 script = true
+states = [
+    { id = "werewolf", name = "Werewolf", text = "Damage is halved and no trait reaches the skull. No elevators.", floor = true, halved = true, no_elevator = true },
+]
 setup = [{ do = "spawn", monster = "dog", at = { kind = "revealer_room" } }]
 monsters = [
     { id = "dog", appearance = "A loyal brown and tan hunting dog on all four legs, floppy ears, a red collar.", name = "Dog", stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 3 } }] },
@@ -9775,13 +9778,16 @@ success = [{ do = "give_item", who = "active", item = "silver_bullets" }]
 number = 15
 name = "Here There Be Dragons"
 script = true
+states = [
+    { id = "armored", name = "In Antique Armor", text = "5 less physical damage from attacks; one space less a turn.", speed_less = 1 },
+]
 setup = [{ do = "spawn", monster = "dragon", at = { kind = "room", room = "entrance_hall" } }]
 monsters = [
-    { id = "dragon", appearance = "A green dragon with yellow belly scales, small leathery wings, long neck and tail, horns, smoke at the nostrils, standing on four clawed legs.", name = "Dragon", immune_to = [{ kind = "stat", stat = "speed" }], defeat = { kind = "hp", hp = { kind = "players" } }, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
+    { id = "dragon", attacks_with = ["might"], appearance = "A green dragon with yellow belly scales, small leathery wings, long neck and tail, horns, smoke at the nostrils, standing on four clawed legs.", name = "Dragon", immune_to = [{ kind = "stat", stat = "speed" }], defeat = { kind = "hp", hp = { kind = "players" } }, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 items = [
-    { id = "shield", name = "Shield", slows = 1, text = "Immune to fire. Those with you are safe from the Dragon's breath.", icon = "A heavy round medieval shield with a scorched iron boss." },
-    { id = "antique_armor", name = "Antique Armor", slows = 1, stealable = false, text = "Take 5 less physical damage from attacks.", icon = "A tarnished antique suit of plate armor." },
+    { id = "shield", name = "Shield", slows = 1, immune_in = ["furnace_room", "burning_man"], text = "Immune to fire. Those with you are safe from the Dragon's breath.", icon = "A heavy round medieval shield with a scorched iron boss." },
+    { id = "antique_armor", name = "Antique Armor", tradable = false, droppable = false, stealable = false, text = "Take 5 less physical damage from attacks.", icon = "A tarnished antique suit of plate armor." },
 ]
 
 [[haunt_defs]]
@@ -9803,10 +9809,10 @@ counters = [
 ]
 monsters = [
     { id = "arm", appearance = "A single thick dark green tentacle rising from a small clump of soil, curling at the tip, lighter green underside.", art = "ivy_arm", sways = true, name = "Arm", moves = "none", attacks = false, attackable = false, slows = false },
-    { id = "sucker", appearance = "A thick olive green tentacle rising from soil, lined with round tan suckers, curling forward.", sways = true, name = "Sucker", stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 7 } }] },
+    { id = "sucker", attacks_with = ["might", "speed"], appearance = "A thick olive green tentacle rising from soil, lined with round tan suckers, curling forward.", sways = true, name = "Sucker", stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 7 } }] },
     { id = "head", appearance = "A monstrous plant head, a fat dark green bulb on a short stalk, split into a wide toothy red maw with white thorn teeth, leaves at the base.", art = "plant_head", sways = true, name = "Head", moves = "none", slows = false, stats = [{ stat = "might", value = { kind = "fixed", value = 6 } }] },
 ]
-states = [{ id = "grabbed", name = "Grabbed", text = "A Sucker has you. You can only attack it.", no_move = true, no_draw = true, no_discover = true }]
+states = [{ id = "grabbed", name = "Grabbed", text = "A Sucker has you. You can only attack it.", no_items = true, no_move = true, no_draw = true, no_discover = true }]
 
 [[haunt_defs]]
 number = 24
@@ -9819,7 +9825,7 @@ counters = [
     { id = "clinging", name = "Bats on explorers", min = 0 },
 ]
 monsters = [
-    { id = "bat", appearance = "A dark grey-brown vampire bat with wings spread wide, big pointed ears, small red eyes and two white fangs.", name = "Bat", moves = "auto", attacks = false, slows = false, defeat = { kind = "kill" }, stats = [{ stat = "speed", value = { kind = "fixed", value = 5 } }, { stat = "might", value = { kind = "fixed", value = 2 } }, { stat = "sanity", value = { kind = "fixed", value = 1 } }] },
+    { id = "bat", appearance = "A dark grey-brown vampire bat with wings spread wide, big pointed ears, small red eyes and two white fangs.", name = "Bat", attacks = false, slows = false, defeat = { kind = "kill" }, stats = [{ stat = "speed", value = { kind = "fixed", value = 5 } }, { stat = "might", value = { kind = "fixed", value = 2 } }, { stat = "sanity", value = { kind = "fixed", value = 1 } }] },
 ]
 
 [[haunt_defs.actions]]
@@ -9836,6 +9842,14 @@ label = "Play the noise that drives them off"
 rooms = ["organ_room"]
 when = [{ counter = "organ", at_least = { kind = "fixed", value = 1 } }, { counter = "quiet", below = { kind = "fixed", value = 1 } }]
 roll = { stat = "knowledge", at_least = { kind = "fixed", value = 6 } }
+success = [{ do = "set_counter", counter = "quiet", value = { kind = "fixed", value = 1 } }, { do = "kill_monsters", monster = "bat" }]
+
+[[haunt_defs.actions]]
+id = "play_organ_music"
+label = "Play the noise that drives them off (Music)"
+rooms = ["organ_room"]
+when = [{ counter = "organ", at_least = { kind = "fixed", value = 1 } }, { counter = "quiet", below = { kind = "fixed", value = 1 } }]
+roll = { stat = "knowledge", at_least = { kind = "fixed", value = 5 } }
 success = [{ do = "set_counter", counter = "quiet", value = { kind = "fixed", value = 1 } }, { do = "kill_monsters", monster = "bat" }]
 
 [[haunt_defs]]
@@ -9955,7 +9969,7 @@ counters = [
     { id = "ship", name = "Spaceship damage", min = 0 },
 ]
 monsters = [
-    { id = "alien", appearance = "A grey-green alien with a large bulbous head, huge black almond eyes, thin body in a silver suit, long fingers.", name = "Alien", immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 6 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
+    { id = "alien", attacks_with = ["might"], appearance = "A grey-green alien with a large bulbous head, huge black almond eyes, thin body in a silver suit, long fingers.", name = "Alien", immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 6 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
     { id = "spaceship_token", name = "Spaceship", shown = "floor", text = "The aliens' ship, which the heroes can damage.", icon = "A small gleaming flying saucer with a ring of lights." },
@@ -10009,7 +10023,7 @@ counters = [
     { id = "trapped", name = "Zombies trapped", min = 0 },
 ]
 monsters = [
-    { id = "zombie", name = "Zombie", moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 6 } }, { stat = "sanity", value = { kind = "fixed", value = 2 } }, { stat = "knowledge", value = { kind = "fixed", value = 3 } }] },
+    { id = "zombie", name = "Zombie", moves = "traitor", must_attack = true, stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 6 } }, { stat = "sanity", value = { kind = "fixed", value = 2 } }, { stat = "knowledge", value = { kind = "fixed", value = 3 } }] },
     { id = "madman", appearance = "A wild-eyed madman with messy grey hair, a stained white straitjacket with loose buckled straps, bare feet, a manic grin.", name = "Madman", defeat = { kind = "hp", hp = { kind = "fixed", value = 5 } }, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 5 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }] },
 ]
 
@@ -10023,7 +10037,7 @@ counters = [
 ]
 monsters = [
     { id = "madman", name = "Madman", moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 7 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 7 } }] },
-    { id = "specter", appearance = "A dark specter, a floating hooded shadow of charcoal grey with no face but two white eyes and long wispy arms.", name = "Specter", attacked_with = ["sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
+    { id = "specter", attacks_with = ["sanity"], appearance = "A dark specter, a floating hooded shadow of charcoal grey with no face but two white eyes and long wispy arms.", name = "Specter", attacked_with = ["sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
     { id = "specter_token", name = "Waiting Specter", text = "A Specter waits outside this window to be let in.", icon = "A face down pale purple spirit shape pressing against a window pane." },
@@ -10126,15 +10140,16 @@ number = 35
 name = "Small Change"
 script = true
 monsters = [
-    { id = "cat", name = "Cat", stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }, { stat = "knowledge", value = { kind = "fixed", value = 5 } }] },
+    { id = "cat", name = "Cat", stats = [{ stat = "speed", value = { kind = "fixed", value = 6 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }, { stat = "knowledge", value = { kind = "fixed", value = 5 } }] },
 ]
 tokens = [
     { id = "plane_token", name = "Toy Airplane", shown = "floor", text = "The toy airplane that shrunken explorers can fly.", icon = "A small red toy airplane with a wind-up propeller." },
 ]
 states = [
-    { id = "small", name = "Small", text = "You move half as far and can not draw cards.", unslowed = false },
+    { id = "small", name = "Small", text = "Each doorway is a space, stairs take a Might roll of 3+, and you can not draw cards." },
     { id = "caught", name = "Caught", text = "A Cat has you.", no_move = true, no_attack = true, no_act = true },
     { id = "aboard", name = "In the Airplane", text = "You fly with the Toy Airplane.", no_discover = true },
+    { id = "riding", name = "Riding", text = "You go where the Toy Airplane goes.", no_move = true },
 ]
 
 [[haunt_defs]]
@@ -10164,7 +10179,7 @@ counters = [
     { id = "candles", name = "Candles placed", min = 0 },
 ]
 monsters = [
-    { id = "poltergeist", appearance = "A poltergeist, a small whirlwind of pale green mist with a mischievous face, small household objects such as a cup and a book swirling around it.", sways = true, name = "Poltergeist", carries = true, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
+    { id = "poltergeist", attacks_with = ["might"], appearance = "A poltergeist, a small whirlwind of pale green mist with a mischievous face, small household objects such as a cup and a book swirling around it.", sways = true, name = "Poltergeist", carries = true, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
 ]
 tokens = [
     { id = "lit_token", name = "Burning Candle", shown = "floor", text = "A candle lit for the exorcism.", icon = "A lit white candle with a tall flame on the floor." },
@@ -10199,7 +10214,7 @@ counters = [
     { id = "wedding", name = "Wedding", min = 0 },
 ]
 monsters = [
-    { id = "ghost_bride", appearance = "A ghost bride in a tattered white wedding dress and long veil, pale blue translucent skin, sunken dark eyes, holding a bunch of dead brown flowers.", name = "Ghost Bride", passes_walls = true, attacked_with = ["sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
+    { id = "ghost_bride", attacks_with = ["sanity"], appearance = "A ghost bride in a tattered white wedding dress and long veil, pale blue translucent skin, sunken dark eyes, holding a bunch of dead brown flowers.", name = "Ghost Bride", passes_walls = true, attacked_with = ["sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 items = [
     { id = "remains", name = "Corpse", text = "The real groom. Heavy.", icon = "A skeleton in a moth eaten wedding suit.", slows = 1 },
@@ -10265,6 +10280,7 @@ counters = [
 number = 12
 name = "Fleshwalkers"
 script = true
+order = "left_of_revealer"
 monsters = [
     { id = "evil_twin", name = "Evil Twin", moves = "auto", carries = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }, { stat = "knowledge", value = { kind = "fixed", value = 4 } }] },
 ]
@@ -10300,14 +10316,14 @@ number = 41
 name = "Invisible Traitor"
 script = true
 states = [
-    { id = "invisible", name = "Invisible", text = "The others can not see where you are." },
+    { id = "invisible", name = "Invisible", text = "The others can not see where you are.", unseen = true, unslowed = true },
 ]
 
 [[haunt_defs]]
 number = 43
 name = "The Star-Sickness"
 script = true
-hidden_traitor = { can_reveal = false, free_attack = false, exchange_tokens = true }
+hidden_traitor = { can_reveal = false, free_attack = false, exchange_tokens = false }
 counters = [
     { id = "turn", name = "Turn", start = { kind = "fixed", value = 1 }, min = 0 },
     { id = "lab", name = "Lab work", min = 0 },
@@ -10346,13 +10362,14 @@ counters = [
     { id = "possession", name = "Possession", min = 0 },
 ]
 monsters = [
-    { id = "astral_spirit", appearance = "An astral spirit, a glowing pale gold floating figure with a smooth featureless face and trailing ribbons of light, no feet.", name = "Astral Spirit", passes_walls = true, attacks = true, attacked_with = ["knowledge", "sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }, { stat = "knowledge", value = { kind = "fixed", value = 6 } }] },
+    { id = "astral_spirit", appearance = "An astral spirit, a glowing pale gold floating figure with a smooth featureless face and trailing ribbons of light, no feet.", name = "Astral Spirit", attacks_with = ["sanity"], passes_walls = true, attacks = true, attacked_with = ["knowledge", "sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }, { stat = "knowledge", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
     { id = "body_token", name = "Unconscious Body", shown = "floor", text = "The body of a hero whose Soul is out of it.", icon = "A sleeping person slumped on the floor." },
 ]
 states = [
-    { id = "soul", name = "Soul", text = "A disembodied Soul: you fight with Knowledge or Sanity.", no_discover = true, no_draw = true },
+    { id = "dazed", name = "Stunned", text = "Stunned by a Soul: you do nothing this turn.", no_move = true, no_attack = true, no_act = true },
+    { id = "soul", name = "Soul", no_give = true, physical_as_mental = true, items_die = true, text = "A disembodied Soul: you fight with Knowledge or Sanity.", no_discover = true, no_draw = true },
 ]
 
 [[haunt_defs]]
@@ -10364,6 +10381,7 @@ counters = [
     { id = "furnace", name = "Furnace set", min = 0, max = 1 },
 ]
 states = [
+    { id = "blown", name = "Stunned", text = "The blast has stunned you for a turn.", no_move = true, no_attack = true, no_discover = true },
     { id = "monstrous", name = "Monstrous Flesh", text = "Blows do you no harm.", no_physical = true },
 ]
 
@@ -10519,8 +10537,11 @@ counters = [
 tokens = [
     { id = "statue_token", name = "Statue", shown = "floor", text = "The Statue, which can be offered what it holds out its hand for.", icon = "A tall stone statue with one hand held out." },
 ]
+monsters = [
+    { id = "statue", name = "Statue", unmarked = true, moves = "none", attacks = false, slows = false, stats = [{ stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "speed", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 8 } }, { stat = "knowledge", value = { kind = "fixed", value = 8 } }] },
+]
 states = [
-    { id = "undefeatable", name = "Undefeatable", text = "Nothing harms you.", no_physical = true, no_mental = true, floor = true },
+    { id = "undefeatable", name = "Undefeatable", text = "Nothing harms you.", no_physical = true, no_mental = true, floor = true, unslowed = true, frozen = true, keeps_items = true },
 ]
 items = [
     { id = "remains", name = "Corpse", text = "A sacrifice.", icon = "A shrouded body lying on its side.", slows = 1 },
@@ -10553,7 +10574,7 @@ counters = [
     { id = "hits_two", name = "Second head hits", show = false },
 ]
 monsters = [
-    { id = "head", appearance = "The head of a giant pale tan worm rising from a coil of its own segmented body, a round mouth ringed with teeth, no eyes.", art = "worm_head", sways = true, name = "Ouroboros Head", explores = true, stats = [{ stat = "speed", value = { kind = "fixed", value = 1 } }, { stat = "might", value = { kind = "fixed", value = 6 } }] },
+    { id = "head", appearance = "The head of a giant pale tan worm rising from a coil of its own segmented body, a round mouth ringed with teeth, no eyes.", art = "worm_head", sways = true, name = "Ouroboros Head", unslowed = true, explores = true, stats = [{ stat = "speed", value = { kind = "fixed", value = 1 } }, { stat = "might", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
     { id = "worm_body_token", name = "Ouroboros Body", shown = "floor", text = "A length of the Ouroboros' body.", icon = "A thick green scaled coil." },

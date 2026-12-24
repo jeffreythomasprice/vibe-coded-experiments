@@ -6,6 +6,15 @@ use data::{Hindrance, Trigger, Who};
 
 use super::{Event, Game, Origin, Reveal, Source};
 
+/// Where passing the turn has got to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Passing {
+    /// The turn's end is done, and the next has not begun.
+    Turn,
+    /// The monsters are to move, and then this seat takes its turn.
+    Monsters(usize),
+}
+
 impl Game {
     /// Opens waiting cards, and when there are none, moves the turn on as far as it
     /// should go.
@@ -43,15 +52,24 @@ impl Game {
                 }
             } else if self.attacking.is_none() && !self.asks.is_empty() {
                 self.open_ask();
+            } else if self.attacking.is_none()
+                && let Some(passing) = self.passing.take()
+            {
+                self.go_on_passing(passing, rng);
             } else if self.grant_due && !waiting {
                 self.grant_moves();
             } else if !waiting
+                && self.passing.is_none()
                 && (self.turn_over || self.lingering && !self.can_act_still())
                 && self.attacking.is_none()
                 && !self.everyone_dead()
                 && self.reveal.is_none()
                 && self.walk.is_none()
             {
+                // A card put off until the moving ended is drawn now.
+                if self.draw_pending(self.active) {
+                    continue;
+                }
                 // What the room does to those who end their turn in it comes first.
                 if !std::mem::replace(&mut self.end_rules_done, true) {
                     let sources = self.end_turn_sources();
@@ -90,12 +108,44 @@ impl Game {
         }
     }
 
+    /// The monsters have their turn. `false` if it waits on the traitor, and `seat` takes
+    /// the next turn once they are done.
+    fn move_the_monsters(&mut self, seat: usize, rng: &mut fastrand::Rng) -> bool {
+        if self.start_monster_phase(seat, rng) {
+            return false;
+        }
+        self.monsters_take_turns(rng);
+        self.round_ended(rng);
+        true
+    }
+
+    /// Goes on passing the turn once a haunt's questions on the way are answered.
+    fn go_on_passing(&mut self, passing: Passing, rng: &mut fastrand::Rng) {
+        match passing {
+            Passing::Turn => self.pass_turn(rng),
+            Passing::Monsters(seat) => {
+                if self.move_the_monsters(seat, rng) {
+                    self.hand_over(seat, rng);
+                }
+            }
+        }
+    }
+
     /// Passes the turn to the next who is alive.
     pub(super) fn next_turn(&mut self, rng: &mut fastrand::Rng) {
         self.haunt_turn_end(rng);
         if self.is_over() {
             return;
         }
+        // What the haunt asks as a turn ends is answered before the next begins.
+        if self.asks.is_empty() {
+            self.pass_turn(rng);
+        } else {
+            self.passing = Some(Passing::Turn);
+        }
+    }
+
+    fn pass_turn(&mut self, rng: &mut fastrand::Rng) {
         self.cure_conditions(true);
         self.turns = 0;
         self.attacking = None;
@@ -104,16 +154,27 @@ impl Game {
             self.restart_order = None;
             Some(seat)
         } else if self.haunt_started() {
+            let first = self.restart_order == Some(self.active);
             let Some((seat, round_over)) = self.next_in_haunt() else {
                 return;
             };
-            if round_over {
-                // The monsters have their turn, which may wait on the traitor.
-                if self.start_monster_phase(seat, rng) {
+            if !first {
+                for dead in self.dead_before(seat) {
+                    self.haunt_dead_turn(dead, rng);
+                }
+                if self.is_over() {
                     return;
                 }
-                self.monsters_take_turns(rng);
-                self.round_ended(rng);
+            }
+            if round_over {
+                self.haunt_monster_phase(rng);
+                if !self.asks.is_empty() {
+                    self.passing = Some(Passing::Monsters(seat));
+                    return;
+                }
+                if !self.move_the_monsters(seat, rng) {
+                    return;
+                }
             }
             Some(seat)
         } else {
@@ -160,6 +221,7 @@ impl Game {
         self.drew_card = false;
         self.attacking = None;
         self.end_rules_done = false;
+        self.undrawn_rooms.clear();
         self.moves_left = 0;
         self.grant_due = true;
         let active = self.active;

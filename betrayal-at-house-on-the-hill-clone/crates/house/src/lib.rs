@@ -483,6 +483,11 @@ impl House {
         self.discard.push(tile);
     }
 
+    /// Takes the room at `pos` out of the house, giving its tile as it lay.
+    pub fn lift(&mut self, area: Area, pos: Pos) -> Option<Tile> {
+        Some(self.board_mut(area)?.take(pos)?.tile)
+    }
+
     /// Where the room at `from` could be moved to on these boards: each place with a way
     /// of turning it. It would be taken out of where it is first.
     pub fn spots_for(&self, from: (Area, Pos), areas: &[Area]) -> Vec<(Area, Pos, u8)> {

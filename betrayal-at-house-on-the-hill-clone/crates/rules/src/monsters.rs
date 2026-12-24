@@ -28,6 +28,8 @@ pub struct Kind {
     pub explores: bool,
     /// Whether it slows the heroes it shares a room with.
     pub slows: bool,
+    /// Whether opponents never slow it.
+    pub unslowed: bool,
     /// Hit points it starts with, if the damage of lost fights is taken off them.
     pub hp: Option<u32>,
     /// Traits an attack on it does nothing with.
@@ -44,9 +46,13 @@ pub struct Kind {
     pub def: Option<String>,
     pub mover: Mover,
     pub attacks: bool,
+    /// It has to attack an explorer in its room, if it can.
+    pub must_attack: bool,
     pub attackable: bool,
     /// The traits it can be attacked with, if fewer than those it has.
     pub attacked_with: Vec<Stat>,
+    /// The traits it attacks with, if fewer than those it has.
+    pub attacks_with: Vec<Stat>,
 }
 
 impl Kind {
@@ -59,6 +65,7 @@ impl Kind {
             carries_items: false,
             explores: false,
             slows: true,
+            unslowed: false,
             hp: None,
             immune_stats: Vec::new(),
             immune_items: Vec::new(),
@@ -68,8 +75,10 @@ impl Kind {
             def: None,
             mover: Mover::default(),
             attacks: true,
+            must_attack: false,
             attackable: true,
             attacked_with: Vec::new(),
+            attacks_with: Vec::new(),
         }
     }
 

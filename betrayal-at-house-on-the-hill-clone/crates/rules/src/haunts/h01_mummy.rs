@@ -1,6 +1,7 @@
 //! Haunt 1, The Mummy Walks.
 
-use data::{CardKind, Stat};
+use data::{Area, CardKind, Stat};
+use house::Pos;
 
 use super::{by_distance, far_room, heroes_win, traitor_wins};
 use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
@@ -9,9 +10,10 @@ use crate::haunt::Role;
 const GIRL: &str = "girl";
 const BOOK: &str = "book";
 const SARCOPHAGUS: &str = "sarcophagus_token";
-/// What the traitor can hand to the Mummy.
-const GIFTS: [&str; 3] = [GIRL, "ring", "holy_symbol"];
-const GIVE: &str = "give_mummy";
+const GIRL_TOKEN: &str = "girl_token";
+const GIVE: &str = "give_mummy:";
+/// The question of what the Mummy does with a blow of 2 or more: `rob:<victim>:<margin>`.
+const ROB: &str = "rob:";
 /// The rooms where the true name can be found, besides that of the Sarcophagus.
 const STUDIES: [&str; 2] = ["research_laboratory", "library"];
 
@@ -35,53 +37,150 @@ impl Mummy {
             .any(|each| each.carried.iter().any(|item| item.id == id))
     }
 
-    fn gifts(game: &Game, member: usize) -> bool {
-        game.role(member) != Role::Hero
+    /// What the traitor, beside the Mummy, can hand to it.
+    fn gifts(game: &Game, member: usize) -> Vec<(String, String)> {
+        let beside = game.role(member) != Role::Hero
             && Self::mummy(game)
-                .is_some_and(|token| game.monster_room(token) == game.room_of(member))
-            && GIFTS.iter().any(|&id| game.held(member, id) > 0)
+                .is_some_and(|token| game.monster_room(token) == game.room_of(member));
+        if !beside {
+            return Vec::new();
+        }
+        let mut gifts: Vec<(String, String)> = game.party[member]
+            .inventory
+            .items()
+            .iter()
+            .filter(|item| item.tradable || item.id == GIRL)
+            .map(|item| (item.id.clone(), item.name.clone()))
+            .collect();
+        gifts.dedup();
+        gifts
+    }
+
+    /// What the Mummy can take from someone it has beaten soundly.
+    fn loot(game: &Game, victim: usize) -> Vec<(String, String)> {
+        game.party.get(victim).map_or_else(Vec::new, |victim| {
+            victim
+                .inventory
+                .items()
+                .iter()
+                .filter(|item| item.stealable || item.id == GIRL)
+                .map(|item| (item.id.clone(), item.name.clone()))
+                .collect()
+        })
+    }
+
+    /// Moves an item from an explorer into the Mummy's keeping.
+    fn hand_over(game: &mut Game, from: usize, id: &str) {
+        let Some(token) = Self::mummy(game) else {
+            return;
+        };
+        if game.take_item(from, id)
+            && let Some(item) = game.make_item(id)
+            && let Some(mummy) = game
+                .monsters
+                .iter_mut()
+                .find(|each| each.monster.token == token)
+        {
+            mummy.carried.push(item);
+        }
+    }
+
+    /// The Mummy's touch: Speed until that is at its lowest, and Might after.
+    fn drain(game: &mut Game, victim: usize, margin: u32) {
+        let margin = i32::try_from(margin).unwrap_or(i32::MAX);
+        let Some(explorer) = game.party.get_mut(victim) else {
+            return;
+        };
+        if explorer.stats.get(Stat::Speed).at_lowest() {
+            game.change_trait(victim, Stat::Might, -margin);
+        } else {
+            explorer.stats.get_mut(Stat::Speed).adjust_alive(-margin);
+        }
     }
 }
 
 impl HauntScript for Mummy {
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        match id {
-            // The Girl goes to a far room of the floor the haunt began on.
-            "the_girl" => {
-                for each in 0..game.party.len() {
-                    game.take_item(each, GIRL);
-                }
-                let Some(start) = Self::sarcophagus(game) else {
-                    return;
-                };
-                let rooms = by_distance(game, start, Some(start.0));
-                if let Some(at) = far_room(&rooms, 5, rng) {
-                    game.drop_at(at, GIRL);
-                }
+        // The Girl goes to a far room of the floor the haunt began on.
+        if id == "the_girl" {
+            for each in 0..game.party.len() {
+                game.take_item(each, GIRL);
             }
-            GIVE if Self::gifts(game, member) => {
-                for id in GIFTS {
-                    if game.take_item(member, id)
-                        && let Some(item) = game.make_item(id)
-                        && let Some(mummy) = game
-                            .monsters
-                            .iter_mut()
-                            .find(|each| each.kind.def.as_deref() == Some("mummy"))
-                    {
-                        mummy.carried.push(item);
-                    }
-                }
-                game.notice("The Mummy takes what it is given");
+            // Nobody draws a second one.
+            if game.decks.search(GIRL, rng) {
+                game.decks.draw(CardKind::Omen, rng);
             }
-            _ => {}
+            let Some(start) = Self::sarcophagus(game) else {
+                return;
+            };
+            let rooms = by_distance(game, start, Some(start.0));
+            if let Some(at) = far_room(&rooms, 5, rng) {
+                game.place_token(at, GIRL_TOKEN);
+            }
+        } else if let Some(gift) = id.strip_prefix(GIVE)
+            && Self::gifts(game, member).iter().any(|each| each.0 == gift)
+        {
+            Self::hand_over(game, member, gift);
+            game.notice("The Mummy takes what it is given");
+        }
+    }
+
+    fn on_enter_room(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        area: Area,
+        pos: Pos,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let waiting = game
+            .tokens
+            .get(&(area, pos))
+            .is_some_and(|tokens| tokens.iter().any(|token| token == GIRL_TOKEN));
+        if waiting && game.grant(member, GIRL) {
+            game.remove_token((area, pos), GIRL_TOKEN);
+            game.notice(format!("{} takes in the Girl", game.name_of(member)));
         }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
-        if Self::gifts(game, member) {
-            vec![HauntOption::new(GIVE, "Give it to the Mummy")]
-        } else {
-            Vec::new()
+        Self::gifts(game, member)
+            .into_iter()
+            .map(|(id, name)| {
+                HauntOption::new(
+                    format!("{GIVE}{id}"),
+                    format!("Give the {name} to the Mummy"),
+                )
+            })
+            .collect()
+    }
+
+    /// On a 0 or a 1 the Mummy slips through a secret passage.
+    fn passage(&self, game: &Game, token: u32, moves: u32) -> bool {
+        moves <= 1 && Self::mummy(game) == Some(token)
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let Some((victim, margin)) = key
+            .strip_prefix(ROB)
+            .and_then(|rest| rest.split_once(':'))
+            .and_then(|(victim, margin)| Some((victim.parse().ok()?, margin.parse().ok()?)))
+        else {
+            return;
+        };
+        match Self::loot(game, victim).get(option) {
+            Some((id, _)) => {
+                Self::hand_over(game, victim, id);
+                game.notice("The Mummy takes it");
+            }
+            None => Self::drain(game, victim, margin),
         }
     }
 
@@ -105,47 +204,36 @@ impl HauntScript for Mummy {
 
     fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
         match (fight.winner, fight.loser) {
-            // Banished: a Sanity attack with the Book, once the spell is known.
+            // Banished: a Sanity attack once the spell is known, with the Book in the room.
             (Foe::Explorer(hero), Foe::Monster(_))
                 if fight.stat == Stat::Sanity
                     && game.role(hero) == Role::Hero
-                    && game.held(hero, BOOK) > 0
+                    && game
+                        .holder_of(BOOK)
+                        .is_some_and(|holder| game.room_of(holder) == game.room_of(hero))
                     && game.counter("spell") > 0 =>
             {
                 game.finish(heroes_win("the Mummy is banished"));
                 true
             }
-            // It takes an item or the Girl, or drains Speed before Might.
-            (Foe::Monster(token), Foe::Explorer(victim)) => {
-                if fight.margin >= 2 {
-                    for id in GIFTS {
-                        if game.take_item(victim, id) {
-                            let item = game.make_item(id);
-                            if let (Some(item), Some(mummy)) = (
-                                item,
-                                game.monsters
-                                    .iter_mut()
-                                    .find(|each| each.monster.token == token),
-                            ) {
-                                mummy.carried.push(item);
-                            }
-                            game.notice("The Mummy takes it");
-                            return true;
-                        }
+            // Its own blows rob, or drain Speed before Might.
+            (Foe::Monster(_), Foe::Explorer(victim)) if fight.attacker == fight.winner => {
+                let loot = Self::loot(game, victim);
+                match game.traitor() {
+                    Some(traitor) if fight.margin >= 2 && !loot.is_empty() => {
+                        let mut options: Vec<String> = loot
+                            .iter()
+                            .map(|(_, name)| format!("Take the {name}"))
+                            .collect();
+                        options.push("Deal the damage".to_owned());
+                        game.ask(
+                            traitor,
+                            &format!("{ROB}{victim}:{}", fight.margin),
+                            "The Mummy has the better of them",
+                            options,
+                        );
                     }
-                }
-                let margin = i32::try_from(fight.margin).unwrap_or(i32::MAX);
-                let Some(explorer) = game.party.get(victim) else {
-                    return false;
-                };
-                let slowed = explorer.stats.get(Stat::Speed).at_lowest();
-                if slowed {
-                    game.change_trait(victim, Stat::Might, -margin);
-                } else {
-                    game.party[victim]
-                        .stats
-                        .get_mut(Stat::Speed)
-                        .adjust_alive(-margin);
+                    _ => Self::drain(game, victim, fight.margin),
                 }
                 true
             }

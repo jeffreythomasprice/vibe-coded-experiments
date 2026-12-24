@@ -30,6 +30,7 @@ mod parts;
 mod play;
 mod rearrange;
 mod reveal;
+mod scatter;
 mod script;
 mod scripts;
 mod stacks;
@@ -173,6 +174,10 @@ pub struct Game {
     pub walk: Option<Walk>,
     /// What happens at the end of this turn has been dealt with.
     pub end_rules_done: bool,
+    /// Rooms found this turn whose card is drawn only if the turn's moving ends there.
+    pub(super) undrawn_rooms: Vec<(Area, Pos)>,
+    /// What is left of passing the turn, once a haunt's questions are answered.
+    pub(super) passing: Option<turn::Passing>,
     pub next_id: u32,
     /// The turn ends once nothing is left to deal with.
     pub turn_over: bool,
@@ -342,6 +347,8 @@ impl Game {
             spent: HashSet::new(),
             walk: None,
             end_rules_done: false,
+            undrawn_rooms: Vec::new(),
+            passing: None,
             next_id: 0,
             turn_over: false,
             lingering: false,
@@ -545,6 +552,23 @@ impl Game {
     /// What `rooms_entered` is for [`crate::movement::can_step`]: nothing yet this turn if
     /// the first step is a single room, which "you can always move at least 1 space" lets
     /// through however it is slowed.
+    /// Whether the active character has moved this turn.
+    pub fn has_moved(&self) -> bool {
+        self.stepped
+    }
+
+    /// The room next to `from` that lies on the shortest way to where the member is.
+    pub fn way_to(&self, from: (Area, Pos), member: usize) -> Option<(Area, Pos)> {
+        let hops = self
+            .house
+            .room_hops(self.party.get(member)?.mob.destination());
+        self.rooms_beside(from, false)
+            .into_iter()
+            .filter_map(|room| Some((*hops.get(&room)?, room)))
+            .min()
+            .map(|(_, room)| room)
+    }
+
     pub(super) fn rooms_stepped(&self, one_room_away: bool) -> u32 {
         u32::from(self.stepped || !one_room_away)
     }

@@ -212,7 +212,7 @@ impl Map {
         let mut crowd: HashMap<(Area, Pos), u32> = HashMap::new();
         let mut tags = Vec::new();
         for monster in &self.game.monsters {
-            if monster.monster.dead {
+            if monster.monster.dead || self.game.monster_unmarked(monster.monster.token) {
                 continue;
             }
             let spot = monster

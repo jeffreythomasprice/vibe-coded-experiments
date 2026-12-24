@@ -35,8 +35,18 @@ impl Map {
         for event in self.game.take_events() {
             match event {
                 Event::TurnStarted(member) => {
+                    // Back to the view from before an unseen turn, so that where it
+                    // was left says nothing, and with a cover for them to step away.
+                    if let Some(view) = self.view_before_unseen.take() {
+                        self.camera = view;
+                        self.sheets.push_back(crate::sheet_view::Sheet::Cover {
+                            to: "everyone".to_owned(),
+                        });
+                    }
                     // An invisible explorer takes their turn unseen by the others.
-                    if self.unseen(member) {
+                    let unseen = self.unseen(member);
+                    if unseen {
+                        self.view_before_unseen = Some(self.camera);
                         self.sheets.push_back(crate::sheet_view::Sheet::Cover {
                             to: self
                                 .looks
@@ -44,7 +54,7 @@ impl Map {
                                 .map_or_else(String::new, |look| look.character.name.clone()),
                         });
                     }
-                    self.pan_to_active = true;
+                    self.pan_to_active = !unseen;
                     self.fight = None;
                 }
                 Event::Fought {
@@ -151,6 +161,9 @@ impl Map {
     /// units, under the End turn button.
     pub(crate) fn fixture_buttons(&self, viewport: Vec2) -> Vec<(u32, String, Rect)> {
         let above = self.end_turn_button(viewport);
+        if self.veiled() {
+            return Vec::new();
+        }
         self.game
             .usable_fixtures()
             .into_iter()

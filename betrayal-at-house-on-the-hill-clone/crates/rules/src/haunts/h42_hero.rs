@@ -1,9 +1,11 @@
-//! Haunt 42, Comes the Hero.
+//! Haunt 42, Comes the Hero. The woken Statue is a monster, so that the traitor fights it
+//! as they would any other, though its token is what is seen. Only the traitor carries the
+//! body.
 
 use data::{Area, Stat};
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{DefeatResult, FightReport, Foe, Game, HauntOption, HauntScript, Hit, Outcome};
 use crate::haunt::Role;
 
 const STATUE: &str = "statue_token";
@@ -14,7 +16,7 @@ const OPEN_MIND: &str = "gate_knowledge";
 const GIVE: &str = "give_statue:";
 const MOVE_SANITY: &str = "move_statue_sanity";
 const MOVE_MIND: &str = "move_statue_knowledge";
-const STRIKE: &str = "strike_statue";
+const MONSTER: &str = "statue";
 const WALK: &str = "walk_statue";
 /// What wakes it, and the trait it then wears down.
 const OFFERINGS: [(&str, &str, Stat); 4] = [
@@ -27,6 +29,9 @@ const OFFERINGS: [(&str, &str, Stat); 4] = [
 #[derive(Default)]
 pub(super) struct Hero {
     statue: Option<Room>,
+    /// The hero the traitor's weapon has just caught: if they die of it, their body is
+    /// the sacrifice.
+    struck: Option<usize>,
     begun: bool,
 }
 
@@ -43,6 +48,9 @@ impl Hero {
         }
         game.tokens.entry(to).or_default().push(STATUE.to_owned());
         self.statue = Some(to);
+        for token in game.living_monsters(MONSTER) {
+            game.move_monster(token, to);
+        }
     }
 }
 
@@ -83,16 +91,51 @@ impl HauntScript for Hero {
     fn may_attack(
         &self,
         game: &Game,
-        _attacker: Foe,
+        attacker: Foe,
         defender: Foe,
         _stat: Option<Stat>,
         _weapon: Option<&str>,
     ) -> bool {
-        game.traitor().map(Foe::Explorer) != Some(defender)
+        let traitor = game.traitor().map(Foe::Explorer);
+        // Only the traitor goes for the Statue.
+        let statue = matches!(defender, Foe::Monster(token)
+            if game.living_monsters(MONSTER).contains(&token));
+        traitor != Some(defender) && (!statue || traitor == Some(attacker))
+    }
+
+    /// A beaten Statue is not stunned, but wears nothing down at its next chance.
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        let traitor = game.traitor().map(Foe::Explorer);
+        if Some(fight.attacker) != traitor || fight.winner != fight.attacker {
+            return false;
+        }
+        match fight.loser {
+            Foe::Explorer(victim) => {
+                self.struck = fight.weapon.as_ref().map(|_| victim);
+                false
+            }
+            Foe::Monster(token) if game.living_monsters(MONSTER).contains(&token) => {
+                game.set_counter("dazed", 1);
+                true
+            }
+            Foe::Monster(_) => false,
+        }
+    }
+
+    /// Nothing else touches the Statue.
+    fn defeat_result(&mut self, game: &Game, hit: &Hit) -> Option<DefeatResult> {
+        game.living_monsters(MONSTER)
+            .contains(&hit.token)
+            .then_some(DefeatResult::NoEffect)
+    }
+
+    fn may_take(&self, game: &Game, member: usize, item: &str) -> bool {
+        item != REMAINS || game.role(member) != Role::Hero
     }
 
     fn on_death(&mut self, game: &mut Game, member: usize) {
         if self.begun
+            && self.struck == Some(member)
             && game.role(member) == Role::Hero
             && let Some(at) = game.room_of(member)
         {
@@ -108,6 +151,7 @@ impl HauntScript for Hero {
         _role: Role,
         _rng: &mut fastrand::Rng,
     ) {
+        self.struck = None;
         if game.traitor() != Some(member) {
             return;
         }
@@ -117,7 +161,7 @@ impl HauntScript for Hero {
         if game.counter("dazed") > 0 {
             game.set_counter("dazed", 0);
         } else if game.room_of(member) == self.statue {
-            game.party[member].stats.get_mut(stat).adjust(-1);
+            game.party[member].stats.get_mut(stat).force(-1);
             game.bury();
         }
     }
@@ -134,9 +178,6 @@ impl HauntScript for Hero {
             {
                 actions.push(HauntOption::new(OPEN_SANITY, "Open the gate (Sanity 4+)"));
                 actions.push(HauntOption::new(OPEN_MIND, "Open the gate (Knowledge 4+)"));
-            }
-            if Self::awake(game).is_some() && here == self.statue && !game.attacked {
-                actions.push(HauntOption::new(STRIKE, "Strike the Statue (Might)"));
             }
         } else if here == self.statue {
             if Self::awake(game).is_none() {
@@ -193,12 +234,6 @@ impl HauntScript for Hero {
                     game.ask_room(member, WALK, "Where does the Statue go?", rooms, Vec::new());
                 }
             }
-            STRIKE => {
-                game.attacked = true;
-                if game.trait_roll(member, Stat::Might, 0, rng) > game.dice_roll(8, rng) {
-                    game.set_counter("dazed", 1);
-                }
-            }
             _ => {
                 if let Some(item) = id.strip_prefix(GIVE)
                     && let Some(place) = OFFERINGS.iter().position(|each| each.0 == item)
@@ -206,6 +241,9 @@ impl HauntScript for Hero {
                 {
                     game.set_counter("form", i64::try_from(place).unwrap_or(0) + 1);
                     game.notice(format!("The Statue wakes as the {}", OFFERINGS[place].1));
+                    if let Some((area, pos)) = self.statue {
+                        game.spawn_haunt_monster(MONSTER, area, pos, 1);
+                    }
                 }
             }
         }

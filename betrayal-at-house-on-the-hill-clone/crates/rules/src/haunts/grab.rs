@@ -36,6 +36,13 @@ impl Pairs {
         self.0.iter().any(|pair| pair.grabber == token)
     }
 
+    pub fn holds(&self, grabber: u32) -> Option<usize> {
+        self.0
+            .iter()
+            .find(|pair| pair.grabber == grabber)
+            .and_then(|pair| pair.holds)
+    }
+
     pub fn held_by(&self, member: usize) -> Option<u32> {
         self.0
             .iter()
@@ -68,11 +75,9 @@ impl Pairs {
     }
 
     /// The grabber is beaten: it lets go and is stunned, drawing back to its root if
-    /// `home`.
-    pub fn beaten(&mut self, game: &mut Game, grabber: u32, home: bool) {
-        let Some(pair) = self.0.iter_mut().find(|pair| pair.grabber == grabber) else {
-            return;
-        };
+    /// `home`. Says whom it let go of.
+    pub fn beaten(&mut self, game: &mut Game, grabber: u32, home: bool) -> Option<usize> {
+        let pair = self.0.iter_mut().find(|pair| pair.grabber == grabber)?;
         let (root, held) = (pair.root, pair.holds.take());
         if let Some(member) = held {
             game.remove_state(member, GRABBED);
@@ -82,6 +87,7 @@ impl Pairs {
             game.move_monster(grabber, room);
         }
         game.stun_monster(grabber);
+        held
     }
 
     /// Kills the creature the token is a part of, freeing whom it holds.

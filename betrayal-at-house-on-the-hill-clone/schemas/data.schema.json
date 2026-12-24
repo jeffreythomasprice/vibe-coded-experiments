@@ -4042,6 +4042,11 @@
         "name"
       ],
       "properties": {
+        "unslowed": {
+          "description": "Opponents never slow it.",
+          "type": "boolean",
+          "default": false
+        },
         "id": {
           "description": "Lower case words joined by `_`, unique in the haunt.",
           "type": "string"
@@ -4080,6 +4085,11 @@
         },
         "carries": {
           "description": "It can carry items.",
+          "type": "boolean",
+          "default": false
+        },
+        "must_attack": {
+          "description": "It has to attack an explorer in its room on its turn, if it can.",
           "type": "boolean",
           "default": false
         },
@@ -4143,6 +4153,11 @@
           "type": "boolean",
           "default": true
         },
+        "unmarked": {
+          "description": "It has no figure or number on the map: a token stands for it.",
+          "type": "boolean",
+          "default": false
+        },
         "attackable": {
           "description": "Explorers can attack it.",
           "type": "boolean",
@@ -4154,6 +4169,14 @@
             "$ref": "#/definitions/Stat"
           },
           "description": "The traits it can be attacked with, if fewer than those it has.",
+          "default": []
+        },
+        "attacks_with": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Stat"
+          },
+          "description": "The traits it attacks with, if fewer than those it has. Of these it takes the one its victim is weakest in.",
           "default": []
         }
       }
@@ -5392,6 +5415,14 @@
         "name"
       ],
       "properties": {
+        "immune_in": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Rooms whose text, and cards whose damage, do not touch its holder (by id).",
+          "default": []
+        },
         "id": {
           "type": "string"
         },
@@ -5444,6 +5475,31 @@
         "name"
       ],
       "properties": {
+        "no_give": {
+          "description": "They cannot give items to others.",
+          "type": "boolean",
+          "default": false
+        },
+        "physical_as_mental": {
+          "description": "Physical damage to them is mental damage instead.",
+          "type": "boolean",
+          "default": false
+        },
+        "items_die": {
+          "description": "Their items are destroyed with them, not left behind.",
+          "type": "boolean",
+          "default": false
+        },
+        "halved": {
+          "description": "All damage they take is halved, rounded up.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_elevator": {
+          "description": "They cannot ride the Mystic Elevator.",
+          "type": "boolean",
+          "default": false
+        },
         "id": {
           "type": "string"
         },
@@ -5466,6 +5522,11 @@
         },
         "no_act": {
           "description": "They cannot use items, attack or do haunt actions.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_items": {
+          "description": "They cannot use, give or pick up items, or fight with them.",
           "type": "boolean",
           "default": false
         },
@@ -5504,6 +5565,21 @@
           "format": "uint32",
           "minimum": 0,
           "default": 0
+        },
+        "frozen": {
+          "description": "Their traits do not go up or down, whatever they gain or lose.",
+          "type": "boolean",
+          "default": false
+        },
+        "keeps_items": {
+          "description": "Items cannot be stolen from them.",
+          "type": "boolean",
+          "default": false
+        },
+        "unseen": {
+          "description": "The others can not see them: they are hidden on screen and do not slow anyone.",
+          "type": "boolean",
+          "default": false
         },
         "unslowed": {
           "description": "Opponents do not slow them.",

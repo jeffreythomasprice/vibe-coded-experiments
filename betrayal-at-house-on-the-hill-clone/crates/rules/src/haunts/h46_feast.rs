@@ -1,24 +1,32 @@
-//! Haunt 46, The Feast. The Victims flee where chance takes them unless a hero leads.
+//! Haunt 46, The Feast. The Victims flee the way they face unless a hero leads them.
 
-use data::Stat;
+use data::{Area, Stat};
+use house::Pos;
+use rooms::Side;
 
 use super::{Room, door, heroes_win, traitor_wins};
 use crate::game::{Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 
+/// The roll that opens the front door.
+const DOOR: u32 = 5;
 const VICTIM: &str = "victim_token";
 const CORPSE: &str = "corpse_token";
 const LEAD: &str = "lead_victim";
-const SEND: &str = "send_victim_out";
+const LEAVE: &str = "leave_with_victim";
+const FETCH: &str = "see_victim_out";
 const KILL: &str = "kill_victim";
 const FEAST: &str = "feast";
-/// How far one can be led.
-const LED: u32 = 2;
+const RETURN: &str = "come_back";
+/// How far a Victim goes, on their own or led.
+const PACE: u32 = 2;
 
 #[derive(Default)]
 pub(super) struct Feast {
-    /// Whom each leading hero takes with them, and for how many rooms more.
-    leading: Option<(usize, Room, u32)>,
+    /// Where each living Victim is, and which way they face.
+    victims: Vec<(Room, Side)>,
+    /// The Freak that is feasting this turn.
+    feeding: Option<u32>,
     begun: bool,
     /// Victims or heroes lost.
     lost: bool,
@@ -51,26 +59,103 @@ fn guarded(game: &Game, at: Room) -> bool {
         .any(|hero| game.room_of(hero) == Some(at))
 }
 
+/// The exit a Victim takes from `at`: straight on, else the door to its left, else the
+/// one to its right, else stairs, and back the way it came only when there is no other.
+fn onward(game: &Game, at: Room, facing: Side) -> Option<(Room, Side)> {
+    let beside = game
+        .house
+        .board(at.0)
+        .map(|board| board.adjacent(at.1, true))
+        .unwrap_or_default();
+    let door = |side: Side| {
+        let next: Pos = at.1.neighbor(side);
+        (beside.contains(&next) && !game.is_closed((at.0, next))).then_some(((at.0, next), side))
+    };
+    [facing, facing.turned(3), facing.turned(1)]
+        .into_iter()
+        .find_map(door)
+        .or_else(|| {
+            game.rooms_beside(at, false)
+                .into_iter()
+                .find(|&(area, pos)| area != at.0 || !beside.contains(&pos))
+                .map(|room| (room, facing))
+        })
+        .or_else(|| door(facing.opposite()))
+}
+
 impl Feast {
-    fn rooms_with(game: &Game, token: &str) -> Vec<Room> {
-        let mut rooms: Vec<Room> = game
-            .tokens
-            .iter()
-            .filter(|(_, tokens)| tokens.iter().any(|each| each == token))
-            .map(|(&at, _)| at)
-            .collect();
-        rooms.sort_by_key(|&(area, pos)| (area, pos.x, pos.y));
+    fn rooms(&self) -> Vec<Room> {
+        let mut rooms: Vec<Room> = self.victims.iter().map(|each| each.0).collect();
+        rooms.sort_by_key(|&(area, pos): &(Area, Pos)| (area, pos.x, pos.y));
+        rooms.dedup();
         rooms
     }
 
+    fn shift(&mut self, game: &mut Game, victim: usize, to: Room) {
+        let from = self.victims[victim].0;
+        if remove(game, from, VICTIM) {
+            add(game, to, VICTIM);
+            self.victims[victim].0 = to;
+        }
+    }
+
+    /// Takes a Victim in the room out of the list and off the map.
+    fn take(&mut self, game: &mut Game, at: Room) -> bool {
+        let Some(place) = self.victims.iter().position(|each| each.0 == at) else {
+            return false;
+        };
+        self.victims.remove(place);
+        remove(game, at, VICTIM);
+        game.change_counter("victims", -1);
+        true
+    }
+
     fn slay(&mut self, game: &mut Game, at: Room) {
-        if remove(game, at, VICTIM) {
+        if self.take(game, at) {
             add(game, at, CORPSE);
             self.lost = true;
-            game.change_counter("victims", -1);
             game.change_counter("eaten", 1);
             game.check_outcome();
         }
+    }
+
+    fn save(&mut self, game: &mut Game, at: Room) {
+        if self.take(game, at) {
+            game.change_counter("saved", 1);
+            game.check_outcome();
+        }
+    }
+
+    /// Unguarded Victims run.
+    fn flee(&mut self, game: &mut Game) {
+        for victim in 0..self.victims.len() {
+            for _ in 0..PACE {
+                let (at, facing) = self.victims[victim];
+                if guarded(game, at) {
+                    break;
+                }
+                let Some((next, facing)) = onward(game, at, facing) else {
+                    break;
+                };
+                self.victims[victim].1 = facing;
+                self.shift(game, victim, next);
+            }
+        }
+    }
+
+    /// The seat to the traitor's left, whose turn moves the Victims.
+    fn mover(game: &Game) -> Option<usize> {
+        game.traitor().map(|seat| (seat + 1) % game.party.len())
+    }
+
+    /// Whether the member is out of the house and there is someone left to go back for.
+    fn may_return(&self, game: &Game, member: usize) -> bool {
+        !self.victims.is_empty() && game.escaped().contains(&member)
+    }
+
+    /// Whether the member has done nothing yet this turn.
+    fn fresh(game: &Game) -> bool {
+        !game.has_moved() && !game.attacked
     }
 }
 
@@ -82,79 +167,151 @@ impl HauntScript for Feast {
             game.spawn_haunt_monster("freak", area, pos, count);
         }
         if let Some(attic) = game.build_room("attic", rng) {
+            let facing = [Side::North, Side::East, Side::South, Side::West][rng.usize(0..4)];
             for _ in 0..heroes {
                 add(game, attic, VICTIM);
+                self.victims.push((attic, facing));
             }
             game.set_counter("victims", i64::try_from(heroes).unwrap_or(0));
             self.begun = true;
         }
     }
 
-    /// Unguarded Victims wander.
-    fn round_end(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        for at in Self::rooms_with(game, VICTIM) {
-            for _ in 0..count(game, at, VICTIM) {
-                let mut now = at;
-                for _ in 0..2 {
-                    if guarded(game, now) {
-                        break;
-                    }
-                    let Some(next) = rng.choice(game.rooms_beside(now, false)) else {
-                        break;
-                    };
-                    now = next;
-                }
-                if now != at && remove(game, at, VICTIM) {
-                    add(game, now, VICTIM);
-                }
-            }
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        Self::mover(game) == Some(member) || self.may_return(game, member)
+    }
+
+    fn turn_start(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        _role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if Self::mover(game) == Some(member) {
+            self.flee(game);
+        }
+        if self.may_return(game, member) {
+            game.ask(
+                member,
+                RETURN,
+                &format!(
+                    "{}: go back in for the Victims? (1 move)",
+                    game.name_of(member)
+                ),
+                vec!["Stay outside".to_owned(), "Go back in".to_owned()],
+            );
         }
     }
 
-    fn monster_targets(&self, game: &Game, _token: u32) -> Option<Vec<Room>> {
-        let prey = Self::rooms_with(game, VICTIM);
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == RETURN
+            && option == 1
+            && let Some(hall) = game.house.find("entrance_hall")
+        {
+            game.unescape(member, hall, rng);
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        to: (Area, Pos),
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key != LEAD {
+            return;
+        }
+        let here = game.room_of(member);
+        if let Some(victim) = self.victims.iter().position(|each| Some(each.0) == here) {
+            self.shift(game, victim, to);
+            game.place_explorer(member, to, rng);
+        }
+    }
+
+    fn monster_targets(&self, _game: &Game, _token: u32) -> Option<Vec<Room>> {
+        let prey = self.rooms();
         (!prey.is_empty()).then_some(prey)
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        if let Some(at) = game.monster_room(token)
-            && count(game, at, VICTIM) > 0
+    /// A Freak that starts its turn by a body, with no hero about, spends it feasting.
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.feeding = None;
+        let Some(at) = game.monster_room(token) else {
+            return;
+        };
+        if !guarded(game, at) && remove(game, at, CORPSE) {
+            self.feeding = Some(token);
+            if let Some(each) = game.monsters.iter_mut().find(|e| e.monster.token == token) {
+                for (_, value) in &mut each.kind.stats {
+                    *value += 1;
+                }
+            }
+            game.notice("A Cannibal Freak feasts".to_owned());
+        }
+    }
+
+    fn monster_steps(&self, _game: &Game, token: u32, steps: u32) -> u32 {
+        if self.feeding == Some(token) {
+            0
+        } else {
+            steps
+        }
+    }
+
+    /// With no hero to go for, it goes for a Victim.
+    fn monster_strike(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) -> bool {
+        if self.feeding == Some(token) {
+            return true;
+        }
+        let Some(at) = game.monster_room(token) else {
+            return false;
+        };
+        if guarded(game, at) || count(game, at, VICTIM) == 0 {
+            return false;
+        }
+        if game.dice_roll(4, rng) > game.dice_roll(3, rng) {
+            self.slay(game, at);
+        }
+        true
+    }
+
+    fn monster_options(&self, game: &Game, token: u32) -> Vec<HauntOption> {
+        let victim = game
+            .monster_room(token)
+            .is_some_and(|at| count(game, at, VICTIM) > 0);
+        if victim && self.feeding != Some(token) {
+            vec![HauntOption::new(KILL, "Attack a Victim")]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn monster_option(&mut self, game: &mut Game, token: u32, id: &str, rng: &mut fastrand::Rng) {
+        if id == KILL
+            && let Some(at) = game.monster_room(token)
             && game.dice_roll(4, rng) > game.dice_roll(3, rng)
         {
             self.slay(game, at);
         }
     }
 
-    fn turn_start(
-        &mut self,
-        _game: &mut Game,
-        _member: usize,
-        _role: Role,
-        _rng: &mut fastrand::Rng,
-    ) {
-        self.leading = None;
-    }
-
-    fn on_enter_room(
-        &mut self,
-        game: &mut Game,
-        member: usize,
-        area: data::Area,
-        pos: house::Pos,
-        _rng: &mut fastrand::Rng,
-    ) {
-        if let Some((leader, from, left)) = self.leading
-            && leader == member
-            && left > 0
-            && remove(game, from, VICTIM)
-        {
-            add(game, (area, pos), VICTIM);
-            self.leading = Some((member, (area, pos), left - 1));
-        }
-    }
-
     fn on_death(&mut self, game: &mut Game, member: usize) {
-        self.lost |= game.role(member) == Role::Hero;
+        if game.role(member) == Role::Hero {
+            self.lost = true;
+            if let Some(at) = game.room_of(member) {
+                add(game, at, CORPSE);
+            }
+        }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
@@ -164,20 +321,28 @@ impl HauntScript for Feast {
         };
         let victim = count(game, here, VICTIM) > 0;
         if game.role(member) == Role::Hero {
-            if victim && self.leading.is_none() {
+            if victim && Self::fresh(game) && !game.acted(LEAD) {
                 actions.push(HauntOption::new(LEAD, "Lead a Victim (2 rooms)"));
             }
             let open = game.rt.as_ref().is_some_and(|rt| rt.exit_open);
-            if victim && open && game.room_id_of(member) == "entrance_hall" && game.moves_left > 0 {
-                actions.push(HauntOption::new(SEND, "Send a Victim out (1 move)"));
+            if victim && open && game.room_id_of(member) == "entrance_hall" {
+                if game.moves_left > 0 {
+                    actions.push(HauntOption::new(LEAVE, "Leave with a Victim (1 move)"));
+                }
+                if game.moves_left > 1 {
+                    actions.push(HauntOption::new(
+                        FETCH,
+                        "Take a Victim out and come back (2 moves)",
+                    ));
+                }
             }
-            actions.extend(door::actions(game, member));
+            actions.extend(door::actions(game, member, DOOR));
         } else {
             if victim && !game.attacked {
                 actions.push(HauntOption::new(KILL, "Attack a Victim"));
             }
-            if count(game, here, CORPSE) > 0 && !guarded(game, here) && !game.acted(FEAST) {
-                actions.push(HauntOption::new(FEAST, "Feast (ends the turn)"));
+            if count(game, here, CORPSE) > 0 && !guarded(game, here) && Self::fresh(game) {
+                actions.push(HauntOption::new(FEAST, "Feast (takes the turn)"));
             }
         }
         actions
@@ -188,14 +353,31 @@ impl HauntScript for Feast {
             return;
         };
         match id {
-            LEAD => self.leading = Some((member, here, LED)),
-            SEND => {
-                if remove(game, here, VICTIM) {
-                    game.moves_left = game.moves_left.saturating_sub(1);
-                    game.change_counter("victims", -1);
-                    game.change_counter("saved", 1);
-                    game.check_outcome();
+            LEAD => {
+                let mut rooms = game.rooms_beside(here, false);
+                for room in rooms.clone() {
+                    rooms.extend(game.rooms_beside(room, false));
                 }
+                rooms.retain(|&room| room != here && game.may_enter(Some(member), room));
+                rooms.sort_by_key(|&(area, pos)| (area, pos.x, pos.y));
+                rooms.dedup();
+                game.ask_room(
+                    member,
+                    LEAD,
+                    "Where do you take the Victim?",
+                    rooms,
+                    Vec::new(),
+                );
+            }
+            LEAVE => {
+                self.save(game, here);
+                game.moves_left = game.moves_left.saturating_sub(1);
+                game.escape(member);
+                game.check_outcome();
+            }
+            FETCH => {
+                game.moves_left = game.moves_left.saturating_sub(PACE);
+                self.save(game, here);
             }
             KILL => {
                 game.attacked = true;
@@ -212,7 +394,7 @@ impl HauntScript for Feast {
                 }
             }
             _ => {
-                door::step(game, id, member, rng);
+                door::step(game, id, member, DOOR, rng);
             }
         }
     }
@@ -225,12 +407,12 @@ impl HauntScript for Feast {
             .traitor()
             .is_none_or(|traitor| game.party[traitor].dead)
             && game.living_monsters("freak").is_empty();
-        let all_out = game.counter("victims") == 0 && game.heroes().is_empty() && !self.lost;
+        let all_out = self.victims.is_empty() && game.heroes().is_empty() && !self.lost;
         if villains_dead {
             Some(heroes_win("the cannibals are all dead"))
         } else if all_out && !game.escaped().is_empty() {
             Some(heroes_win("everyone gets away"))
-        } else if game.counter("victims") == 0 && game.counter("saved") == 0 {
+        } else if self.victims.is_empty() && game.counter("saved") == 0 {
             Some(traitor_wins("every Victim is eaten"))
         } else {
             None

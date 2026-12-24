@@ -4,6 +4,7 @@ mod common;
 
 use common::{TestResult, table};
 use data::Winner;
+use rules::game::Foe;
 
 #[test]
 fn the_fiddler_is_defied() -> TestResult {
@@ -103,6 +104,11 @@ fn the_serum_ends_the_sickness() -> TestResult {
         t.place(other, at);
         t.act(hero, &format!("inject:{other}"))?;
     }
+    // A traitor still at large keeps the sickness going.
+    assert!(!t.game.is_over());
+    let traitor = t.traitor()?;
+    t.game.kill(traitor);
+    t.game.check_outcome();
     t.expect_winner(Winner::Heroes)
 }
 
@@ -135,4 +141,73 @@ fn the_spirit_falls_to_minds() -> TestResult {
     t.place(hero, at);
     t.fight_until_over(hero, spirit, data::Stat::Sanity)?;
     t.expect_winner(Winner::Heroes)
+}
+
+#[test]
+fn the_unseen_are_never_offered_and_armed_heroes_go_for_them_anyway() -> TestResult {
+    let mut t = table(41, 3, &[])?;
+    let traitor = t.traitor()?;
+    let hero = t.game.heroes()[0];
+    let at = t.game.room_of(traitor).ok_or("no room")?;
+    t.place(hero, at);
+    t.game.grant(hero, "revolver");
+    t.game.active = hero;
+    t.game.attacked = false;
+    assert!(!t.game.foes().contains(&Foe::Explorer(traitor)));
+    let labels: Vec<String> = t
+        .game
+        .haunt_actions()
+        .into_iter()
+        .map(|each| each.label)
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Grope with the Revolver"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Fire the Revolver into a room"),
+        "{labels:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_unseen_strike_openly_only_with_a_weapon_and_slow_nobody() -> TestResult {
+    let mut t = table(41, 3, &[])?;
+    let traitor = t.traitor()?;
+    let hero = t.game.heroes()[0];
+    let at = t.game.room_of(traitor).ok_or("no room")?;
+    t.place(hero, at);
+    t.game.active = traitor;
+    t.game.attacked = false;
+    assert_eq!(t.game.leaving_surcharge(at), 0, "the unseen are not slowed");
+    assert!(!t.game.foes().contains(&Foe::Explorer(hero)));
+    t.game.grant(traitor, "axe");
+    assert!(t.game.foes().contains(&Foe::Explorer(hero)));
+    t.game.active = hero;
+    let others = t.game.heroes().len() - 1;
+    assert!(
+        t.game.leaving_surcharge(at) <= u32::try_from(others)?,
+        "the unseen slow nobody"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_skull_is_asked_before_moving() -> TestResult {
+    let mut t = table(41, 3, &[])?;
+    let hero = t.game.heroes()[0];
+    t.game.grant(hero, "skull_card");
+    t.game.active = hero;
+    let asks = |game: &rules::game::Game| {
+        game.haunt_actions()
+            .iter()
+            .any(|each| each.id == "track_skull")
+    };
+    assert!(asks(&t.game));
+    Ok(())
 }

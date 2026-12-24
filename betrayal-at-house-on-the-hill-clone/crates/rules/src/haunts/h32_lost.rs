@@ -1,6 +1,7 @@
-//! Haunt 32, Lost. The house is not rearranged.
+//! Haunt 32, Lost.
 
-use data::{CardKind, Stat};
+use data::{Area, CardKind, Stat};
+use house::Pos;
 
 use super::heroes_win;
 use crate::game::{Game, HauntOption, HauntScript};
@@ -10,6 +11,8 @@ const ORGAN: &str = "organ_room";
 const SPENT: &str = "tampered_token";
 const PLAY: &str = "play_organ";
 const SPOIL: &str = "spoil_controls";
+const PLACE: &str = "place_organ";
+const POISON: &str = "poison";
 /// Each clue: the action, its room, the trait, and the counter it sets.
 const CLUES: [(&str, &str, Stat, &str, &str); 3] = [
     (
@@ -42,7 +45,11 @@ const CONTROLS: [&str; 5] = [
     "pentagram_chamber",
 ];
 
-pub(super) struct Lost;
+#[derive(Default)]
+pub(super) struct Lost {
+    /// The points of poison still to be taken from a trait.
+    poison: u32,
+}
 
 impl Lost {
     fn in_organ_room(game: &Game, item: &str) -> bool {
@@ -65,6 +72,34 @@ impl Lost {
         i64::try_from(omens + 2 * helpers).unwrap_or(0) + clues - 3 * game.counter("spoiled")
     }
 
+    /// Whether the member's hobbies run to music.
+    fn musical(game: &Game, member: usize) -> bool {
+        game.data
+            .characters
+            .iter()
+            .filter(|each| each.id == game.party[member].id)
+            .flat_map(|each| &each.hobbies)
+            .any(|hobby| hobby.contains("Music"))
+    }
+
+    fn ask_poison(&self, game: &mut Game, member: usize) {
+        if self.poison == 0 || game.party[member].dead {
+            return;
+        }
+        game.ask(
+            member,
+            POISON,
+            &format!(
+                "The air burns: lose a point of which trait? ({} to lose)",
+                self.poison
+            ),
+            Stat::ALL
+                .iter()
+                .map(|stat| stat.name().to_owned())
+                .collect(),
+        );
+    }
+
     fn needed(players: usize) -> i64 {
         match players {
             ..=3 => 15,
@@ -76,8 +111,67 @@ impl Lost {
 }
 
 impl HauntScript for Lost {
+    /// The house is torn apart, and the organ put by one of the starting rooms where
+    /// the traitor likes.
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        game.build_room(ORGAN, rng);
+        game.scatter_house(rng);
+        if game.house.find(ORGAN).is_some() {
+            return;
+        }
+        let start = game.starting_rooms();
+        let places: Vec<_> = game
+            .places_for_room(ORGAN, rng)
+            .into_iter()
+            .filter(|&(area, pos)| {
+                start
+                    .iter()
+                    .any(|&(on, at)| on == area && at.distance(pos) == 1)
+            })
+            .collect();
+        match game.traitor() {
+            Some(traitor) if !places.is_empty() => {
+                game.ask_room(
+                    traitor,
+                    PLACE,
+                    "Where does the Organ Room go?",
+                    places,
+                    Vec::new(),
+                );
+            }
+            _ => {
+                game.build_room(ORGAN, rng);
+            }
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == PLACE && !game.build_room_at(ORGAN, at, rng) {
+            game.build_room(ORGAN, rng);
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key != POISON {
+            return;
+        }
+        let stat = Stat::ALL[option.min(Stat::ALL.len() - 1)];
+        game.change_trait(member, stat, -1);
+        self.poison = self.poison.saturating_sub(1);
+        self.ask_poison(game, member);
     }
 
     /// The air eats at the heroes.
@@ -85,14 +179,8 @@ impl HauntScript for Lost {
         if role != Role::Hero {
             return;
         }
-        for _ in 0..game.dice_roll(2, rng) {
-            let highest = Stat::ALL
-                .into_iter()
-                .max_by_key(|&stat| game.party[member].stats.get(stat).value());
-            if let Some(stat) = highest {
-                game.change_trait(member, stat, -1);
-            }
-        }
+        self.poison = game.dice_roll(2, rng);
+        self.ask_poison(game, member);
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
@@ -123,8 +211,10 @@ impl HauntScript for Lost {
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         if id == PLAY {
-            let song =
-                i64::from(game.trait_roll(member, Stat::Knowledge, 0, rng)) + Self::bonus(game);
+            let hobby = if Self::musical(game, member) { 2 } else { 0 };
+            let song = i64::from(game.trait_roll(member, Stat::Knowledge, 0, rng))
+                + Self::bonus(game)
+                + hobby;
             game.notice(format!(
                 "The song comes to {song} of {}",
                 Self::needed(game.party.len())

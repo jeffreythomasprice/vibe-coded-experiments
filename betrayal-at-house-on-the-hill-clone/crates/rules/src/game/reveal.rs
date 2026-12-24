@@ -279,8 +279,17 @@ impl Game {
                 if self.room_of(self.active) == Some((area, pos)) {
                     self.reveal = None;
                     let member = self.active;
-                    self.discover(member, area, pos);
+                    let card = self.room_has_card(&self.room_name(area, pos));
+                    if card && self.moves_left > 0 && self.haunt_draws_at_end() {
+                        self.undrawn_rooms.push((area, pos));
+                    } else {
+                        self.discover(member, area, pos);
+                    }
                     self.arrive(member, area, pos);
+                    self.advance(rng);
+                } else {
+                    // Turned back at the door, such as a Vampire by the Chapel.
+                    self.reveal = None;
                     self.advance(rng);
                 }
             }
@@ -366,7 +375,7 @@ impl Game {
         // The last of the speed goes on stepping in. A room with a card to draw ends the
         // moving; one without does not.
         self.moves_left = self.moves_left.saturating_sub(1);
-        if self.room_has_card(&tile.room) {
+        if self.room_has_card(&tile.room) && !self.haunt_draws_at_end() {
             self.moves_left = 0;
         }
         self.lingering |= self.moves_left == 0;
@@ -417,6 +426,19 @@ impl Game {
             }),
             None => self.events.push(Event::NothingDrawn { room }),
         }
+    }
+
+    /// Draws the card put off for the room the member is in, if one was. `false` if not.
+    pub fn draw_pending(&mut self, member: usize) -> bool {
+        let Some(at) = self.room_of(member) else {
+            return false;
+        };
+        let Some(place) = self.undrawn_rooms.iter().position(|&room| room == at) else {
+            return false;
+        };
+        self.undrawn_rooms.remove(place);
+        self.discover(member, at.0, at.1);
+        true
     }
 
     /// Sends the active character to a random cell of a room, to arrive at `arrive`.

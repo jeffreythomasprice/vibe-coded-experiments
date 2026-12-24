@@ -89,7 +89,24 @@ impl Game {
     /// they have not already used it up.
     pub fn in_force(&self, fixture: &Lasting<Fixture>, member: usize) -> bool {
         let needed = fixture.rule.requires.as_deref();
-        needed.is_none_or(|room| self.house.find(room).is_some())
+        let rides = fixture.rule.outcomes.iter().any(|outcome| {
+            outcome
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::MoveRoom { .. }))
+        });
+        let ignored = fixture.printed && {
+            let holds = |each: &Lasting<Fixture>| each.id == fixture.id;
+            self.fixtures
+                .iter()
+                .find(|(_, here)| here.iter().any(holds))
+                .is_some_and(|(&(area, pos), _)| {
+                    self.haunt_ignores_room(member, &self.room_name(area, pos))
+                })
+        };
+        !ignored
+            && needed.is_none_or(|room| self.house.find(room).is_some())
+            && !(rides && (self.effects_of(member).no_elevator || !self.haunt_elevator_works()))
             && !(fixture.rule.limit == Some(Limit::OncePerCharacter)
                 && self.spent.contains(&(fixture.id, member)))
     }

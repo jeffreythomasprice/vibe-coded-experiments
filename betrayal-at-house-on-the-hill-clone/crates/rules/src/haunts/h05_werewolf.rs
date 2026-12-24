@@ -7,6 +7,8 @@ use crate::game::{FightReport, Foe, Game, HauntScript, Outcome};
 use crate::haunt::Role;
 
 const BITTEN_ASK: &str = "grow";
+const POINT: &str = "point";
+const CURSE: &str = "werewolf";
 
 #[derive(Default)]
 pub(super) struct Werewolf {
@@ -24,9 +26,14 @@ impl Werewolf {
         for stat in Stat::ALL {
             game.party[member].stats.get_mut(stat).heal();
         }
-        for point in 0..heroes {
-            let stat = Stat::ALL[point % Stat::ALL.len()];
-            game.party[member].stats.get_mut(stat).adjust(1);
+        game.add_state(member, CURSE);
+        for left in (1..=heroes).rev() {
+            game.ask(
+                member,
+                POINT,
+                &format!("The change: a point to spend ({left} left)"),
+                Stat::ALL.map(|stat| stat.name().to_owned()).to_vec(),
+            );
         }
     }
 
@@ -72,7 +79,11 @@ impl HauntScript for Werewolf {
         member: usize,
         _rng: &mut fastrand::Rng,
     ) {
-        if key == BITTEN_ASK {
+        if key == POINT
+            && let Some(&stat) = Stat::ALL.get(option)
+        {
+            game.change_trait(member, stat, 1);
+        } else if key == BITTEN_ASK {
             let stat = if option == 0 {
                 Stat::Might
             } else {

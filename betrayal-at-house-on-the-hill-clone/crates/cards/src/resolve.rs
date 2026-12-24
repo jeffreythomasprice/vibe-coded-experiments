@@ -29,6 +29,12 @@ pub struct Guard {
     pub no_mental: bool,
     /// Nothing takes a trait to the skull.
     pub floor: bool,
+    /// All damage is halved, rounded up.
+    pub halved: bool,
+    /// Items cannot be stolen from them.
+    pub keeps_items: bool,
+    /// Physical damage to them is mental damage instead.
+    pub physical_as_mental: bool,
 }
 
 impl Guard {
@@ -629,6 +635,7 @@ impl Resolution {
             }
             (Step::Split { amount, stats, .. }, Answer::Split(first)) if first <= amount => {
                 if let Some(mut holder) = table.holder(self.acting) {
+                    holder.guard.floor |= self.face.spares;
                     for (stat, share) in stats.into_iter().zip([first, amount - first]) {
                         holder.shift(stat, -(share as i32));
                     }
@@ -1247,7 +1254,14 @@ impl Resolution {
         let Some(holder) = table.holder(member) else {
             return false;
         };
-        let skull = kind == DamageKind::Mental && holder.inventory.mental_as_physical();
+        let kind = if holder.guard.physical_as_mental {
+            DamageKind::Mental
+        } else {
+            kind
+        };
+        let skull = kind == DamageKind::Mental
+            && !holder.guard.physical_as_mental
+            && holder.inventory.mental_as_physical();
         if skull && offer_skull {
             self.step = Step::Choose {
                 prompt: format!("Take {amount} points of mental damage how?"),
@@ -1263,10 +1277,20 @@ impl Resolution {
             self.notes.push("Nothing can hurt them that way".to_owned());
             return false;
         }
-        let reduced = amount.saturating_sub(holder.inventory.damage_reduction(kind));
+        let card = self.face.icon.as_deref();
+        if card.is_some_and(|card| holder.inventory.immune_in(card)) {
+            self.notes.push("It does not touch them".to_owned());
+            return false;
+        }
+        let mut reduced = amount.saturating_sub(holder.inventory.damage_reduction(kind));
         if reduced < amount {
             self.notes
                 .push(format!("Armor takes {} off the damage", amount - reduced));
+        }
+        if holder.guard.halved && reduced > 1 {
+            reduced = reduced.div_ceil(2);
+            self.notes
+                .push(format!("Only {reduced} of the damage tells"));
         }
         if reduced > 0 {
             self.step = Step::Split {
@@ -1741,7 +1765,8 @@ impl Resolution {
                     .into_iter()
                     .filter(|&other| {
                         table.holder(other).is_some_and(|holder| {
-                            holder.inventory.items().iter().any(|item| item.stealable)
+                            !holder.guard.keeps_items
+                                && holder.inventory.items().iter().any(|item| item.stealable)
                         })
                     })
                     .collect();

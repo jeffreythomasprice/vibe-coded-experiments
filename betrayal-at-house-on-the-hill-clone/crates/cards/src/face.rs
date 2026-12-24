@@ -58,6 +58,8 @@ pub struct Face {
     /// Left on the character.
     pub condition: Option<Condition>,
     /// Goes into the inventory.
+    /// Its damage cannot take a trait to the skull.
+    pub spares: bool,
     pub item: Option<Item>,
 }
 
@@ -81,6 +83,7 @@ impl Face {
             fixture: None,
             condition: None,
             item: None,
+            spares: false,
         }
     }
 

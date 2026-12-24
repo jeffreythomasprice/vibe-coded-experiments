@@ -2,7 +2,7 @@
 //! comes to.
 
 use cards::{Guard, Item};
-use data::{Area, RollKind, Stat, StateDef};
+use data::{Area, CardKind, RollKind, Stat, StateDef};
 use house::Pos;
 
 use super::{Event, Game};
@@ -14,9 +14,15 @@ pub struct Effects {
     pub no_move: bool,
     pub no_attack: bool,
     pub no_act: bool,
+    pub no_items: bool,
+    pub no_give: bool,
+    pub items_die: bool,
     pub no_draw: bool,
     pub no_discover: bool,
+    pub no_elevator: bool,
     pub unslowed: bool,
+    /// Hidden from the others, and slowing nobody.
+    pub unseen: bool,
     /// Moves each turn in place of Speed.
     pub speed: Option<u32>,
     pub speed_less: u32,
@@ -72,6 +78,7 @@ impl Game {
     /// Works out what the member's states shield them from, after they change.
     fn apply_states(&mut self, member: usize) {
         let mut guard = Guard::default();
+        let mut frozen = false;
         if let (Some(explorer), Some(def)) = (self.party.get(member), self.haunt_def()) {
             for state in def
                 .states
@@ -81,10 +88,17 @@ impl Game {
                 guard.no_physical |= state.no_physical;
                 guard.no_mental |= state.no_mental;
                 guard.floor |= state.floor;
+                guard.halved |= state.halved;
+                guard.keeps_items |= state.keeps_items;
+                guard.physical_as_mental |= state.physical_as_mental;
+                frozen |= state.frozen;
             }
         }
         if let Some(explorer) = self.party.get_mut(member) {
             explorer.guard = guard;
+            for stat in data::Stat::ALL {
+                explorer.stats.get_mut(stat).freeze(frozen);
+            }
         }
         self.refresh_reach();
     }
@@ -109,9 +123,14 @@ impl Game {
             effects.no_move |= state.no_move;
             effects.no_attack |= state.no_attack;
             effects.no_act |= state.no_act;
+            effects.no_items |= state.no_items;
+            effects.no_give |= state.no_give;
+            effects.items_die |= state.items_die;
             effects.no_draw |= state.no_draw;
             effects.no_discover |= state.no_discover;
+            effects.no_elevator |= state.no_elevator;
             effects.unslowed |= state.unslowed;
+            effects.unseen |= state.unseen;
             effects.speed_less += state.speed_less;
             if let Some(speed) = &state.speed {
                 effects.speed = Some(self.amount(speed).max(0) as u32);
@@ -319,6 +338,81 @@ impl Game {
 }
 
 impl Game {
+    /// Takes up to `count` item cards off their stack, to choose one of.
+    pub fn draw_items(&mut self, count: usize, rng: &mut fastrand::Rng) -> Vec<String> {
+        (0..count)
+            .filter_map(|_| self.decks.draw(CardKind::Item, rng))
+            .map(|card| card.id().to_owned())
+            .collect()
+    }
+
+    /// The member keeps one of the items drawn, and the others go under the stack.
+    pub fn keep_item(&mut self, member: usize, drawn: &[String], kept: usize) {
+        for (place, id) in drawn.iter().enumerate() {
+            if place == kept {
+                self.record_draw(id, CardKind::Item, member, None);
+                self.grant(member, id);
+                self.drew_card |= member == self.active;
+                let name = self.data.card(id).map(|card| card.name().to_owned());
+                if let Some(name) = name {
+                    self.notice(format!("{} takes the {name}", self.name_of(member)));
+                }
+            } else {
+                self.decks.bury(id);
+            }
+        }
+    }
+
+    /// Where a room that is still in the stack could go, on any of its floors.
+    pub fn places_for_room(&mut self, id: &str, rng: &mut fastrand::Rng) -> Vec<(Area, Pos)> {
+        let Some(tile) = self.house.take_tile(id, rng) else {
+            return Vec::new();
+        };
+        let places = tile
+            .areas
+            .iter()
+            .flat_map(|&area| {
+                let spots = self.house.spots_in(&tile, area);
+                spots.into_iter().map(move |(pos, _)| (area, pos))
+            })
+            .collect();
+        self.house.return_tile(tile);
+        places
+    }
+
+    /// Takes the room from the stack and puts it at this place, one of
+    /// [`Self::places_for_room`]. `false` if it cannot go there.
+    pub fn build_room_at(
+        &mut self,
+        id: &str,
+        (area, pos): (Area, Pos),
+        rng: &mut fastrand::Rng,
+    ) -> bool {
+        let Some(tile) = self.house.take_tile(id, rng) else {
+            return false;
+        };
+        let spots = self.house.spots_in(&tile, area);
+        let Some(&(_, turns)) = spots.iter().find(|&&(at, _)| at == pos) else {
+            self.house.return_tile(tile);
+            return false;
+        };
+        let placement = house::Placement { area, pos, turns };
+        match self.house.place_in(&self.data, &tile, placement, rng) {
+            Ok(changed) => {
+                self.made_again(&changed, rng);
+                self.add_rules(area, pos);
+                self.events.push(Event::RoomPlaced { area, pos });
+                self.refresh_reach();
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, id, "cannot put the room there");
+                self.house.return_tile(tile);
+                false
+            }
+        }
+    }
+
     /// Builds the room into the house, wherever it first fits, unless it is there already:
     /// for trying a haunt out, and for tests.
     pub fn build_room(&mut self, id: &str, rng: &mut fastrand::Rng) -> Option<(Area, Pos)> {

@@ -1,4 +1,5 @@
-//! Haunt 39, The Heir. The Assassins strike whoever walks in on them.
+//! Haunt 39, The Heir. The traitor's Assassins lie in wait for whoever walks in on them.
+//! The traitor keeps them going after death, as after death they move monsters.
 
 use data::{Area, DamageKind};
 
@@ -8,7 +9,10 @@ use crate::haunt::Role;
 use house::Pos;
 
 const HEIR: &str = "choose_heir";
+const TOLD: &str = "told_heir";
 const HIDE: &str = "hide_assassin";
+const CORRIDOR: &str = "place_throne";
+const STRIKE: &str = "assassin:";
 const THRONE: &str = "statuary_corridor";
 
 #[derive(Default)]
@@ -37,8 +41,7 @@ impl Heir {
 
     fn hide_next(&mut self, game: &mut Game) {
         let rooms = self.hideouts(game);
-        let traitor = game.traitor().filter(|&traitor| !game.party[traitor].dead);
-        let Some(traitor) = traitor else {
+        let Some(traitor) = game.traitor() else {
             self.waiting = 0;
             return;
         };
@@ -70,11 +73,27 @@ impl Heir {
             game.finish(heroes_win("the heir takes the throne"));
         }
     }
+
+    /// Shows each hero but the one who chose who the heir is, behind a cover each.
+    fn tell(&self, game: &mut Game, chooser: usize) {
+        let Some(heir) = self.heir else {
+            return;
+        };
+        let prompt = format!(
+            "The heir is {}. Keep it from the traitor.",
+            game.name_of(heir)
+        );
+        for hero in game.heroes() {
+            if hero != chooser {
+                game.ask(hero, TOLD, &prompt, vec!["I have it".to_owned()]);
+                game.ask_in_secret();
+            }
+        }
+    }
 }
 
 impl HauntScript for Heir {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        game.build_room(THRONE, rng);
         let revealer = game.haunt.as_ref().map_or(0, |haunt| haunt.revealer);
         self.candidates = game
             .heroes()
@@ -88,7 +107,27 @@ impl HauntScript for Heir {
         } else {
             self.heir = rng.choice(self.candidates.iter().copied());
         }
+        // The traitor puts the throne where it is hardest to get to.
+        if game.house.find(THRONE).is_none() {
+            let places = game.places_for_room(THRONE, rng);
+            match game.traitor().filter(|_| !places.is_empty()) {
+                Some(traitor) => game.ask_room(
+                    traitor,
+                    CORRIDOR,
+                    "Where does the Statuary Corridor go?",
+                    places,
+                    Vec::new(),
+                ),
+                None => {
+                    game.build_room(THRONE, rng);
+                }
+            }
+        }
         self.send(game);
+    }
+
+    fn plays_when_dead(&self, game: &Game, member: usize) -> bool {
+        game.traitor() == Some(member)
     }
 
     fn chose(
@@ -96,12 +135,25 @@ impl HauntScript for Heir {
         game: &mut Game,
         key: &str,
         option: usize,
-        _member: usize,
-        _rng: &mut fastrand::Rng,
+        member: usize,
+        rng: &mut fastrand::Rng,
     ) {
         if key == HEIR {
             self.heir = self.candidates.get(option).copied();
+            self.tell(game, member);
             game.check_outcome();
+        } else if let Some(victim) = key.strip_prefix(STRIKE).and_then(|s| s.parse().ok())
+            && option == 0
+        {
+            // A sneak attack of two dice, after which the Assassin takes poison.
+            if let Some(at) = game.room_of(victim)
+                && let Some(place) = self.assassins.iter().position(|&room| room == at)
+            {
+                self.assassins.remove(place);
+                let harm = game.dice_roll(2, rng);
+                game.notice("An Assassin strikes");
+                game.damage(victim, DamageKind::Physical, harm);
+            }
         }
     }
 
@@ -111,33 +163,36 @@ impl HauntScript for Heir {
         key: &str,
         at: Room,
         _member: usize,
-        _rng: &mut fastrand::Rng,
+        rng: &mut fastrand::Rng,
     ) {
         if key == HIDE {
             self.assassins.push(at);
             self.waiting = self.waiting.saturating_sub(1);
             self.hide_next(game);
+        } else if key == CORRIDOR {
+            game.build_room_at(THRONE, at, rng);
         }
     }
 
-    /// A sneak attack of two dice, after which the Assassin takes poison.
     fn on_enter_room(
         &mut self,
         game: &mut Game,
         member: usize,
         area: Area,
         pos: Pos,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
-        if game.role(member) == Role::Hero
-            && let Some(place) = self.assassins.iter().position(|&at| at == (area, pos))
-        {
-            self.assassins.remove(place);
-            let harm = game.dice_roll(2, rng);
-            game.notice("An Assassin strikes");
-            game.damage(member, DamageKind::Physical, harm);
-        }
         self.crown(game);
+        if !game.is_over()
+            && game.role(member) == Role::Hero
+            && self.assassins.contains(&(area, pos))
+            && let Some(traitor) = game.traitor()
+        {
+            let prompt = format!("{} walks in on an Assassin", game.name_of(member));
+            let options = vec!["Strike".to_owned(), "Hold back".to_owned()];
+            game.ask(traitor, &format!("{STRIKE}{member}"), &prompt, options);
+            game.ask_in_secret();
+        }
     }
 
     fn on_item_gained(&mut self, game: &mut Game, _member: usize, _item: &str) {

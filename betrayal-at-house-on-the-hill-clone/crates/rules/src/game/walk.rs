@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use data::{Area, Trigger};
+use data::{Area, LinkKind, Stat, Trigger};
 use house::{Location, Pos, Step};
 use rooms::Side;
 
@@ -19,6 +19,8 @@ pub struct Checkpoint {
     side: Option<Side>,
     /// The side it was entered by, if walked into.
     entered: Option<Side>,
+    /// The roll to make here before going on by the stairs.
+    stairs: Option<(Stat, u32)>,
 }
 
 /// A walk of the active character that is still to be finished.
@@ -110,6 +112,19 @@ impl Game {
                         cell: at,
                         side,
                         entered,
+                        stairs: None,
+                    });
+                }
+                if matches!(step, Step::Teleport(_))
+                    && self.by_stairs(room, (to.area, to.pos))
+                    && let Some(roll) = self.haunt_stairs_roll(active)
+                {
+                    checkpoints.push_back(Checkpoint {
+                        room,
+                        cell: at,
+                        side,
+                        entered,
+                        stairs: Some(roll),
                     });
                 }
                 entered = side.map(Side::opposite);
@@ -137,6 +152,19 @@ impl Game {
             entered,
         });
         self.step_walk(rng);
+    }
+
+    /// Whether stairs, and not some other way, join the two rooms.
+    fn by_stairs(&self, from: (Area, Pos), to: (Area, Pos)) -> bool {
+        let names = [self.room_name(from.0, from.1), self.room_name(to.0, to.1)];
+        self.house
+            .links()
+            .iter()
+            .any(|link| names.contains(&link.from) && names.contains(&link.to))
+            || self
+                .links
+                .iter()
+                .any(|link| link.kind == LinkKind::SecretStairs && link.other(from) == Some(to))
     }
 
     /// Takes a walk to its next stop, once whatever it was waiting for is over. Call
@@ -169,6 +197,19 @@ impl Game {
         }
         if let Some(checkpoint) = walk.checkpoints.front().cloned() {
             if here == Some(checkpoint.cell) && idle {
+                if let Some((stat, needed)) = checkpoint.stairs {
+                    if self.trait_roll(active, stat, 0, rng) >= needed {
+                        walk.checkpoints.pop_front();
+                        self.walk = Some(walk);
+                        self.step_walk(rng);
+                    } else {
+                        self.notice("They cannot manage the stairs");
+                        self.end_turn_soon();
+                        self.refresh_reach();
+                        self.advance(rng);
+                    }
+                    return;
+                }
                 let sources = self.leaving_sources(
                     checkpoint.room,
                     checkpoint.side,

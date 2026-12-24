@@ -178,7 +178,7 @@ impl Map {
         let layout = Layout::new(&self.game.house);
         self.draw_boards(world, ui, screen, &layout);
         for (index, (member, look)) in self.game.party.iter().zip(&self.looks).enumerate() {
-            if !member.dead && (!self.unseen(index) || index == self.game.active) {
+            if !member.dead && !self.hidden_now(index) {
                 let hovered = self.hovered_portrait(screen.viewport) == Some(index);
                 self.draw_member(
                     world,
@@ -326,7 +326,7 @@ impl Map {
         layout: &Layout,
         monster: &'a MonsterToken,
     ) -> Option<(SpriteId, Spot, &'a mobs::Mob)> {
-        if monster.monster.dead {
+        if monster.monster.dead || self.game.monster_unmarked(monster.monster.token) {
             return None;
         }
         let key = self.art_of(monster)?;
@@ -659,6 +659,10 @@ impl Map {
         screen: &Screen,
         layout: &Layout,
     ) -> Option<Hover> {
+        // Reach, costs and openings would all show where the unseen are.
+        if self.veiled() && self.game.reveal.is_none() {
+            return None;
+        }
         let cursor = self.pointer_on_map(screen.viewport);
         let under = cursor.map(|at| screen.camera.screen_to_world(at, screen.viewport));
         // Over a placed room a click moves the active character, so leave the room in view.
@@ -1009,14 +1013,16 @@ impl Map {
                 fill(ui, origin + inset, far, MINI_ROOM);
             }
         }
-        for (area, pos) in self.game.reachable_rooms() {
+        let shown = (!self.veiled()).then(|| (self.game.reachable_rooms(), self.game.openings()));
+        let (reach, openings) = shown.unwrap_or_default();
+        for (area, pos) in reach {
             if let Some(column) = layout.column(area) {
                 let min = minimap.to_map(column.origin(pos) + inset);
                 let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
                 outline(ui, min, side, 1.0, REACH_OUTLINE, UI_LAYER);
             }
         }
-        for Opening { area, pos, .. } in self.game.openings() {
+        for Opening { area, pos, .. } in openings {
             if let Some(column) = layout.column(area) {
                 let min = minimap.to_map(column.origin(pos) + inset);
                 let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
@@ -1028,7 +1034,7 @@ impl Map {
             .cycle()
             .skip(self.game.active + 1);
         for (turn, index) in order.take(self.game.party.len()).enumerate() {
-            if self.unseen(index) && index != self.game.active {
+            if self.hidden_now(index) {
                 continue;
             }
             let Some((member, look)) = self.game.party.get(index).zip(self.looks.get(index)) else {
@@ -1103,6 +1109,7 @@ impl Map {
             }
             Some((_, None)) => "Drawing a room".to_owned(),
             None if self.game.house.ended() => "No rooms are left to discover".to_owned(),
+            None if self.veiled() => "You are unseen: hold P to see yourself".to_owned(),
             None => self.game.haunt_banner().unwrap_or_default(),
         }
     }

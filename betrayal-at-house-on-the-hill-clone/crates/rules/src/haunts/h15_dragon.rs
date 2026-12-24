@@ -4,14 +4,23 @@ use data::{DamageKind, Stat};
 
 use super::{Room, heroes_win};
 use crate::game::{
-    AttackInfo, AttackMods, DefeatResult, FightReport, Foe, Game, HauntScript, Hit, Outcome,
+    AttackInfo, AttackMods, DefeatResult, Foe, Game, HauntOption, HauntScript, Hit, Outcome,
 };
+use crate::haunt::Role;
 
 /// The heroes' gear, and the two rooms each may lie in.
 const GEAR: [(&str, [&str; 2]); 2] = [
     ("shield", ["chasm", "crypt"]),
     ("antique_armor", ["catacombs", "underground_lake"]),
 ];
+
+const ARMOR: &str = "antique_armor";
+const ARMORED: &str = "armored";
+/// The question put to someone burning: `burn:<damage left>`.
+const BURN: &str = "burn:";
+const DON: &str = "don_armor";
+const DOFF: &str = "doff_armor";
+const PASS: &str = "pass_armor:";
 
 #[derive(Default)]
 pub(super) struct Dragon {
@@ -59,9 +68,42 @@ impl Dragon {
             if game.trait_roll(member, Stat::Speed, 0, rng) < 4 {
                 let dice = if room == at { 4 } else { 2 };
                 let damage = game.dice_roll(dice, rng);
-                game.damage(member, DamageKind::Physical, damage);
+                Self::burn(game, member, damage);
             }
         }
+    }
+
+    /// The items the member could throw to the flames.
+    fn fodder(game: &Game, member: usize) -> Vec<(String, String)> {
+        game.party[member]
+            .inventory
+            .items()
+            .iter()
+            .filter(|item| item.droppable && !item.companion && !item.omen)
+            .filter(|item| !GEAR.iter().any(|gear| gear.0 == item.id))
+            .map(|item| (item.id.clone(), item.name.clone()))
+            .collect()
+    }
+
+    /// The fire's damage, less 2 for each item they choose to give up.
+    fn burn(game: &mut Game, member: usize, damage: u32) {
+        let fodder = Self::fodder(game, member);
+        if damage == 0 || fodder.is_empty() {
+            game.damage(member, DamageKind::Physical, damage);
+            return;
+        }
+        let mut options: Vec<String> = fodder
+            .iter()
+            .map(|(_, name)| format!("Lose the {name}: 2 less"))
+            .collect();
+        options.push("Take it".to_owned());
+        let prompt = format!("{}: {damage} points of fire", game.name_of(member));
+        game.ask(member, &format!("{BURN}{damage}"), &prompt, options);
+    }
+
+    /// Whether the member has their whole turn still before them.
+    fn fresh(game: &Game) -> bool {
+        !game.stepped && !game.attacked
     }
 }
 
@@ -131,13 +173,76 @@ impl HauntScript for Dragon {
         })
     }
 
-    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
-        match (fight.winner, fight.loser) {
-            (Foe::Monster(_), Foe::Explorer(victim)) if game.held(victim, "antique_armor") > 0 => {
-                game.damage(victim, DamageKind::Physical, fight.margin.saturating_sub(5));
-                true
+    /// The Antique Armor takes 5 from a physical blow, the other Armor's share included.
+    fn reduce_attack(&self, game: &Game, victim: usize, kind: DamageKind, amount: u32) -> u32 {
+        if kind != DamageKind::Physical || !game.has_state(victim, ARMORED) {
+            return amount;
+        }
+        let other = game.party[victim].inventory.damage_reduction(kind);
+        amount.saturating_sub(5_u32.saturating_sub(other))
+    }
+
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        let mut actions = Vec::new();
+        if game.held(member, ARMOR) == 0 || !Self::fresh(game) {
+            return actions;
+        }
+        let armored = game.has_state(member, ARMORED);
+        if armored {
+            actions.push(HauntOption::new(DOFF, "Take off the armor (your turn)"));
+        } else if game.held(member, "armor") == 0 {
+            actions.push(HauntOption::new(DON, "Put on the armor (your turn)"));
+        }
+        for other in game.heroes() {
+            let near = other != member && game.room_of(other) == game.room_of(member);
+            if game.role(member) == Role::Hero && near {
+                actions.push(HauntOption::new(
+                    format!("{PASS}{other}"),
+                    format!("Give {} the armor (your turn)", game.name_of(other)),
+                ));
             }
-            _ => false,
+        }
+        actions
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        if id == DON {
+            game.add_state(member, ARMORED);
+        } else if id == DOFF {
+            game.remove_state(member, ARMORED);
+        } else if let Some(to) = id.strip_prefix(PASS).and_then(|s| s.parse().ok()) {
+            if !game.take_item(member, ARMOR) {
+                return;
+            }
+            game.remove_state(member, ARMORED);
+            game.grant(to, ARMOR);
+        } else {
+            return;
+        }
+        // It takes the whole turn.
+        game.moves_left = 0;
+        game.attacked = true;
+        game.end_turn_soon();
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let Some(damage) = key.strip_prefix(BURN).and_then(|s| s.parse::<u32>().ok()) else {
+            return;
+        };
+        match Self::fodder(game, member).get(option) {
+            Some((id, name)) => {
+                game.notice(format!("The {name} burns instead"));
+                game.take_item(member, id);
+                Self::burn(game, member, damage.saturating_sub(2));
+            }
+            None => game.damage(member, DamageKind::Physical, damage),
         }
     }
 

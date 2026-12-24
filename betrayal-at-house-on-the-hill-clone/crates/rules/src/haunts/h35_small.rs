@@ -1,5 +1,5 @@
-//! Haunt 35, Small Change. The Toy Airplane carries its pilot and passengers as they walk;
-//! its own speed and crashes are left out.
+//! Haunt 35, Small Change. The Toy Airplane stays on the ground the turn it is started,
+//! and from the pilot's next turn flies at its own speed, carrying those in it.
 
 use data::{Area, CardKind, Stat};
 use house::Pos;
@@ -26,12 +26,36 @@ const START: &str = "start_plane";
 const BOARD: &str = "board_plane";
 const FLY_OUT: &str = "fly_out";
 const STRUGGLE: &str = "struggle";
+/// Those aboard who cannot move themselves: all but a pilot in the air.
+const RIDING: &str = "riding";
+const PICK_UP: &str = "pick_up:";
+const CLIMB_OUT: &str = "leave_plane";
+const DOWN: &str = "fly_down";
+const UP: &str = "fly_up";
+const SWAT: &str = "swat_plane";
+/// Where the plane can go through the floor, and back.
+const SHAFTS: [(&str, &str); 2] = [
+    ("collapsed_room", "basement_landing"),
+    ("gallery", "ballroom"),
+];
+/// What is too big to matter to anyone so small.
+const TOO_BIG: [&str; 5] = [
+    "collapsed_room",
+    "mystic_elevator",
+    "gallery",
+    "gymnasium",
+    "vault",
+];
+const PLANE_SPEED: u32 = 5;
 
 #[derive(Default)]
 pub(super) struct Small {
     /// Which Cat has whom, and whether they have had their chance.
     caught: Vec<(u32, usize, bool)>,
     pilot: Option<usize>,
+    flying: bool,
+    /// Cats that have had their swipe at the plane this turn.
+    batted: Vec<u32>,
     /// Heroes the Cats have eaten.
     eaten: usize,
 }
@@ -70,6 +94,81 @@ impl Small {
         }
     }
 
+    /// Whether the member is in the air.
+    fn aloft(&self, game: &Game, member: usize) -> bool {
+        self.flying && game.has_state(member, ABOARD)
+    }
+
+    fn board(game: &mut Game, member: usize) {
+        game.add_state(member, ABOARD);
+        game.add_state(member, RIDING);
+    }
+
+    fn unboard(game: &mut Game, member: usize) {
+        game.remove_state(member, ABOARD);
+        game.remove_state(member, RIDING);
+    }
+
+    /// The plane comes down, and everyone in it is left standing where it lies.
+    fn crash(&mut self, game: &mut Game) {
+        self.flying = false;
+        self.pilot = None;
+        for member in 0..game.party.len() {
+            Self::unboard(game, member);
+        }
+        game.notice("The Toy Airplane is on the ground");
+    }
+
+    /// Takes the plane, and everyone in it, to another room.
+    fn carry(&self, game: &mut Game, to: Room, rng: &mut fastrand::Rng) {
+        Self::move_plane(game, to);
+        for passenger in game.in_state(ABOARD) {
+            if game.room_of(passenger) != Some(to) {
+                game.place_explorer(passenger, to, rng);
+            }
+        }
+    }
+
+    /// Whether the explorer has something that reaches to or from the air.
+    fn reaches(game: &Game, member: usize) -> bool {
+        game.held(member, "revolver") > 0 || game.held(member, "ring") > 0
+    }
+
+    /// A Cat in the plane's room tries to bat it out of the air, once a turn.
+    fn bat(&mut self, game: &mut Game, cat: u32, rng: &mut fastrand::Rng) {
+        let holding = self.caught.iter().any(|&(one, ..)| one == cat);
+        let there = game.monster_room(cat);
+        if !self.flying || holding || self.batted.contains(&cat) || there != Self::plane(game) {
+            return;
+        }
+        let Some(speed) = game
+            .monsters
+            .iter()
+            .find(|each| each.monster.token == cat && !each.monster.stunned)
+            .and_then(|each| each.kind.stat(Stat::Speed))
+        else {
+            return;
+        };
+        self.batted.push(cat);
+        if game.dice_roll(speed, rng) >= 7 {
+            self.crash(game);
+        }
+    }
+
+    /// Where the plane can go through the floor from this room.
+    fn shaft(game: &Game, at: Room) -> Option<(&'static str, Room)> {
+        let here = game.room_name(at.0, at.1);
+        SHAFTS.iter().find_map(|&(top, bottom)| {
+            if here == top {
+                Some((DOWN, game.house.find(bottom)?))
+            } else if here == bottom {
+                Some((UP, game.house.find(top)?))
+            } else {
+                None
+            }
+        })
+    }
+
     fn way_out(game: &Game, at: Room) -> bool {
         OUT.contains(&game.room_name(at.0, at.1).as_str())
             || game
@@ -88,8 +187,9 @@ impl Small {
 
 impl HauntScript for Small {
     fn setup(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
-        for hero in game.heroes() {
-            game.add_state(hero, "small");
+        // The traitor shrinks with everyone else.
+        for member in 0..game.party.len() {
+            game.add_state(member, "small");
         }
         if let Some((area, pos)) = game.house.find("entrance_hall") {
             game.spawn_haunt_monster("cat", area, pos, 1);
@@ -102,13 +202,37 @@ impl HauntScript for Small {
         }
     }
 
-    /// Each doorway counts as a space.
+    /// A pilot in the air moves at the plane's speed.
     fn speed(&self, game: &Game, member: usize, speed: u32) -> u32 {
-        if game.has_state(member, "small") && speed > 0 {
-            (speed / 2).max(1)
+        if self.pilot == Some(member) && self.aloft(game, member) {
+            PLANE_SPEED
         } else {
             speed
         }
+    }
+
+    /// Each doorway counts as a space, so a room is two of them.
+    fn step_surcharge(&self, game: &Game, member: usize, _at: Room) -> u32 {
+        u32::from(game.has_state(member, "small"))
+    }
+
+    fn monster_steps(&self, _game: &Game, _token: u32, steps: u32) -> u32 {
+        if steps > 0 { (steps / 2).max(1) } else { 0 }
+    }
+
+    fn stairs_roll(&self, game: &Game, member: usize) -> Option<(Stat, u32)> {
+        (game.has_state(member, "small") && !self.aloft(game, member)).then_some((Stat::Might, 3))
+    }
+
+    fn ignores_room(&self, game: &Game, member: usize, room: &str) -> bool {
+        (game.has_state(member, "small") && TOO_BIG.contains(&room))
+            || (self.aloft(game, member) && room == "chasm")
+    }
+
+    fn weapon_allowed(&self, game: &Game, foe: Foe, weapon: Option<&str>) -> bool {
+        let aloft = self.aloft(game, game.active)
+            || matches!(foe, Foe::Explorer(member) if self.aloft(game, member));
+        !aloft || weapon.is_some_and(|weapon| ["revolver", "ring"].contains(&weapon))
     }
 
     fn before_draw(
@@ -118,7 +242,7 @@ impl HauntScript for Small {
         _kind: CardKind,
         _rng: &mut fastrand::Rng,
     ) -> bool {
-        if game.role(member) != Role::Hero {
+        if !game.has_state(member, "small") {
             return false;
         }
         game.end_turn_soon();
@@ -134,9 +258,16 @@ impl HauntScript for Small {
         _weapon: Option<&str>,
     ) -> bool {
         match (attacker, defender) {
-            (Foe::Explorer(member), Foe::Explorer(_)) => game.role(member) == Role::Hero,
+            (Foe::Explorer(member), Foe::Explorer(other)) => {
+                game.role(member) == Role::Hero
+                    && (!(self.aloft(game, member) || self.aloft(game, other))
+                        || Self::reaches(game, member))
+            }
+            (Foe::Explorer(member), Foe::Monster(_)) => {
+                !self.aloft(game, member) || Self::reaches(game, member)
+            }
             (Foe::Monster(_), Foe::Explorer(member)) => {
-                !game.has_state(member, CAUGHT) && !game.has_state(member, ABOARD)
+                !game.has_state(member, CAUGHT) && !self.aloft(game, member)
             }
             _ => true,
         }
@@ -147,6 +278,10 @@ impl HauntScript for Small {
             (Foe::Monster(cat), Foe::Explorer(victim)) => {
                 self.caught.push((cat, victim, false));
                 game.add_state(victim, CAUGHT);
+                if self.pilot == Some(victim) {
+                    self.crash(game);
+                }
+                Self::unboard(game, victim);
                 Self::set_cat(game, cat, true);
                 game.notice(format!("The Cat has {}", game.name_of(victim)));
                 true
@@ -170,6 +305,14 @@ impl HauntScript for Small {
         _role: Role,
         _rng: &mut fastrand::Rng,
     ) {
+        if self.pilot == Some(member) {
+            if !self.flying {
+                self.flying = true;
+                game.remove_state(member, RIDING);
+                game.notice("The Toy Airplane takes off");
+            }
+            game.refresh_reach();
+        }
         if game.has_state(member, CAUGHT) {
             game.ask(
                 member,
@@ -214,7 +357,12 @@ impl HauntScript for Small {
     }
 
     /// The Cat swallows whom it still has after their chance.
-    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+    fn monster_moved(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+        self.bat(game, token, rng);
+    }
+
+    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+        self.batted.retain(|&cat| cat != token);
         let held = self
             .caught
             .iter()
@@ -226,6 +374,7 @@ impl HauntScript for Small {
             game.kill(member);
             Self::set_cat(game, cat, false);
         }
+        self.bat(game, token, rng);
     }
 
     fn on_enter_room(
@@ -236,23 +385,24 @@ impl HauntScript for Small {
         pos: Pos,
         rng: &mut fastrand::Rng,
     ) {
-        if self.pilot != Some(member) || !game.has_state(member, ABOARD) {
-            return;
-        }
-        Self::move_plane(game, (area, pos));
-        for passenger in game.in_state(ABOARD) {
-            if passenger != member {
-                game.place_explorer(passenger, (area, pos), rng);
-            }
+        if self.pilot == Some(member) && self.aloft(game, member) {
+            self.carry(game, (area, pos), rng);
         }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
         let mut actions = Vec::new();
-        if game.role(member) != Role::Hero || game.has_state(member, CAUGHT) {
+        if game.has_state(member, CAUGHT) {
             return actions;
         }
         let here = game.room_of(member);
+        if game.role(member) != Role::Hero {
+            if self.flying && here == Self::plane(game) && !game.attacked {
+                actions.push(HauntOption::new(SWAT, "Knock the plane down (Speed 5+)"));
+            }
+            return actions;
+        }
+        let aboard = game.has_state(member, ABOARD);
         match Self::plane(game) {
             None => {
                 if SHELVES.contains(&game.room_id_of(member).as_str()) && !game.acted(SEARCH) {
@@ -263,16 +413,36 @@ impl HauntScript for Small {
                 }
             }
             Some(plane) if here == Some(plane) => {
-                if self.pilot.is_none() && !game.acted(START) {
-                    actions.push(HauntOption::new(START, "Start the plane (Knowledge 4+)"));
-                } else if self.pilot.is_some() && !game.has_state(member, ABOARD) {
+                if self.pilot.is_none() {
+                    if !game.acted(START) {
+                        actions.push(HauntOption::new(START, "Start the plane (Knowledge 4+)"));
+                    }
+                } else if !self.flying && !aboard {
                     actions.push(HauntOption::new(BOARD, "Climb aboard"));
                 }
-                if game.has_state(member, ABOARD)
-                    && Self::way_out(game, plane)
-                    && game.moves_left > 0
-                    && Self::may_leave(game)
-                {
+                if aboard && !self.flying {
+                    actions.push(HauntOption::new(CLIMB_OUT, "Climb out"));
+                }
+                if self.pilot != Some(member) || !self.flying || game.moves_left == 0 {
+                    return actions;
+                }
+                for hero in game.heroes() {
+                    if !game.has_state(hero, ABOARD)
+                        && !game.has_state(hero, CAUGHT)
+                        && game.room_of(hero) == Some(plane)
+                    {
+                        actions.push(HauntOption::new(
+                            format!("{PICK_UP}{hero}"),
+                            format!("Pick up {} (Speed 4+)", game.name_of(hero)),
+                        ));
+                    }
+                }
+                match Self::shaft(game, plane) {
+                    Some((DOWN, _)) => actions.push(HauntOption::new(DOWN, "Fly down")),
+                    Some((id, _)) => actions.push(HauntOption::new(id, "Fly up")),
+                    None => {}
+                }
+                if Self::way_out(game, plane) && Self::may_leave(game) {
                     actions.push(HauntOption::new(FLY_OUT, "Fly out of the house"));
                 }
             }
@@ -294,19 +464,63 @@ impl HauntScript for Small {
             START => {
                 if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 4 {
                     self.pilot = Some(member);
-                    game.add_state(member, ABOARD);
+                    Self::board(game, member);
                 }
             }
-            BOARD => game.add_state(member, ABOARD),
-            FLY_OUT => game.finish(heroes_win("the heroes fly away")),
-            _ => {}
+            BOARD => Self::board(game, member),
+            CLIMB_OUT => {
+                if self.pilot == Some(member) {
+                    self.pilot = None;
+                }
+                Self::unboard(game, member);
+            }
+            DOWN | UP => {
+                let to = game
+                    .room_of(member)
+                    .and_then(|at| Self::shaft(game, at))
+                    .map(|(_, to)| to);
+                if let Some(to) = to {
+                    game.moves_left = game.moves_left.saturating_sub(1);
+                    self.carry(game, to, rng);
+                }
+            }
+            SWAT => {
+                game.attacked = true;
+                if game.trait_roll(member, Stat::Speed, 0, rng) >= 5 {
+                    self.crash(game);
+                }
+            }
+            FLY_OUT => {
+                game.moves_left = game.moves_left.saturating_sub(1);
+                game.finish(heroes_win("the heroes fly away"));
+            }
+            _ => {
+                let hero = id.strip_prefix(PICK_UP).and_then(|s| s.parse().ok());
+                let Some(hero) = hero else {
+                    return;
+                };
+                game.moves_left = game.moves_left.saturating_sub(1);
+                // Whoever aboard is quickest makes the grab.
+                let quickest = game
+                    .in_state(ABOARD)
+                    .into_iter()
+                    .max_by_key(|&each| game.party[each].stats.get(Stat::Speed).value());
+                let Some(quickest) = quickest else {
+                    return;
+                };
+                match game.trait_roll(quickest, Stat::Speed, 0, rng) {
+                    0 | 1 => self.crash(game),
+                    2 | 3 => game.notice("The grab misses"),
+                    _ => Self::board(game, hero),
+                }
+            }
         }
     }
 
     fn on_death(&mut self, game: &mut Game, member: usize) {
         self.release(game, member);
         if self.pilot == Some(member) {
-            self.pilot = None;
+            self.crash(game);
         }
     }
 

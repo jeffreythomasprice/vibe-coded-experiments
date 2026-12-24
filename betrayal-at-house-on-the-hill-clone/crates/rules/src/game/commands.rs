@@ -281,6 +281,8 @@ impl Game {
                     .map(|pos| (here.0, pos)),
             );
         }
+        let blown: Vec<(data::Area, house::Pos)> = rooms.iter().map(|&(a, p)| (a, p)).collect();
+        self.haunt_blast(&blown);
         // The explorers roll as a card of their own, one after another.
         let hit: Vec<usize> = (0..self.party.len())
             .filter(|&other| !self.party[other].dead)

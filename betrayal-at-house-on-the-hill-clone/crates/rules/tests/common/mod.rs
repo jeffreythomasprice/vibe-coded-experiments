@@ -32,6 +32,8 @@ pub fn table(
     }
     let omen = data.haunt_chart.omens.first().cloned().unwrap_or_default();
     game.begin_haunt(number, 0, &omen, "entrance_hall", &mut rng);
+    // Which is when what the setup asks is put.
+    game.step(&mut rng);
     let mut table = Table { game, rng };
     table.clear();
     Ok(table)

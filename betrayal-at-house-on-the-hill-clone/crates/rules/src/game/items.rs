@@ -18,6 +18,8 @@ pub enum Refused {
     NoSuchItem,
     #[error("only on your own turn")]
     NotYourTurn,
+    #[error("they can have no more of those")]
+    Barred,
 }
 
 impl Game {
@@ -46,7 +48,8 @@ impl Game {
             .get(self.active)
             .and_then(|member| member.inventory.get(serial))
             .ok_or(Refused::NoSuchItem)?;
-        if self.prevented_from_acting(self.active) {
+        let effects = self.effects_of(self.active);
+        if self.prevented_from_acting(self.active) || effects.no_items || effects.no_give {
             return Err(Refused::NotYourTurn);
         }
         piles::permits(Self::handling_of(item), Act::Trade)?;
@@ -65,6 +68,14 @@ impl Game {
             return Err(Refused::NobodyThere);
         }
         let from = self.active;
+        let barred = self
+            .party
+            .get(from)
+            .and_then(|member| member.inventory.get(serial))
+            .is_some_and(|item| !self.haunt_may_take(to, &item.id));
+        if barred {
+            return Err(Refused::Barred);
+        }
         let Some(item) = self
             .party
             .get_mut(from)
@@ -124,13 +135,25 @@ impl Game {
 
     /// Whether the active character can pick something up from the pile in their room.
     pub fn can_pick_up(&self) -> bool {
-        self.idle() && !self.pile_here().is_empty() && self.ledger.allows(Act::PickUp, &[]).is_ok()
+        self.idle()
+            && !self.effects_of(self.active).no_items
+            && !self.pile_here().is_empty()
+            && self.ledger.allows(Act::PickUp, &[]).is_ok()
     }
 
     /// Takes these places of the pile in the active character's room, once a turn.
     pub fn pick_up(&mut self, places: &[usize]) -> Result<(), Refused> {
         let at = self.room_of(self.active).ok_or(Refused::NoSuchItem)?;
+        if self.effects_of(self.active).no_items {
+            return Err(Refused::NotYourTurn);
+        }
         self.ledger.allows(Act::PickUp, &[])?;
+        let pile = self.floors.pile(&at);
+        for item in places.iter().filter_map(|&place| pile.get(place)) {
+            if !self.haunt_may_take(self.active, &item.id) {
+                return Err(Refused::Barred);
+            }
+        }
         let taken = self.floors.pick_up(&at, places);
         if taken.is_empty() {
             return Err(Refused::NoSuchItem);

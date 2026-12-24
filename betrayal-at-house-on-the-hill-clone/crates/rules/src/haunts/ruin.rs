@@ -26,9 +26,18 @@ fn ruined_id(game: &Game, id: &str) -> bool {
 
 /// Whether the standing room is next to a ruined one, with or without doors.
 pub(super) fn touches(game: &Game, id: &str, at: Room) -> bool {
+    near(game, id, at, false)
+}
+
+/// As [`touches`], but only through a door that meets one.
+pub(super) fn touches_by_door(game: &Game, id: &str, at: Room) -> bool {
+    near(game, id, at, true)
+}
+
+fn near(game: &Game, id: &str, at: Room, door: bool) -> bool {
     let beside = game.house.board(at.0).is_some_and(|board| {
         board
-            .adjacent(at.1, false)
+            .adjacent(at.1, door)
             .iter()
             .any(|&pos| game.is_closed((at.0, pos)))
     });

@@ -58,6 +58,8 @@ pub enum Key {
     EndTurn,
     /// Closes whatever is on top.
     Cancel,
+    /// Held by an unseen player to see themselves.
+    Peek,
 }
 
 impl Key {
@@ -216,6 +218,8 @@ pub(crate) struct Map {
     pub(crate) monster_looks: HashMap<String, PlayerCharacter>,
     /// The monster the view last went to.
     watched_monster: Option<u32>,
+    /// The view as it was before an unseen explorer's turn, to go back to.
+    view_before_unseen: Option<CameraController>,
 }
 
 impl Map {
@@ -259,6 +263,8 @@ impl Map {
             .collect::<Result<Vec<_>, MapError>>()?;
 
         let camera = CameraController::new(Layout::new(&game.house).content());
+        // The Girl waiting to be taken in is pictured by her card.
+        let girl = ("girl_token".to_owned(), table.resolve("icons/girl"));
         let mut map = Self {
             game,
             looks,
@@ -273,6 +279,9 @@ impl Map {
                     let sprite = table.resolve(&format!("icons/{}", icon.id));
                     (icon.id, sprite)
                 })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .chain([girl])
                 .collect(),
             views: BTreeMap::new(),
             cursor: None,
@@ -306,6 +315,7 @@ impl Map {
                 })
                 .collect(),
             watched_monster: None,
+            view_before_unseen: None,
         };
         map.add_views(table);
         map.apply_events();
@@ -360,6 +370,7 @@ impl Map {
         if self.game.card.is_none()
             && self.reading.is_none()
             && let Some(index) = self.look.take()
+            && !self.unseen(index)
         {
             self.glide_to_member(index);
         }
@@ -556,7 +567,7 @@ impl Map {
             Key::EndTurn => {}
             Key::Cancel if !repeat => self.cancel(rng),
             Key::Cancel => {}
-            Key::Left | Key::Right | Key::Up | Key::Down => {
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Peek => {
                 self.held.insert(key);
             }
         }
@@ -691,7 +702,10 @@ impl Map {
         }
         if let Some(index) = self.portrait_at(cursor, viewport) {
             self.pinned = Some(index);
-            self.look_at(index, viewport);
+            // Going to the unseen would show where they are.
+            if !self.hidden_now(index) {
+                self.look_at(index, viewport);
+            }
             return true;
         }
         let held = self.pinned.take().is_some();
@@ -2088,6 +2102,24 @@ counters = [{ id = "task", name = "Task" }]
             Some(&format!("Alien (#{number})")),
             "{text:?}"
         );
+        assert!(
+            !text.iter().any(|line| line.contains("Music Box")),
+            "{text:?}"
+        );
+        map.game.grant(0, "music_box_card");
+        let inventory = &mut map.game.party[0].inventory;
+        let serial = inventory
+            .items()
+            .iter()
+            .find(|item| item.id == "music_box_card")
+            .map(cards::Item::serial)
+            .ok_or("no Music Box")?;
+        inventory.toggle(serial);
+        let text = hover_at(map, world);
+        assert!(
+            text.iter().any(|line| line.contains("Music Box")),
+            "{text:?}"
+        );
 
         for index in 0..map.game.party.len() {
             let member = &map.game.party[index];
@@ -2100,6 +2132,68 @@ counters = [{ id = "task", name = "Task" }]
                 "{text:?}"
             );
         }
+        Ok(())
+    }
+
+    /// Ends turns until it is the member's, putting away whatever covers come up.
+    fn turn_of(map: &mut Map, member: usize, rng: &mut fastrand::Rng) -> Result<(), &'static str> {
+        for _ in 0..map.game.party.len() {
+            if map.game.active == member {
+                return Ok(());
+            }
+            map.sheets.clear();
+            map.game.end_turn(rng);
+            map.apply_events();
+        }
+        (map.game.active == member)
+            .then_some(())
+            .ok_or("the turn never came")
+    }
+
+    #[test]
+    fn an_unseen_turn_shows_nothing_until_peeked_and_leaves_no_view_behind() -> TestResult {
+        let mut game = three_players()?;
+        let (_, _, rng, map) = &mut game;
+        // Haunt 41 makes its revealer invisible.
+        map.game.begin_haunt(41, 0, "bite", "entrance_hall", rng);
+        map.apply_events();
+        let traitor = map.game.traitor().ok_or("no traitor")?;
+        assert!(map.unseen(traitor));
+        let before = (traitor + map.game.party.len() - 1) % map.game.party.len();
+        turn_of(map, before, rng)?;
+        map.sheets.clear();
+        // Long enough for the view to finish gliding to them.
+        map.update(10.0, VIEWPORT, rng);
+        assert!(map.hidden_now(traitor));
+        let view = map.camera().center;
+
+        turn_of(map, traitor, rng)?;
+        map.sheets.clear();
+        map.update(1.0, VIEWPORT, rng);
+        assert!(map.veiled() && map.hidden_now(traitor));
+        assert_eq!(map.camera().center, view, "the view did not go to them");
+        assert!(map.action_buttons(VIEWPORT).is_empty());
+        assert!(
+            map.status_text().contains("hold P"),
+            "{}",
+            map.status_text()
+        );
+
+        map.key(Key::Peek, true, false, VIEWPORT, rng);
+        assert!(!map.veiled() && !map.hidden_now(traitor));
+        map.key(Key::Peek, false, false, VIEWPORT, rng);
+        assert!(map.veiled());
+
+        // Wherever they leave the view, it goes back, behind a cover.
+        map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
+        map.camera.center_on(view + Vec2::splat(ROOM), VIEWPORT);
+        map.game.end_turn(rng);
+        map.apply_events();
+        assert_eq!(map.camera().center, view);
+        assert!(matches!(
+            map.sheets.front(),
+            Some(crate::sheet_view::Sheet::Cover { .. })
+        ));
         Ok(())
     }
 

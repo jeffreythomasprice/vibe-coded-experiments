@@ -105,7 +105,9 @@ impl Game {
                         .is_some_and(|at| !rt.done_rooms.contains(&(action.id.clone(), at)))
             }
             ActionDefOnce::Game => {
-                !rt.done_actions.contains(&action.id) && !rt.acted_this_turn.contains(&action.id)
+                !rt.done_actions.contains(&action.id)
+                    && !rt.acted_this_turn.contains(&action.id)
+                    && (action.roll.is_none() || !self.attempts.made(TASK))
             }
         }
     }
