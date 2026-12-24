@@ -44,6 +44,8 @@ pub struct Options {
     pub work: PathBuf,
     /// Scans (counted from 1) whose detected turn is wrong: turn them the other way.
     pub flip: Vec<u32>,
+    /// Scans (counted from 1) to leave out of the clean book.
+    pub skip: Vec<u32>,
     pub quality: u8,
 }
 
@@ -63,6 +65,13 @@ pub fn run(pdf: &Path, options: &Options) -> Result<()> {
             reason: format!("expected a front cover, pages and a back cover, found {count} pages"),
         });
     }
+    if options.skip.iter().any(|&s| s <= 1 || s >= count) {
+        return Err(Error::Book {
+            path: pdf.to_path_buf(),
+            reason: format!("cannot skip a cover (scans 1 and {count}) or a scan beyond them"),
+        });
+    }
+    let kept: Vec<u32> = (1..=count).filter(|s| !options.skip.contains(s)).collect();
     let stem = pdf.file_stem().and_then(|s| s.to_str()).unwrap_or("book");
     let work = options.work.join(stem);
     create_dir(&work)?;
@@ -70,7 +79,7 @@ pub fn run(pdf: &Path, options: &Options) -> Result<()> {
 
     // Pass one: measure every scan.
     let mut measures = Vec::new();
-    for page in 1..=count {
+    for &page in &kept {
         let img = scan.page_image(page)?.to_rgb8();
         let m = if page == 1 || page == count {
             measure_cover(&img)
@@ -86,7 +95,7 @@ pub fn run(pdf: &Path, options: &Options) -> Result<()> {
     for (i, m) in measures.iter().flatten().enumerate() {
         if m.width.abs_diff(width) > STRAY || m.height.abs_diff(height) > STRAY {
             tracing::warn!(
-                scan = i + 1,
+                scan = kept[i],
                 measured = format!("{}x{}", m.width, m.height),
                 "differs from the page size; check its overlay"
             );
@@ -101,19 +110,20 @@ pub fn run(pdf: &Path, options: &Options) -> Result<()> {
         h: height,
     };
     let mut pages = Vec::new();
-    for page in 1..=count {
+    for &page in &kept {
         let raw = scan.page_image(page)?.to_rgb8();
         let cut = cut(&raw, width, height);
         let detected = detect_turn(&cut, &work, page);
         let flipped = options.flip.contains(&page);
         let upside_down = detected ^ flipped;
-        tracing::info!(page, upside_down, detected, flipped, "scan");
+        let number = pages.len() + 1;
+        tracing::info!(page, number, upside_down, detected, flipped, "scan");
         let upright = if upside_down {
             imageops::rotate180(&cut)
         } else {
             cut
         };
-        save(&upright, &work.join(format!("page-{page:02}.png")))?;
+        save(&upright, &work.join(format!("page-{number:02}.png")))?;
         save(
             &detect::overlay(&DynamicImage::ImageRgb8(raw), &[crop]),
             &work.join(format!("overlay-{page:02}.png")),
@@ -128,7 +138,7 @@ pub fn run(pdf: &Path, options: &Options) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let out = options.clean.join(format!("{stem}.pdf"));
     write_pdf(&out, &jpegs, (width, height))?;
-    tracing::info!(path = %out.display(), pages = count, "wrote clean PDF");
+    tracing::info!(path = %out.display(), pages = kept.len(), "wrote clean PDF");
     Ok(())
 }
 

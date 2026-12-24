@@ -3,13 +3,10 @@ in flight:
 
 todo:
 
-review
-assets/scans/clean/book-core.pdf
+read and make sure we support all game mechanics
 assets/scans/ocr/book-core.md
-
-
-OCR assets/scans/raw/book-secrets-of-survival.pdf, use SCANS.md
-OCR assets/scans/raw/book-traitors-tome.pdf, use SCANS.md
+assets/scans/ocr/book-secrets-of-survival.md
+assets/scans/ocr/book-traitors-tome.md
 
 
 I'd like to replace all the existing events in data.toml with assets/scans/ocr/cards-event.toml
@@ -43,3 +40,10 @@ for items or omens show what character got those things, and where they are now
 
 undo/redo on top of the event log
 only if debug/cheat mode is enabled?
+
+
+keep track of players as well as characters
+different players control different characters?
+shared-screen, multiple players on one computer
+network play, multiple players across multiple computers
+when multiple players are at the same screen give a warning before giving private info, like haunt details to others can look away

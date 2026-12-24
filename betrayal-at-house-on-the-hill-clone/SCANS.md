@@ -30,12 +30,13 @@ looking at a few pages (`pdftoppm -r 40 -png raw.pdf build/t`):
 ### Stage 1: clean pages
 
 ```bash
-cargo run --release -p scan-crop -- book assets/scans/raw/book-core.pdf [--flip N,M] [--quality 90]
+cargo run --release -p scan-crop -- book assets/scans/raw/book-core.pdf [--flip N,M] [--skip N,M] [--quality 90]
 ```
 
 Writes `assets/scans/clean/<name>.pdf` (one upright, cropped page per page, all one size) and,
 in `build/scans/<name>/`, `page-NN.png`, `overlay-NN.png` (the raw scan with the crop box) and
-`contact.png` (all pages at a glance).
+`contact.png` (all pages at a glance). `page-NN.png` is numbered by clean page (as `ocr` does),
+`overlay-NN.png` by scan.
 
 How it works (`tools/scan-crop/src/book.rs`):
 
@@ -48,7 +49,9 @@ How it works (`tools/scan-crop/src/book.rs`):
    its page a different size. Scans that stray more than 24 px are reported: look at their overlay.
 3. **Cut** the box from the corner, padding with white if a scan is short.
 4. **Turn:** tesseract's orientation detection (`--psm 0`) on the cut page decides whether it is
-   upside down. Low confidence (covers) means "leave as is". `--flip` turns the ones it gets wrong.
+   upside down. Low confidence (covers) means "leave as is". `--flip` turns the ones it gets wrong (by scan number). Tesseract is often unsure on pages that
+   are mostly picture, short or sparse: check every page in `contact.png`, there can be many to flip.
+   `--skip` leaves out scans that are repeats (*Secrets of Survival* has pages 28-29 scanned twice).
 5. **Write** the PDF with `lopdf` (one JPEG per page, 72/300 pt per pixel).
 
 **Always look at `contact.png`**, then overlays of the covers, a few pages, and any reported ones.
@@ -65,7 +68,8 @@ text but gets the order of columns, sidebars and diagrams wrong, so the draft is
 read each `page-NN.png` beside its draft and write `assets/scans/ocr/<name>.md`, by eye. Conventions
 (also in the file's header):
 
-- A page marker (an HTML comment `page N`) before each page; the front cover is page 1.
+- A page marker (an HTML comment `page N`) before each page; the front cover is page 1. Where the
+  printed number differs, add it: `page 4 (printed Haunt 1)`.
 - Headings follow the book's. Text in reading order: left column, then right; a sidebar where it sits.
 - Boxed sidebars and examples are `>` blockquotes. Charts are markdown tables.
 - Pictures are `[diagram: ...]` with their labels kept. Symbols are `[icon]`.

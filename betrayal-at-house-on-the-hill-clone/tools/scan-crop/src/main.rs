@@ -51,6 +51,10 @@ enum Command {
         /// Scans, counted from 1, whose detected turn is wrong: turns them the other way.
         #[arg(long, value_delimiter = ',')]
         flip: Vec<u32>,
+        /// Scans, counted from 1, to leave out (e.g. ones scanned twice). The covers are the
+        /// first and last scan and cannot be left out.
+        #[arg(long, value_delimiter = ',')]
+        skip: Vec<u32>,
         /// JPEG quality of the pages in the clean PDF.
         #[arg(long, default_value_t = 90)]
         quality: u8,
@@ -100,6 +104,7 @@ fn run(args: Args) -> Result<()> {
             clean,
             work,
             flip,
+            skip,
             quality,
         } => book::run(
             &pdf,
@@ -107,6 +112,7 @@ fn run(args: Args) -> Result<()> {
                 clean,
                 work,
                 flip,
+                skip,
                 quality,
             },
         ),
