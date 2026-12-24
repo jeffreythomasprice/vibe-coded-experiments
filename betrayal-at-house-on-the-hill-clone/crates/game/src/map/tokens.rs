@@ -190,16 +190,17 @@ impl Map {
         }
     }
 
-    /// Whether a monster is drawn as a figure rather than as a numbered marker.
+    /// Whether a monster is drawn as a figure rather than as a numbered marker. It may
+    /// share the look of another haunt's monster just by having the same id.
     fn has_figure(&self, monster: &MonsterToken) -> bool {
         if monster.twin_of.is_some() {
             return true;
         }
-        let def = self.game.haunt_def().and_then(|def| {
-            let id = monster.kind.def.as_ref()?;
-            def.monsters.iter().find(|each| &each.id == id)
-        });
-        def.is_some_and(|def| def.art.is_some() || def.appearance.is_some())
+        self.art_of(monster).is_some_and(|art| {
+            let defs = self.game.data.haunt_defs.iter();
+            defs.flat_map(|def| &def.monsters)
+                .any(|each| each.appearance.is_some() && each.art_id() == art)
+        })
     }
 
     /// Where the number of each living monster goes. Those with no figure are side by side

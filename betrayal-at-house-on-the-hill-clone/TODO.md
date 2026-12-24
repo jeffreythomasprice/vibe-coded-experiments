@@ -1,19 +1,15 @@
 in flight:
 
-
-todo:
-
-make sure all items, events, omens, mob sprites, etc. have art
-make sure in general that there are no missing sprites for anything
-ideally monster mobs have similar movement mechanics as players, so they need idle and movement sprites too
-
-
 notes from when we implemented the haunts:
   Where it differs from the books or the plan
   - Many haunts have a simplification, marked ⚠️  in RULES.md. For example, haunts 18 and 22 pick which rooms collapse or burn, and haunt 34 uses a roll table I made up for taking keys.
   - Secrecy relies on people not looking at the shared screen. An invisible traitor's figure is hidden, but the outlines of rooms they can reach still show where they are.
   - Hovering over a monster doesn't show its stats, and the only status mark on monsters is "stunned".
 
+How much of these are still true, and what could we do to resolve any issues found.
+
+
+todo:
 
 event log
 view all cards drawn, dice rolls and their results, items or omens gained or lost, etc.

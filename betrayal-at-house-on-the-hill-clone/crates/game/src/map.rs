@@ -2104,6 +2104,24 @@ counters = [{ id = "task", name = "Task" }]
     }
 
     #[test]
+    fn a_monster_with_a_borrowed_look_is_tagged_as_a_figure() -> TestResult {
+        let mut game = three_players()?;
+        let (_, _, rng, map) = &mut game;
+        // Haunt 10's zombies are drawn as haunt 21's, which have the same id.
+        map.game.begin_haunt(10, 0, "bite", "entrance_hall", rng);
+        map.apply_events();
+        map.sheets.clear();
+        let at = look_into_the_hall(map)?;
+        map.game.spawn_haunt_monster("zombie", at.0, at.1, 1);
+        map.update(0.0, VIEWPORT, rng);
+
+        let tags = map.monster_tags(VIEWPORT);
+        assert!(!tags.is_empty());
+        assert!(tags.iter().all(|tag| tag.spot.is_some()));
+        Ok(())
+    }
+
+    #[test]
     fn what_a_room_holds_is_pictured_there_and_explained() -> TestResult {
         let mut game = three_players()?;
         assert!(game.3.wall_markers(VIEWPORT).is_empty());
