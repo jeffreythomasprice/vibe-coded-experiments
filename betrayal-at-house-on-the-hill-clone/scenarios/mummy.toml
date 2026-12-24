@@ -1,0 +1,58 @@
+#:schema ../schemas/scenario.schema.json
+# Haunt 1, The Mummy Walks: the reference scenario. SIMULATE.md explains every field.
+#
+#   cargo run --profile simulate -p simulate -- scenarios/mummy.toml
+#   cargo run --profile simulate -p simulate -- scenarios/mummy.toml --seed 3
+name = "The Mummy Walks, with the studies in play"
+
+# Seeds `seed` to `seed + seeds - 1` are played, each a different game.
+seed = 1
+seeds = 40
+# A game still going after this many moves of the haunt is given up on.
+max_moves = 2000
+# Moves of exploring before the haunt. From 40 to 200, by the seed, if left out.
+warm_up = 40
+
+# Built before anything else. The true name can be found in either.
+rooms = ["library", "research_laboratory"]
+
+[haunt]
+number = 1
+# Whoever starts it, who is given the omen. Haunt 1's traitor is picked from there.
+revealer = "ox_bellows"
+# `omen` and `room` are left to the chart. The revealer stands in that room.
+
+# Those who play, in the order they sit. `players` could be given instead of, or as well
+# as, naming them.
+[[characters]]
+id = "ox_bellows"
+# Cards, taken out of their decks, and the haunt's own items.
+items = ["axe"]
+# Values printed on the character's track.
+stats = { might = 5 }
+
+[[characters]]
+id = "zoe_ingstrom"
+# The room they are in as the haunt starts.
+at = "library"
+
+[[characters]]
+id = "father_rhinehardt"
+
+# What is so in every game once the haunt has begun.
+[expect.start]
+traitor = "ox_bellows"
+monsters = { mummy = 1 }
+counters = { name = 0, spell = 0 }
+
+# What comes of the games taken together. Players move at random, so ask for what happens
+# often enough, not for how often a side should win.
+[expect]
+# Percentage of games that end with a winner.
+finished = 90
+# `heroes_win` and `traitor_wins`: at least this many games.
+traitor_wins = 20
+# Ways of winning that are each seen at least once, as the summary words them.
+reasons = ["every hero is dead", "the Mummy takes its bride"]
+# Counters that get this high in at least one game.
+counters_reached = { name = 1 }

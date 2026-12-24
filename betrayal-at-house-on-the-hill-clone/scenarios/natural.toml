@@ -1,0 +1,9 @@
+#:schema ../schemas/scenario.schema.json
+# Whole games from the first turn: with no `[haunt]`, the omens drawn and the haunt roll
+# decide which haunt begins, and when.
+name = "Games from the start"
+seeds = 8
+players = 4
+
+[expect]
+finished = 75

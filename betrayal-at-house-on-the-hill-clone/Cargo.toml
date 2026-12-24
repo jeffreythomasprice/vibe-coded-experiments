@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/atlas-pack", "tools/room-preview", "tools/scan-crop", "tools/sprites"]
+members = ["crates/*", "tools/atlas-pack", "tools/room-preview", "tools/scan-crop", "tools/simulate", "tools/sprites"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 atlas = { path = "crates/atlas" }
+autoplay = { path = "crates/autoplay" }
 camera = { path = "crates/camera" }
 cards = { path = "crates/cards" }
 data = { path = "crates/data" }
@@ -51,6 +52,11 @@ winit = "0.30"
 
 # The random-play tests run thousands of turns, which takes too long unoptimised.
 [profile.test]
+opt-level = 2
+
+# For the simulator: fast, but overflow checks and debug assertions still panic.
+[profile.simulate]
+inherits = "dev"
 opt-level = 2
 
 [profile.release]

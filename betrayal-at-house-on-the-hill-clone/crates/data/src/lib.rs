@@ -402,6 +402,23 @@ mod tests {
     }
 
     #[test]
+    fn every_token_says_what_it_is_and_figures_have_art() -> Result<(), ParseError> {
+        let data = real()?;
+        let art = data.monster_art();
+        for token in data.every_token() {
+            assert!(token.text.is_some(), "{} has no text", token.id);
+            if token.shown == TokenShown::Figure {
+                assert!(
+                    art.iter().any(|art| art.id == token.art_id()),
+                    "{}",
+                    token.id
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rooms_only_name_what_exists() -> Result<(), ParseError> {
         let data = real()?;
         let texture = |id: &str, surfaces: &[Surface]| {

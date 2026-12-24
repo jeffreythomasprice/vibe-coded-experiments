@@ -3,6 +3,9 @@
 use crate::piles::ItemLedger;
 use crate::roll::Attempts;
 
+/// The fewest explorers the rulebook plays with.
+pub const MIN_PLAYERS: usize = 3;
+
 /// The day of the year of a birthday written as the characters' data has it, such as
 /// "February 14th". Leap days are not told apart: February 29th counts as March 1st.
 pub fn birthday(text: &str) -> Option<u32> {

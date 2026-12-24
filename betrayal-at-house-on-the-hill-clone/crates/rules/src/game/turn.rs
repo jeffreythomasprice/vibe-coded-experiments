@@ -68,9 +68,11 @@ impl Game {
                     let active = self.active;
                     self.drop_adjacent(active, area, pos, rng);
                 }
-                // An omen drawn this turn is followed by the haunt roll.
+                // An omen drawn this turn is followed by the haunt roll, which the turn
+                // waits on.
                 if self.revealed_omen.is_some() {
-                    self.haunt_roll(rng);
+                    self.open_haunt_roll(rng);
+                    continue;
                 }
                 self.next_turn(rng);
             } else if !waiting && self.must_attack && self.attacking.is_none() && self.can_attack()
@@ -89,7 +91,7 @@ impl Game {
     }
 
     /// Passes the turn to the next who is alive.
-    fn next_turn(&mut self, rng: &mut fastrand::Rng) {
+    pub(super) fn next_turn(&mut self, rng: &mut fastrand::Rng) {
         self.haunt_turn_end(rng);
         if self.is_over() {
             return;

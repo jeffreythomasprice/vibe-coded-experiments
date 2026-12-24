@@ -53,11 +53,15 @@ impl Game {
             return Vec::new();
         }
         let here = self.room_of(self.active);
-        self.reach
+        let mut rooms: Vec<(Area, Pos)> = self
+            .reach
             .keys()
             .copied()
             .filter(|&(area, pos)| Some((area, pos)) != here && self.move_cost(area, pos).is_some())
-            .collect()
+            .collect();
+        // So that a seeded generator always picks the same.
+        rooms.sort_unstable();
+        rooms
     }
 
     /// Every empty position the active character could open onto now.

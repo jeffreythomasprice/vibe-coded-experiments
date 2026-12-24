@@ -100,7 +100,7 @@ impl Map {
     }
 
     /// The traitor everyone knows of.
-    fn known_traitor(&self) -> Option<usize> {
+    pub(super) fn known_traitor(&self) -> Option<usize> {
         let haunt = self.game.haunt.as_ref()?;
         haunt.traitor.filter(|_| !haunt.hidden)
     }

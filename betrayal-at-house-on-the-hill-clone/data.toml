@@ -3430,6 +3430,7 @@ blocks_sight = true
 
 [[tokens]]
 id = "skeletons_token"
+shown = "floor"
 name = "Skeletons"
 icon = "A little heap of yellowed bones."
 text = "Once during an explorer's turn, that explorer can attempt a Sanity roll to search the Skeletons."
@@ -3463,6 +3464,7 @@ use = { trigger = "use", roll = 2, prompt = "Open the Closet", outcomes = [
 
 [[tokens]]
 id = "safe_token"
+shown = "floor"
 name = "Safe"
 icon = "A small black iron safe with a combination dial."
 text = "Once during an explorer's turn, that explorer can attempt a Knowledge roll to open the Safe."
@@ -3524,6 +3526,7 @@ paired = true
 
 [[tokens]]
 id = "below_collapsed_room_token"
+shown = "floor"
 name = "Below Collapsed Room"
 icon = "A pile of rubble and broken beams."
 text = "Marks the room that the Collapsed Room's hole opens into."
@@ -3536,6 +3539,7 @@ text = "Put on the Vault once it has been opened."
 
 [[tokens]]
 id = "item_pile_token"
+shown = "floor"
 name = "Item Pile"
 icon = "A little heap of dropped odds and ends."
 text = "Items dropped in a room. Anyone in the room can pick them up."
@@ -9406,7 +9410,7 @@ counters = [
 monsters = [
     { id = "mummy", appearance = "An ancient mummy wrapped head to foot in frayed tan linen bandages, a few loose strips hanging from the arms, two glowing amber eyes in a dark slit.", name = "Mummy", carries = true, immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 8 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }] },
 ]
-tokens = [{ id = "sarcophagus_token", name = "Sarcophagus", icon = "An ancient Egyptian golden sarcophagus standing open." }]
+tokens = [{ id = "sarcophagus_token", name = "Sarcophagus", shown = "floor", text = "The Mummy's coffin, where its true name can be sought.", icon = "An ancient Egyptian golden sarcophagus standing open." }]
 
 [[haunt_defs.actions]]
 id = "find_name"
@@ -9900,7 +9904,7 @@ monsters = [
     { id = "cat", appearance = "A black cat on all four legs with bright yellow eyes and an arched back, tail raised.", name = "Cat", moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 2 } }] },
 ]
 tokens = [
-    { id = "root_token", name = "Mandrake Root", icon = "A gnarled mandrake root with a little face." },
+    { id = "root_token", name = "Mandrake Root", shown = "floor", text = "A mandrake that a hero can dig up.", icon = "A gnarled mandrake root with a little face." },
 ]
 states = [
     { id = "frog", name = "Frog", text = "A Frog can not attack, draw cards or discover rooms.", no_attack = true, no_draw = true, no_discover = true },
@@ -9954,7 +9958,7 @@ monsters = [
     { id = "alien", appearance = "A grey-green alien with a large bulbous head, huge black almond eyes, thin body in a silver suit, long fingers.", name = "Alien", immune_to = [{ kind = "stat", stat = "speed" }], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "might", value = { kind = "fixed", value = 6 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
-    { id = "spaceship_token", name = "Spaceship", icon = "A small gleaming flying saucer with a ring of lights." },
+    { id = "spaceship_token", name = "Spaceship", shown = "floor", text = "The aliens' ship, which the heroes can damage.", icon = "A small gleaming flying saucer with a ring of lights." },
 ]
 states = [
     { id = "controlled", name = "Controlled", text = "An Alien moves you toward the Spaceship.", no_move = true, no_attack = true, no_act = true, no_draw = true, no_discover = true },
@@ -10022,7 +10026,7 @@ monsters = [
     { id = "specter", appearance = "A dark specter, a floating hooded shadow of charcoal grey with no face but two white eyes and long wispy arms.", name = "Specter", attacked_with = ["sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
-    { id = "specter_token", name = "Waiting Specter", icon = "A face down pale purple spirit shape pressing against a window pane." },
+    { id = "specter_token", name = "Waiting Specter", text = "A Specter waits outside this window to be let in.", icon = "A face down pale purple spirit shape pressing against a window pane." },
 ]
 
 [[haunt_defs.actions]]
@@ -10111,7 +10115,7 @@ monsters = [
     { id = "nightmare", appearance = "A nightmare creature, a lanky black shadow beast with too many teeth, glowing red eyes, long clawed arms and smoky edges.", name = "Nightmare", moves = "auto", stats = [{ stat = "speed", value = { kind = "fixed", value = 5 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
 ]
 tokens = [
-    { id = "escape_token", name = "Used way out", icon = "A shattered window with curtains blowing out." },
+    { id = "escape_token", name = "Used way out", text = "A Nightmare got out this way; no other can.", icon = "A shattered window with curtains blowing out." },
 ]
 states = [
     { id = "asleep", name = "Asleep", text = "Your body sleeps.", no_move = true, no_attack = true, no_act = true, no_draw = true, no_discover = true },
@@ -10125,7 +10129,7 @@ monsters = [
     { id = "cat", name = "Cat", stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 7 } }, { stat = "sanity", value = { kind = "fixed", value = 5 } }, { stat = "knowledge", value = { kind = "fixed", value = 5 } }] },
 ]
 tokens = [
-    { id = "plane_token", name = "Toy Airplane", icon = "A small red toy airplane with a wind-up propeller." },
+    { id = "plane_token", name = "Toy Airplane", shown = "floor", text = "The toy airplane that shrunken explorers can fly.", icon = "A small red toy airplane with a wind-up propeller." },
 ]
 states = [
     { id = "small", name = "Small", text = "You move half as far and can not draw cards.", unslowed = false },
@@ -10163,7 +10167,7 @@ monsters = [
     { id = "poltergeist", appearance = "A poltergeist, a small whirlwind of pale green mist with a mischievous face, small household objects such as a cup and a book swirling around it.", sways = true, name = "Poltergeist", carries = true, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
 ]
 tokens = [
-    { id = "lit_token", name = "Burning Candle", icon = "A lit white candle with a tall flame on the floor." },
+    { id = "lit_token", name = "Burning Candle", shown = "floor", text = "A candle lit for the exorcism.", icon = "A lit white candle with a tall flame on the floor." },
 ]
 items = [
     { id = "candle_stub", name = "Candle", text = "For the exorcism.", icon = "A short stubby wax candle." },
@@ -10279,6 +10283,9 @@ states = [
 items = [
     { id = "key", name = "Key", text = "It takes two to open a collar.", icon = "A small brass key with a loop handle." },
 ]
+tokens = [
+    { id = "key_token", name = "Hidden Key", text = "A Key is hidden here.", icon = "A small brass key half hidden under a lifted floorboard." },
+]
 
 [[haunt_defs]]
 number = 39
@@ -10327,7 +10334,7 @@ counters = [
     { id = "ritual", name = "Ritual rolls", min = 0 },
 ]
 tokens = [
-    { id = "ritual_token", name = "Ritual Mark", icon = "A chalk sigil ringed with stubs of candles." },
+    { id = "ritual_token", name = "Ritual Mark", shown = "floor", text = "Part of the ritual has been done here.", icon = "A chalk sigil ringed with stubs of candles." },
 ]
 
 [[haunt_defs]]
@@ -10342,7 +10349,7 @@ monsters = [
     { id = "astral_spirit", appearance = "An astral spirit, a glowing pale gold floating figure with a smooth featureless face and trailing ribbons of light, no feet.", name = "Astral Spirit", passes_walls = true, attacks = true, attacked_with = ["knowledge", "sanity"], stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }, { stat = "sanity", value = { kind = "fixed", value = 6 } }, { stat = "knowledge", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
-    { id = "body_token", name = "Unconscious Body", icon = "A sleeping person slumped on the floor." },
+    { id = "body_token", name = "Unconscious Body", shown = "floor", text = "The body of a hero whose Soul is out of it.", icon = "A sleeping person slumped on the floor." },
 ]
 states = [
     { id = "soul", name = "Soul", text = "A disembodied Soul: you fight with Knowledge or Sanity.", no_discover = true, no_draw = true },
@@ -10453,8 +10460,8 @@ counters = [
     { id = "thrown", name = "Ingredients thrown", min = 0 },
 ]
 tokens = [
-    { id = "blob_token", name = "Blob", icon = "A heaving mound of orange slime." },
-    { id = "spent_token", name = "Searched", icon = "An emptied drawer pulled out of a cabinet." },
+    { id = "blob_token", name = "Blob", shown = "floor", text = "The Blob covers this room; anyone caught in it becomes part of it.", icon = "A heaving mound of orange slime." },
+    { id = "spent_token", name = "Searched", text = "Nothing more can be found here.", icon = "An emptied drawer pulled out of a cabinet." },
 ]
 states = [
     { id = "blob_person", name = "Blob Person", text = "You are part of the Blob.", no_attack = true, no_act = true, no_draw = true, no_discover = true },
@@ -10468,7 +10475,7 @@ number = 31
 name = "Airborne"
 script = true
 tokens = [
-    { id = "spent_token", name = "Searched", icon = "An emptied drawer pulled out of a cabinet." },
+    { id = "spent_token", name = "Searched", text = "A parachute has already been found here.", icon = "An emptied drawer pulled out of a cabinet." },
 ]
 items = [
     { id = "parachute", name = "Parachute", text = "You can carry only one.", icon = "A folded olive green parachute pack with straps." },
@@ -10485,7 +10492,7 @@ counters = [
     { id = "spoiled", name = "Controls spoiled", min = 0 },
 ]
 tokens = [
-    { id = "spent_token", name = "Tampered controls", icon = "A tangle of cut wires and bent brass keys." },
+    { id = "tampered_token", name = "Tampered controls", text = "The controls here have been spoiled.", icon = "A tangle of cut wires and bent brass keys." },
 ]
 
 [[haunt_defs]]
@@ -10510,7 +10517,7 @@ counters = [
     { id = "dazed", name = "Statue dazed", show = false },
 ]
 tokens = [
-    { id = "statue_token", name = "Statue", icon = "A tall stone statue with one hand held out." },
+    { id = "statue_token", name = "Statue", shown = "floor", text = "The Statue, which can be offered what it holds out its hand for.", icon = "A tall stone statue with one hand held out." },
 ]
 states = [
     { id = "undefeatable", name = "Undefeatable", text = "Nothing harms you.", no_physical = true, no_mental = true, floor = true },
@@ -10532,8 +10539,8 @@ monsters = [
     { id = "freak", appearance = "A cannibal freak, a squat heavy man with a lopsided bald head, filthy leather apron over bare arms, crooked teeth, holding a cleaver.", name = "Cannibal Freak", moves = "auto", defeat = { kind = "kill" }, stats = [{ stat = "speed", value = { kind = "fixed", value = 2 } }, { stat = "might", value = { kind = "fixed", value = 4 } }, { stat = "sanity", value = { kind = "fixed", value = 4 } }] },
 ]
 tokens = [
-    { id = "victim_token", name = "Victim", icon = "A terrified person in a torn nightshirt." },
-    { id = "corpse_token", name = "Dead Victim", icon = "A body under a bloodied sheet." },
+    { id = "victim_token", name = "Victim", shown = "figure", text = "A Victim, who flees unless a hero leads them.", icon = "A terrified person in a torn nightshirt.", appearance = "A terrified young adult with messy brown hair, in a torn pale blue nightshirt, barefoot." },
+    { id = "corpse_token", name = "Dead Victim", shown = "floor", text = "A slain Victim.", icon = "A body under a bloodied sheet." },
 ]
 
 [[haunt_defs]]
@@ -10549,7 +10556,7 @@ monsters = [
     { id = "head", appearance = "The head of a giant pale tan worm rising from a coil of its own segmented body, a round mouth ringed with teeth, no eyes.", art = "worm_head", sways = true, name = "Ouroboros Head", explores = true, stats = [{ stat = "speed", value = { kind = "fixed", value = 1 } }, { stat = "might", value = { kind = "fixed", value = 6 } }] },
 ]
 tokens = [
-    { id = "worm_body_token", name = "Ouroboros Body", icon = "A thick green scaled coil." },
+    { id = "worm_body_token", name = "Ouroboros Body", shown = "floor", text = "A length of the Ouroboros' body.", icon = "A thick green scaled coil." },
 ]
 
 [[haunt_defs]]
@@ -10560,5 +10567,5 @@ counters = [
     { id = "collapsed", name = "Rooms collapsed", show = false },
 ]
 tokens = [
-    { id = "clue_token", name = "Clue", icon = "A folded yellow note with a question mark." },
+    { id = "clue_token", name = "Clue", text = "A Clue to the treasure lies here.", icon = "A folded yellow note with a question mark." },
 ]

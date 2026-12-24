@@ -1,21 +1,11 @@
 in flight:
 
-The minimum number of characters playing should be enforced based on the game rules, not just minimum 1. So at least 2 or 3?
-
 
 todo:
 
-
-when making a haunt roll we should show the dice and a roll button, then animate the dice, just like we do for stat checks
-ideally use the same UI code for dice rolling
-we should also show on screen text that describes how many omens have been revealed so far, and what the user is trying to get on the dice to avoid the haunt
-
-
-We should mark rooms that have "tokens" in them. e.g. the "A moment of hope" event places a "blessing token" in a room. We can see that this happened by right clicking on the room, but it would be nice to visually see the blessing token on the perimeter of the room somewhere. We should generate sprites for all the token types and place them in or on the room as appropriate. Monster mobs that use tokens could get a mob sprite with movement and idle animation, while permanent effects (like the "blessing token") get an icon on the perimeter. Hovering over any perimeter icon, monster mob, or player mob should produce some hover text explaining what it is you're hovering over.
-
-
-make sure all items, events, and omens have art
+make sure all items, events, omens, mob sprites, etc. have art
 make sure in general that there are no missing sprites for anything
+ideally monster mobs have similar movement mechanics as players, so they need idle and movement sprites too
 
 
 notes from when we implemented the haunts:
@@ -30,6 +20,7 @@ view all cards drawn, dice rolls and their results, items or omens gained or los
 if a person gained or lost stats the previouis, delta, and new values should all be part of the event log (e.g. "<Character> gained 1 might (2 -> 3)")
 if a person died that's an event too
 haunt effects should be in the event log, some of which may be specific to that kind of haunt (e.g. "The dragon did X" or "The players found 1 of 4 clues")
+this may overlap with out the haunt simulator tool records it's log, if possible we should make a very thorough event log system and use it for both purposes: in game and haunt simulator
 
 
 debug/cheat mode, turn it on when starting a new game via a checkbox

@@ -330,6 +330,11 @@ impl Game {
         {
             self.decks.discard(id);
         }
+        // The haunt roll comes last in a turn, which passes on once it is put away.
+        if let Origin::HauntRoll(omen) = &card.origin {
+            self.finish_haunt_roll(omen, &card.resolution, rng);
+            self.next_turn(rng);
+        }
         self.advance(rng);
     }
 

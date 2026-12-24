@@ -51,9 +51,6 @@ struct Options {
     force_gl: bool,
     /// `?delay=ms`: hold back the main bundle, to look at the loading screen.
     delay_ms: i32,
-    /// `?haunt=N`: start in the middle of haunt N, with `&players=P` (3 by default).
-    haunt: Option<u32>,
-    players: Option<usize>,
 }
 
 impl Options {
@@ -67,10 +64,6 @@ impl Options {
                 options.force_gl = true;
             } else if let Some(delay) = part.strip_prefix("delay=") {
                 options.delay_ms = delay.parse().unwrap_or_default();
-            } else if let Some(haunt) = part.strip_prefix("haunt=") {
-                options.haunt = haunt.parse().ok();
-            } else if let Some(players) = part.strip_prefix("players=") {
-                options.players = players.parse().ok();
             }
         }
         options
@@ -284,15 +277,7 @@ impl App {
         }
         tracing::info!(name, "bundle ready");
         if name == MAIN_BUNDLE {
-            let table = graphics.renderer.sprites_mut();
-            match self.options.haunt {
-                Some(number) => {
-                    graphics
-                        .demo
-                        .start_haunt(table, number, self.options.players.unwrap_or(3));
-                }
-                None => graphics.demo.start(table),
-            }
+            graphics.demo.start(graphics.renderer.sprites_mut());
         }
     }
 }

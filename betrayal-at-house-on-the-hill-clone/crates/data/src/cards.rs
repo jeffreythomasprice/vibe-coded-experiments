@@ -233,6 +233,7 @@ impl GameData {
             if let Some(fixture) = &token.use_ {
                 self.validate_fixture(fixture).map_err(bad)?;
             }
+            self.check_figure(token).map_err(bad)?;
         }
         for (index, card) in self.cards.iter().enumerate() {
             let id = card.id();

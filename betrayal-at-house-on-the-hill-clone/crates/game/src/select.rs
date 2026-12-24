@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use camera::Rect;
 use data::GameData;
 use glam::{Vec2, vec2};
+use rules::turns::MIN_PLAYERS;
 
 use crate::colors::{base, darken, lighten, shaded};
 use crate::gfx::{Color, DrawList, FontId, Sprite, SpriteId, SpriteTable, WHITE};
@@ -14,7 +15,6 @@ use crate::ui::{UI_LAYER, contains, label, ui_scale, wrap};
 
 const TITLE: &str = "Choose who will enter the house";
 const START: &str = "Start";
-const NOBODY: &str = "Select at least one";
 
 /// The width and height of a portrait.
 const PORTRAIT: f32 = 96.0;
@@ -150,13 +150,13 @@ impl CharacterSelect {
     }
 
     /// Picks or drops the character under the pointer. Returns those picked, as places in
-    /// the data's characters, once Start is clicked with at least one.
+    /// the data's characters, once Start is clicked with at least [`MIN_PLAYERS`].
     pub fn click(&mut self, viewport: Vec2) -> Option<Vec<usize>> {
         let at = self.cursor? / ui_scale(viewport);
         let layout = self.layout(viewport);
         if contains(layout.start, at) {
             let chosen: Vec<usize> = self.selected.iter().copied().collect();
-            return (!chosen.is_empty()).then_some(chosen);
+            return (chosen.len() >= MIN_PLAYERS).then_some(chosen);
         }
         if let Some(index) = layout.cells.iter().position(|&cell| contains(cell, at))
             && !self.selected.remove(&index)
@@ -214,14 +214,14 @@ impl CharacterSelect {
             }
         }
 
-        let ready = !self.selected.is_empty();
+        let ready = self.selected.len() >= MIN_PLAYERS;
         let style = if ready { Style::Go } else { Style::Disabled };
         let start = Button::new(layout.start, START, style);
         start.draw(ui, self.font, pointer, 2.0, UI_LAYER);
         let mut below = vec2(layout.title.x, layout.start.max.y + 8.0);
         let mut notes = self.warnings();
         if !ready {
-            notes.insert(0, NOBODY.to_owned());
+            notes.insert(0, format!("Select at least {MIN_PLAYERS}"));
         }
         for note in notes {
             let lines = wrap(ui.table(), self.font, &note, 1.0, window.x - 16.0);
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn starts_only_with_somebody_selected() -> Result<(), Box<dyn std::error::Error>> {
+    fn starts_only_with_enough_selected() -> Result<(), Box<dyn std::error::Error>> {
         let data: GameData = include_str!("../../../data.toml").parse()?;
         let mut table = SpriteTable::default();
         table.install(&test_bundle(&["white", "missing"]));
@@ -261,11 +261,10 @@ mod tests {
         assert_eq!(click(&mut screen, cell(5)?), None);
         // Clicking again drops them.
         assert_eq!(click(&mut screen, cell(5)?), None);
-        assert_eq!(click(&mut screen, layout.start), Some(vec![1, 3]));
-
-        click(&mut screen, cell(1)?);
-        click(&mut screen, cell(3)?);
+        // Two are too few.
         assert_eq!(click(&mut screen, layout.start), None);
+        click(&mut screen, cell(5)?);
+        assert_eq!(click(&mut screen, layout.start), Some(vec![1, 3, 5]));
         Ok(())
     }
 

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use ::rules::game::{Game, GameError};
 use camera::{Camera, CameraController, Rect};
 use cards::{Answer, Target};
-use data::{Area, Facing, GameData, Pose};
+use data::{Area, Facing, GameData, Pose, TokenShown};
 use glam::{Vec2, vec2};
 use house::{HouseError, Location, Pos};
 use mobs::{Mob, Motion};
@@ -26,6 +26,8 @@ mod flow;
 mod haunt;
 mod reading;
 mod reveal;
+mod tips;
+mod tokens;
 
 pub(crate) use reading::Reading;
 
@@ -293,27 +295,21 @@ impl Map {
             giving: None,
             sheets: VecDeque::new(),
             passed: None,
-            monster_looks: HashMap::new(),
+            // Tokens that walk are drawn like monsters, and filed with them.
+            monster_looks: data
+                .every_token()
+                .filter(|token| token.shown == TokenShown::Figure)
+                .map(|token| {
+                    let id = token.art_id();
+                    let look = PlayerCharacter::of(&id, token.name.clone(), table);
+                    (id, look)
+                })
+                .collect(),
             watched_monster: None,
         };
         map.add_views(table);
         map.apply_events();
         Ok(map)
-    }
-
-    /// Starts haunt `number` at once, for trying it out.
-    pub(crate) fn debug_haunt(
-        &mut self,
-        number: u32,
-        table: &mut SpriteTable,
-        rng: &mut fastrand::Rng,
-    ) {
-        if !self.game.debug_haunt(number, rng) {
-            tracing::warn!(number, "the chart has no such haunt");
-        }
-        self.apply_events();
-        self.add_views(table);
-        self.fitted = false;
     }
 
     /// Looks up the sprites of any room placed since the last call.
@@ -1915,6 +1911,33 @@ counters = [{ id = "task", name = "Task" }]
     }
 
     #[test]
+    fn the_haunt_roll_is_made_with_a_button_and_waits_for_its_dice() -> TestResult {
+        let mut game = three_players()?;
+        reveal(&mut game, "holy_symbol")?;
+        press(&mut game, Control::Continue)?;
+        let card = game.3.game.card.as_ref().ok_or("no haunt roll")?;
+        assert_eq!(card.resolution.face().name, "Haunt Roll");
+        assert!(
+            game.3.dice.is_none(),
+            "nothing is thrown before it is asked for"
+        );
+
+        press(&mut game, Control::Answer(Answer::Roll))?;
+        assert!(game.3.dice.is_some(), "the dice show");
+        assert!(!game.3.settled());
+        // Clicking off the card does not put it away while they tumble.
+        click_at(&mut game, vec2(5.0, 440.0))?;
+        assert!(game.3.game.card.is_some());
+
+        wait(&mut game);
+        assert!(game.3.settled());
+        press(&mut game, Control::Continue)?;
+        assert!(game.3.game.card.is_none());
+        assert!(game.3.dice.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn the_dice_go_under_the_buttons_and_stay_on_screen() -> TestResult {
         for viewport in [VIEWPORT, vec2(1280.0, 720.0)] {
             let mut game = three_players()?;
@@ -1929,10 +1952,161 @@ counters = [{ id = "task", name = "Task" }]
         Ok(())
     }
 
+    /// Puts the pointer on a point of the map, in the middle of the screen, and returns
+    /// what is said there.
+    fn hover_at(map: &mut Map, world: Vec2) -> Vec<String> {
+        map.camera.center_on(world, VIEWPORT);
+        let on_screen = map.camera().world_to_screen(world, VIEWPORT);
+        map.cursor_moved(Some(on_screen), VIEWPORT);
+        map.tip_at(VIEWPORT).map_or_else(Vec::new, |(text, _)| text)
+    }
+
+    /// The same, for a point of the screen in UI units.
+    fn hover_ui(map: &mut Map, at: Vec2) -> Vec<String> {
+        map.cursor_moved(Some(at * ui_scale(VIEWPORT)), VIEWPORT);
+        map.tip_at(VIEWPORT).map_or_else(Vec::new, |(text, _)| text)
+    }
+
+    /// Zooms right in on the room everyone starts in, so that what is in it is apart.
+    fn look_into_the_hall(map: &mut Map) -> Result<(Area, Pos), &'static str> {
+        let at = map.game.room_of(0).ok_or("nowhere")?;
+        let origin = Layout::new(&map.game.house)
+            .column(at.0)
+            .ok_or("no column")?
+            .origin(at.1);
+        map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
+        map.camera
+            .center_on(origin + Vec2::splat(ROOM / 2.0), VIEWPORT);
+        Ok(at)
+    }
+
+    #[test]
+    fn a_long_label_gets_a_wider_button() -> TestResult {
+        let mut game = three_players()?;
+        let map = &mut game.3;
+        let at = map.game.room_of(0).ok_or("nowhere")?;
+        map.game.place_token(at, "skeletons_token");
+
+        let buttons = map.fixture_buttons(VIEWPORT);
+        let (_, label, rect) = buttons.first().ok_or("no button")?;
+        assert_eq!(label, "Search the Skeletons");
+        assert!(rect.max.x - rect.min.x >= 8.0 * label.len() as f32);
+        assert_eq!(rect.max.x, map.end_turn_button(VIEWPORT).max.x);
+        Ok(())
+    }
+
+    #[test]
+    fn each_token_is_shown_once_and_says_what_it_is() -> TestResult {
+        let mut game = three_players()?;
+        let map = &mut game.3;
+        let at = look_into_the_hall(map)?;
+        // One with nothing to do, one with a use, and one that stands on the floor.
+        map.game.place_token(at, "blessing_token");
+        map.game.place_token(at, "blessing_token");
+        map.game.place_token(at, "closet_token");
+        map.game.place_token(at, "safe_token");
+
+        let tokens: Vec<_> = map
+            .wall_markers(VIEWPORT)
+            .iter()
+            .map(|marker| (marker.token.map(str::to_owned), marker.count))
+            .collect();
+        assert_eq!(
+            tokens,
+            [
+                (Some("blessing_token".to_owned()), 2),
+                (Some("closet_token".to_owned()), 1)
+            ]
+        );
+        let stood = map.stood(VIEWPORT);
+        let [safe] = &stood[..] else {
+            return Err("one thing on the floor".into());
+        };
+        let safe = (safe.rect.min + safe.rect.max) / 2.0;
+
+        let blessing = map.wall_markers(VIEWPORT)[0].rect;
+        let text = hover_ui(map, (blessing.min + blessing.max) / 2.0);
+        assert_eq!(text[0], "Blessing (x2)");
+        assert!(text[1].contains("1 additional die"), "{text:?}");
+        let text = hover_ui(map, safe);
+        assert_eq!(text[0], "Safe");
+        assert!(text.len() > 2, "no rules of its use in {text:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn explorers_piles_and_figures_say_who_they_are() -> TestResult {
+        let mut game = three_players()?;
+        let (_, _, rng, map) = &mut game;
+        let at = look_into_the_hall(map)?;
+        let layout = Layout::new(&map.game.house);
+        let spot_of = |mob: &Mob| Spot::of(&layout, mob).ok_or("off the map");
+
+        let explorer = map.game.party.first().ok_or("nobody")?;
+        let (name, world) = (explorer.name.clone(), spot_of(&explorer.mob)?.center());
+        let text = hover_at(map, world);
+        assert_eq!(text.first(), Some(&name), "{text:?}");
+        assert!(text.iter().any(|line| line.contains("Might")), "{text:?}");
+
+        map.game.drop_at(at, "girl");
+        let pile = map.stood(VIEWPORT).first().ok_or("no pile")?.rect;
+        let text = hover_ui(map, (pile.min + pile.max) / 2.0);
+        assert_eq!(text, ["Items on the floor", "Girl"]);
+
+        map.game.data.tokens = map.game.data.every_token().cloned().collect();
+        let foyer = map.game.house.find("foyer").ok_or("no foyer")?;
+        map.game.place_token(foyer, "victim_token");
+        map.update(0.0, VIEWPORT, rng);
+        let figure = map.game.figures.first().ok_or("no figure")?;
+        let world = spot_of(&figure.mob)?.center();
+        assert!(map.monster_looks.contains_key("monster_victim"));
+        let text = hover_at(map, world);
+        assert_eq!(text.first().map(String::as_str), Some("Victim"), "{text:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn monsters_say_what_they_are_and_a_hidden_traitor_is_not_given_away() -> TestResult {
+        let mut game = three_players()?;
+        let (_, _, rng, map) = &mut game;
+        // Haunt 43 has a hidden traitor.
+        map.game.begin_haunt(43, 0, "bite", "entrance_hall", rng);
+        map.apply_events();
+        map.sheets.clear();
+        let at = look_into_the_hall(map)?;
+        map.game.spawn_haunt_monster("star_alien", at.0, at.1, 1);
+        map.update(0.0, VIEWPORT, rng);
+
+        let token = map.game.monsters.first().ok_or("no monster")?;
+        let number = token.monster.token;
+        let mob = token.mob.as_ref().ok_or("no figure")?;
+        let layout = Layout::new(&map.game.house);
+        let world = Spot::of(&layout, mob).ok_or("off the map")?.center();
+        let text = hover_at(map, world);
+        assert_eq!(
+            text.first(),
+            Some(&format!("Alien (#{number})")),
+            "{text:?}"
+        );
+
+        for index in 0..map.game.party.len() {
+            let member = &map.game.party[index];
+            let layout = Layout::new(&map.game.house);
+            let world = Spot::of(&layout, &member.mob).ok_or("off")?.center();
+            let text = hover_at(map, world);
+            assert!(!text.is_empty());
+            assert!(
+                !text.iter().any(|line| line.contains("traitor")),
+                "{text:?}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn what_a_room_holds_is_pictured_there_and_explained() -> TestResult {
         let mut game = three_players()?;
-        assert!(game.3.room_markers(VIEWPORT).is_empty());
+        assert!(game.3.wall_markers(VIEWPORT).is_empty());
         reveal(&mut game, "candle_shrine")?;
         escape(&mut game);
         let at = game.3.game.room_of(0).ok_or("nowhere")?;
@@ -1940,34 +2114,55 @@ counters = [{ id = "task", name = "Task" }]
         let (_, _, rng, map) = &mut game;
         map.update(0.0, VIEWPORT, rng);
 
-        let markers = map.room_markers(VIEWPORT);
+        let markers = map.wall_markers(VIEWPORT);
         let [marker] = &markers[..] else {
             return Err("one marker".into());
         };
         assert_eq!(marker.at, at);
-        assert_eq!(marker.fixture.icon.as_deref(), Some("candle_shrine"));
+        assert_eq!(marker.picture, Some("candle_shrine"));
 
-        // On the room's top left corner cell, a little smaller than it, not mid-room.
-        let scale = ui_scale(VIEWPORT);
-        let camera = map.camera();
-        let origin = Layout::new(&map.game.house)
-            .column(at.0)
-            .ok_or("no column")?
-            .origin(at.1);
-        let to_ui = |world: Vec2| camera.world_to_screen(world, VIEWPORT) / scale;
-        let (cell_min, cell_max) = (to_ui(origin), to_ui(origin + Vec2::splat(TILE)));
-        assert!(marker.rect.min.cmpge(cell_min).all());
-        assert!(marker.rect.max.cmple(cell_max).all());
-        assert!((marker.rect.max - marker.rect.min).x < (cell_max - cell_min).x);
+        // On the room's top left corner cell, not mid-room. Zoomed out, a marker is kept
+        // large enough to see, and grows into the room.
+        let cell_of = |map: &Map, rect: camera::Rect| -> Result<_, &'static str> {
+            let origin = Layout::new(&map.game.house)
+                .column(at.0)
+                .ok_or("no column")?
+                .origin(at.1);
+            let min = map.world_to_ui(origin, VIEWPORT);
+            let max = map.world_to_ui(origin + Vec2::splat(TILE), VIEWPORT);
+            assert!(rect.min.cmpge(min).all());
+            Ok((min, max))
+        };
+        let (min, max) = cell_of(map, marker.rect)?;
+        assert!(
+            marker
+                .rect
+                .max
+                .cmple(min + (max - min).max(Vec2::splat(12.0)))
+                .all()
+        );
 
+        // Zoomed in, it is a little smaller than its cell.
+        let zoomed = map.camera;
+        map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
+        let large = map.wall_markers(VIEWPORT)[0].rect;
+        let (min, max) = cell_of(map, large)?;
+        assert!(large.max.cmple(max).all());
+        assert!((large.max - large.min).x < (max - min).x);
+        map.camera = zoomed;
+
+        let markers = map.wall_markers(VIEWPORT);
+        let [marker] = &markers[..] else {
+            return Err("one marker".into());
+        };
         let middle = (marker.rect.min + marker.rect.max) / 2.0;
         map.cursor_moved(Some(middle * ui_scale(VIEWPORT)), VIEWPORT);
-        let (text, _) = map.fixture_tip(VIEWPORT).ok_or("nothing said")?;
+        let (text, _) = map.tip_at(VIEWPORT).ok_or("nothing said")?;
         assert_eq!(text, ["Candle Shrine", "+1 Sanity, your turn ends"]);
 
         map.game.fixtures.clear();
-        assert!(map.room_markers(VIEWPORT).is_empty());
-        assert!(map.fixture_tip(VIEWPORT).is_none());
+        assert!(map.wall_markers(VIEWPORT).is_empty());
+        assert!(map.tip_at(VIEWPORT).is_none());
         Ok(())
     }
 

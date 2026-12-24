@@ -1,14 +1,13 @@
 //! Omens, the haunt roll and what the haunt changes: who is the traitor, the order of
 //! turns, what the traitor may do and who has won.
 
-use cards::{Answer, DiceMod};
+use cards::{Answer, DiceMod, Resolution, haunt_roll_face};
 use data::{Area, TokenWho};
 use house::Pos;
 
-use super::{Event, Game};
+use super::{Event, Game, Origin, Source};
 use crate::framework::Secrets;
 use crate::haunt::{self, Role, Seat, Traitor};
-use crate::roll::{Kind, Pool, Roll};
 
 /// An omen drawn, whose haunt roll comes at the end of the turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,30 +122,31 @@ impl Game {
         });
     }
 
-    /// Rolls the haunt roll for an omen drawn this turn. The haunt starts if the total is
-    /// less than the omens drawn.
-    pub(super) fn haunt_roll(&mut self, rng: &mut fastrand::Rng) {
+    /// Puts up the haunt roll for an omen drawn this turn, for whoever drew it to make.
+    pub(super) fn open_haunt_roll(&mut self, rng: &mut fastrand::Rng) {
         let Some(omen) = self.revealed_omen.take() else {
             return;
         };
-        let roll = Roll::throw(Kind::Haunt, Pool::new(haunt::HAUNT_DICE), rng);
-        let total = roll.total();
-        self.events.push(Event::HauntRoll {
-            faces: roll.faces().to_vec(),
-            omens: self.omens_drawn,
-        });
-        let starts = haunt::starts(total, self.omens_drawn);
-        self.events.push(Event::Notice(format!(
-            "Haunt roll: {total} against {} omen{}. {}",
-            self.omens_drawn,
-            if self.omens_drawn == 1 { "" } else { "s" },
-            if starts {
-                "The haunt begins!"
-            } else {
-                "Nothing happens yet."
-            }
-        )));
-        if starts {
+        let face = haunt_roll_face(&omen.omen, self.omens_drawn, haunt::HAUNT_DICE);
+        let source = Source::Face {
+            face: Box::new(face),
+            member: omen.member,
+            origin: Origin::HauntRoll(omen),
+        };
+        self.open(source, rng);
+    }
+
+    /// Starts the haunt if the roll that was made came to less than the omens drawn.
+    pub(super) fn finish_haunt_roll(
+        &mut self,
+        omen: &RevealedOmen,
+        resolution: &Resolution,
+        rng: &mut fastrand::Rng,
+    ) {
+        // By the row that came up, so that it is what the card showed.
+        let row = resolution.rolled().and_then(|rolled| rolled.outcome);
+        let row = row.and_then(|row| resolution.face().outcomes.get(row));
+        if row.is_some_and(|row| haunt::starts(row.at_least, self.omens_drawn)) {
             self.start_haunt(omen.member, &omen.omen, &omen.room, rng);
         }
     }
@@ -288,7 +288,7 @@ impl Game {
         self.refresh_reach();
     }
 
-    /// Starts the haunt at once, for tests and for trying the game out: omens and a chart
+    /// Starts the haunt at once, for tests: omens and a chart
     /// room are made up, and the revealer is this member.
     pub fn force_haunt(&mut self, revealer: usize) {
         let mut rng = fastrand::Rng::with_seed(revealer as u64);
@@ -304,31 +304,6 @@ impl Game {
             .cloned()
             .unwrap_or_default();
         self.start_haunt(revealer, &omen, &room, &mut rng);
-    }
-
-    /// Starts the haunt with this number at once, in a house with a good part of its rooms
-    /// put down, for trying the game out. `false` if the chart does not have it.
-    pub fn debug_haunt(&mut self, number: u32, rng: &mut fastrand::Rng) -> bool {
-        let chart = &self.data.haunt_chart;
-        let found = chart.cells.iter().enumerate().find_map(|(row, cells)| {
-            let column = cells.iter().position(|&cell| cell == number)?;
-            Some((
-                chart.omens.get(column)?.clone(),
-                chart.rooms.get(row)?.clone(),
-            ))
-        });
-        let Some((omen, room)) = found else {
-            return false;
-        };
-        let mut ids: Vec<String> = self.data.rooms.iter().map(|room| room.id.clone()).collect();
-        rng.shuffle(&mut ids);
-        ids.truncate(16);
-        for id in std::iter::once(&room).chain(&ids) {
-            self.build_room(id, rng);
-        }
-        self.omens_drawn = self.omens_drawn.max(1);
-        self.start_haunt(self.active, &omen, &room, rng);
-        true
     }
 
     /// Makes the next omen the last one needed: puts the omen count so far at one under
@@ -351,7 +326,7 @@ impl Game {
         let face = card.resolution.face();
         let is_event = face.banner == cards::Banner::Event
             || face.item.as_ref().is_some_and(|item| item.id == "bite");
-        let started = matches!(card.origin, super::Origin::Card(_));
+        let started = matches!(card.origin, Origin::Card(_));
         powers.may_decline_events
             && is_event
             && started
@@ -362,6 +337,10 @@ impl Game {
     /// The traitor chooses not to be affected.
     pub fn decline_card(&mut self, rng: &mut fastrand::Rng) {
         if self.can_decline() {
+            // A room the card had drawn, and was waiting to have put down, goes back.
+            if let Some(falling) = self.falling.take() {
+                self.house.return_tile(falling.tile);
+            }
             self.answer(Answer::Ignore, rng);
         }
     }

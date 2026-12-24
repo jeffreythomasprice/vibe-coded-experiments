@@ -8,6 +8,7 @@ use glam::{Vec2, vec2};
 
 use super::Map;
 use crate::ui::layout;
+use crate::ui::widgets::button_width;
 
 /// One thing a button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,11 +134,12 @@ impl Map {
             .into_iter()
             .enumerate()
             .map(|(i, (action, label))| {
+                let width = button_width(&label, WIDTH);
                 let min = vec2(
-                    above.max.x - WIDTH,
+                    above.max.x - width,
                     above.max.y + 6.0 + (used + i) as f32 * ROW,
                 );
-                (action, label, layout::rect(min, vec2(WIDTH, ROW - 4.0)))
+                (action, label, layout::rect(min, vec2(width, ROW - 4.0)))
             })
             .collect()
     }

@@ -1,6 +1,6 @@
 //! Haunt 28, Ring of King Solomon.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use data::{CardKind, Stat};
 
@@ -15,7 +15,7 @@ const LORD: &str = "demon_lord";
 #[derive(Default)]
 pub(super) struct Solomon {
     /// The Demons the Ring holds.
-    bound: HashSet<u32>,
+    bound: BTreeSet<u32>,
 }
 
 impl Solomon {

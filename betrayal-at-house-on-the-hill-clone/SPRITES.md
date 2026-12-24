@@ -151,6 +151,8 @@ under another id so that several share a look, and `sways` marks the legless one
   grid; the left row is replaced by the mirrored right. Asked for three rows, it drew four
   anyway for some creatures and the cut went through them.
 - For the swaying ones, every walk frame is made from the standing one by leaning its top.
+- A token with `shown = "figure"` and an `appearance` gets frames as a monster does, under its
+  id without `_token` (`victim_token` is `monster_victim`).
 - Haunt tokens and items with an `icon` are drawn with the other icons. Their ids must differ
   from thing ids, since both come from the same raw sheets.
 

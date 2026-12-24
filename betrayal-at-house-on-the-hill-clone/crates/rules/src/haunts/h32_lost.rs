@@ -7,7 +7,7 @@ use crate::game::{Game, HauntOption, HauntScript};
 use crate::haunt::Role;
 
 const ORGAN: &str = "organ_room";
-const SPENT: &str = "spent_token";
+const SPENT: &str = "tampered_token";
 const PLAY: &str = "play_organ";
 const SPOIL: &str = "spoil_controls";
 /// Each clue: the action, its room, the trait, and the counter it sets.

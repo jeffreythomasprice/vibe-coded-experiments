@@ -225,6 +225,29 @@ pub fn check_face(name: &str, text: &str, stat: Stat, outcomes: Vec<Outcome>) ->
     }
 }
 
+/// The haunt roll that follows a turn in which `omen` was drawn: `omens` have been drawn
+/// in all, and the haunt starts on a total below that. It is the chart alone; the caller
+/// starts the haunt.
+pub fn haunt_roll_face(omen: &str, omens: u32, dice: u32) -> Face {
+    let have = if omens == 1 { "omen has" } else { "omens have" };
+    let row = |at_least, text: &str| Outcome {
+        at_least,
+        effects: Vec::new(),
+        text: Some(text.to_owned()),
+    };
+    let text =
+        format!("{omens} {have} been revealed so far. Roll {omens} or more to hold off the haunt.");
+    Face {
+        icon: Some(omen.to_owned()),
+        roll: Some(dice),
+        outcomes: vec![
+            row(omens, "The house stays quiet, for now"),
+            row(0, "The haunt begins!"),
+        ],
+        ..Face::blank(Banner::Omen, "Haunt Roll", &text)
+    }
+}
+
 /// The check to shake off a condition.
 pub fn condition_face(name: &str, text: &str, condition: &Condition) -> Face {
     // A condition others can free the holder from is shaken off by the holder's own try

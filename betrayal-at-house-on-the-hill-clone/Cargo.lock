@@ -224,6 +224,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "autoplay"
+version = "0.1.0"
+dependencies = [
+ "cards",
+ "data",
+ "fastrand",
+ "house",
+ "json-serde",
+ "rooms",
+ "rules",
+ "schema-gen",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2698,6 +2717,18 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "simulate"
+version = "0.1.0"
+dependencies = [
+ "autoplay",
+ "clap",
+ "data",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "slab"

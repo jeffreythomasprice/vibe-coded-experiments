@@ -4,7 +4,7 @@
 //! rule pushes an [`Event`] for the caller to take with [`Game::take_events`], and
 //! what needs a click on the map comes in as a [`Pick`].
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use cards::{Decks, Inventory};
 use data::{Area, CardKind, Fixture, GameData};
@@ -35,6 +35,7 @@ mod scripts;
 mod stacks;
 mod states;
 mod stuck;
+mod token_figures;
 mod turn;
 mod types;
 mod walk;
@@ -56,6 +57,7 @@ pub use script::{
     NoScript, Outcome,
 };
 pub use states::Effects;
+pub use token_figures::{Object, Standing, TokenFigure};
 pub use types::{Explorer, Falling, Lasting, OpenCard, Opening, Origin, Reveal, Source};
 pub use walk::{Checkpoint, Walk};
 
@@ -101,8 +103,6 @@ pub enum Event {
     NothingDrawn { room: String },
     /// An item was used from the stat panel.
     ItemUsed,
-    /// The haunt roll was made at the end of a turn: these faces, against this many omens.
-    HauntRoll { faces: Vec<u8>, omens: u32 },
     /// The haunt began.
     HauntBegan { number: u32, name: String },
     /// An attack was rolled: these are the attacker's and the defender's faces.
@@ -181,8 +181,11 @@ pub struct Game {
     pub lingering: bool,
     /// The active character's speed is still to be given.
     pub grant_due: bool,
-    /// The tokens in rooms, by place.
-    pub tokens: HashMap<(Area, Pos), Vec<String>>,
+    /// The tokens in rooms, by place. Ordered, as haunts go through them and a seed has to
+    /// play out the same way every time.
+    pub tokens: BTreeMap<(Area, Pos), Vec<String>>,
+    /// The figures of the tokens that walk, kept in step with `tokens` by `tick`.
+    pub figures: Vec<TokenFigure>,
     /// Every card drawn, oldest first.
     pub history: Vec<CardRecord>,
     /// How many omen symbols have been revealed.
@@ -343,7 +346,8 @@ impl Game {
             turn_over: false,
             lingering: false,
             grant_due: false,
-            tokens: HashMap::new(),
+            tokens: BTreeMap::new(),
+            figures: Vec::new(),
             history: Vec::new(),
             omens_drawn: 0,
             haunt: None,
@@ -400,6 +404,7 @@ impl Game {
         }
         self.wander(dt, rng);
         self.tick_monsters(dt, rng);
+        self.tick_figures(dt, rng);
     }
 
     /// Walks the monsters to the rooms they are in, and lets them drift about there.
@@ -414,6 +419,8 @@ impl Game {
                     .iter()
                     .filter_map(|each| each.mob.as_ref().map(Mob::destination)),
             )
+            .chain(self.figures.iter().map(|figure| figure.mob.destination()))
+            .chain(self.object_cells())
             .collect();
         for index in 0..self.monsters.len() {
             if self.monsters[index].monster.dead {
@@ -469,20 +476,30 @@ impl Game {
 
     /// Lets those left standing drift about their rooms, keeping to cells of their own.
     fn wander(&mut self, dt: f32, rng: &mut fastrand::Rng) {
+        let objects = self.object_cells();
         for index in 0..self.party.len() {
             // Whoever is discovering a room stays where they are put.
             if self.reveal.is_some() && index == self.active {
                 continue;
             }
-            let taken = self.taken(index);
+            let mut taken = self.taken_by_others(index);
+            taken.extend(&objects);
             if let Some(member) = self.party.get_mut(index).filter(|member| !member.dead) {
                 member.mob.wander(&self.house, dt, &taken, rng);
             }
         }
     }
 
-    /// The cells that those other than the member at `index` are on or heading for.
+    /// The cells that the member at `index` should not stop on: those that others are on or
+    /// heading for, and those that objects stand on.
     pub fn taken(&self, index: usize) -> HashSet<Location> {
+        let mut taken = self.taken_by_others(index);
+        taken.extend(self.object_cells());
+        taken
+    }
+
+    /// The cells that those other than the member at `index` are on or heading for.
+    fn taken_by_others(&self, index: usize) -> HashSet<Location> {
         self.party
             .iter()
             .enumerate()

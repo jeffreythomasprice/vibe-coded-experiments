@@ -144,6 +144,8 @@ impl GameData {
             if self.token(&token.id).is_some() {
                 return Err(format!("token {} is a token of the game already", token.id));
             }
+            self.check_figure(token)
+                .map_err(|problem| format!("token {}: {problem}", token.id))?;
         }
         let mut seen: Vec<&str> = Vec::new();
         for item in &def.items {
@@ -452,7 +454,37 @@ impl crate::MonsterDef {
     }
 }
 
+impl crate::Token {
+    /// The id a figure's sprites are filed under.
+    pub fn art_id(&self) -> String {
+        let name = self.id.strip_suffix("_token").unwrap_or(&self.id);
+        format!("monster_{name}")
+    }
+}
+
 impl crate::GameData {
+    /// The cards' tokens, then those of the haunts.
+    pub fn every_token(&self) -> impl Iterator<Item = &crate::Token> {
+        let haunts = self.haunt_defs.iter().flat_map(|def| &def.tokens);
+        self.tokens.iter().chain(haunts)
+    }
+
+    /// What is wrong with how a token is to be shown.
+    pub(crate) fn check_figure(&self, token: &crate::Token) -> Result<(), &'static str> {
+        if token.shown != crate::TokenShown::Figure {
+            return Ok(());
+        }
+        if token.appearance.is_none() {
+            return Err("a figure needs an appearance");
+        }
+        let art = token.art_id();
+        let mut monsters = self.haunt_defs.iter().flat_map(|def| &def.monsters);
+        if monsters.any(|monster| monster.art_id() == art) {
+            return Err("a monster's sprites have the id of this figure's");
+        }
+        Ok(())
+    }
+
     /// Every creature that has a look, once each: the first description of it wins.
     pub fn monster_art(&self) -> Vec<MonsterArt> {
         let mut art: Vec<MonsterArt> = Vec::new();
@@ -465,6 +497,21 @@ impl crate::GameData {
                     id,
                     appearance: appearance.clone(),
                     sways: monster.sways,
+                });
+            }
+        }
+        let figures = self
+            .every_token()
+            .filter(|token| token.shown == crate::TokenShown::Figure);
+        for token in figures {
+            let id = token.art_id();
+            if let Some(appearance) = &token.appearance
+                && !art.iter().any(|other| other.id == id)
+            {
+                art.push(MonsterArt {
+                    id,
+                    appearance: appearance.clone(),
+                    sways: token.sways,
                 });
             }
         }

@@ -1,0 +1,104 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Scenario",
+  "description": "`scenarios/*.toml`: a game for the simulator to play, and what should come of it. Everything left out is taken from the seed. A haunt number or a player count is needed.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": { "description": "What the scenario is for.", "type": "string" },
+    "seed": { "description": "The first seed played. 1 by default.", "type": "integer", "format": "uint64", "minimum": 0 },
+    "seeds": { "description": "How many games are played, on consecutive seeds. 1 by default.", "type": "integer", "format": "uint32", "minimum": 1 },
+    "max_moves": { "description": "A game still going after this many moves of the haunt (or of the whole game, with no `haunt`) is given up on. 2000 by default.", "type": "integer", "format": "uint32", "minimum": 1 },
+    "warm_up": { "description": "Moves of exploring made before the haunt is started. From 40 to 200, by the seed, by default. Ignored with no `haunt`.", "type": "integer", "format": "uint32", "minimum": 0 },
+    "players": { "description": "How many play. Those not named in `characters` are picked by the seed.", "type": "integer", "format": "uint32", "minimum": 3, "maximum": 6 },
+    "manual_monsters": { "description": "Whether the traitor's player moves the monsters, or the game does. By default, by hand on even seeds.", "type": "boolean" },
+    "rooms": { "description": "Ids of rooms to build into the house before play.", "type": "array", "items": { "type": "string" } },
+    "tokens": { "description": "Tokens to put in rooms.", "type": "array", "items": { "$ref": "#/definitions/TokenSetup" } },
+    "haunt": { "$ref": "#/definitions/HauntSetup" },
+    "characters": { "description": "Those who play, in the order they sit.", "type": "array", "items": { "$ref": "#/definitions/CharacterSetup" } },
+    "expect": { "$ref": "#/definitions/Expect" }
+  },
+  "definitions": {
+    "HauntSetup": {
+      "description": "The haunt to start, after the warm-up. With no `haunt`, the game is played from the start and the haunt roll decides.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number"],
+      "properties": {
+        "number": { "description": "The haunt's number, 1 to 50.", "type": "integer", "format": "uint32", "minimum": 1, "maximum": 50 },
+        "revealer": { "description": "The id of the character who starts it. Whoever's turn it is after the warm-up by default.", "type": "string" },
+        "omen": { "description": "The omen card that started it, which the revealer is given. By default the first of the haunt chart with this number.", "type": "string" },
+        "room": { "description": "The id of the room it started in, where the revealer stands unless their `at` says otherwise. By default from the chart.", "type": "string" },
+        "counters": { "description": "Counters of the haunt, set once it has begun.", "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
+        "monsters": { "description": "Monsters of the haunt to add once it has begun.", "type": "array", "items": { "$ref": "#/definitions/MonsterSetup" } }
+      }
+    },
+    "CharacterSetup": {
+      "description": "One who plays.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "description": "A character's id in `data.toml`.", "type": "string" },
+        "items": { "description": "Ids of item and omen cards, or of the haunt's items, they hold.", "type": "array", "items": { "type": "string" } },
+        "stats": { "$ref": "#/definitions/StatValues" },
+        "at": { "description": "The id of the room they are in, which is built if need be.", "type": "string" }
+      }
+    },
+    "StatValues": {
+      "description": "Values of a character's stats. Each must be on that character's track.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "might": { "type": "integer", "format": "uint32", "minimum": 0 },
+        "speed": { "type": "integer", "format": "uint32", "minimum": 0 },
+        "sanity": { "type": "integer", "format": "uint32", "minimum": 0 },
+        "knowledge": { "type": "integer", "format": "uint32", "minimum": 0 }
+      }
+    },
+    "TokenSetup": {
+      "description": "A token put in a room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "room"],
+      "properties": {
+        "token": { "description": "A token's id, from `tokens` or the haunt's own.", "type": "string" },
+        "room": { "type": "string" }
+      }
+    },
+    "MonsterSetup": {
+      "description": "Monsters added to a room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "room"],
+      "properties": {
+        "id": { "description": "A monster's id in the haunt's definition.", "type": "string" },
+        "room": { "type": "string" },
+        "count": { "description": "1 by default.", "type": "integer", "format": "uint32", "minimum": 1 }
+      }
+    },
+    "Expect": {
+      "description": "What should come of the games. No game may panic or stall, whether this is here or not.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "finished": { "description": "At least this percentage of the games end with a winner.", "type": "integer", "format": "uint32", "minimum": 0, "maximum": 100 },
+        "heroes_win": { "description": "The heroes win at least this many games.", "type": "integer", "format": "uint32", "minimum": 0 },
+        "traitor_wins": { "description": "The traitor wins at least this many games.", "type": "integer", "format": "uint32", "minimum": 0 },
+        "reasons": { "description": "Each of these ways of winning happens at least once. The text is the reason as the summary shows it.", "type": "array", "items": { "type": "string" } },
+        "counters_reached": { "description": "Each counter gets this high in at least one game.", "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
+        "start": { "$ref": "#/definitions/StartExpect" }
+      }
+    },
+    "StartExpect": {
+      "description": "What is so in every game once the haunt has begun and its opening questions are answered, before what the scenario adds.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "traitor": { "description": "The id of the character who is the traitor.", "type": "string" },
+        "monsters": { "description": "How many monsters of each kind are on the board.", "type": "object", "additionalProperties": { "type": "integer", "format": "uint32" } },
+        "counters": { "description": "What counters are at.", "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } }
+      }
+    }
+  }
+}

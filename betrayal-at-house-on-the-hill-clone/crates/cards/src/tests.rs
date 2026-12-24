@@ -1008,3 +1008,23 @@ fn the_candle_with_the_bell_and_the_book_gives_two_of_everything() -> TestResult
     assert_ne!(one.stats, start);
     Ok(())
 }
+
+#[test]
+fn the_haunt_roll_says_how_many_omens_and_what_holds_it_off() {
+    let one = crate::haunt_roll_face("girl", 1, 6);
+    assert_eq!(
+        one.text,
+        "1 omen has been revealed so far. Roll 1 or more to hold off the haunt."
+    );
+    assert_eq!(crate::outcome_range(&one.outcomes, 0), "1+");
+    assert_eq!(crate::outcome_range(&one.outcomes, 1), "0");
+
+    let three = crate::haunt_roll_face("girl", 3, 6);
+    assert_eq!(
+        three.text,
+        "3 omens have been revealed so far. Roll 3 or more to hold off the haunt."
+    );
+    assert_eq!(crate::outcome_range(&three.outcomes, 0), "3+");
+    assert_eq!(crate::outcome_range(&three.outcomes, 1), "0-2");
+    assert_eq!(three.roll, Some(6));
+}

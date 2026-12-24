@@ -10,6 +10,17 @@ Sprites and fonts reach the game through texture atlases, packed on every build 
 
 In the app, `R` shows a random room, the left and right arrows step through room types, and `Space` rerolls the current one.
 
+## Simulating games
+
+Whole games can be played without the browser, with players who move at random, from a haunt number or a scenario file:
+
+```bash
+cargo run --profile simulate -p simulate -- scenarios/mummy.toml
+cargo run --profile simulate -p simulate -- --haunt 12 --players 4 --seed 7
+```
+
+See [SIMULATE.md](SIMULATE.md), which is also how to check that a change to a haunt still works.
+
 ## Previewing rooms
 
 Generated room layouts can be printed as text, without the browser:

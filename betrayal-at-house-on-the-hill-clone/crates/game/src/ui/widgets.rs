@@ -116,6 +116,14 @@ impl Button {
     }
 }
 
+/// The width of a button at least `least` wide that holds `text`: no glyph of the font
+/// is wider than 8, so this can be had without the font's measurements.
+pub(crate) fn button_width(text: &str, least: f32) -> f32 {
+    const GLYPH: f32 = 8.0;
+    const PAD: f32 = 6.0;
+    (text.chars().count() as f32 * GLYPH + 2.0 * PAD).max(least)
+}
+
 /// A square holding a picture, such as an item.
 pub(crate) fn slot(list: &mut DrawList, rect: Rect, picture: SpriteId, edge: Color, layer: i32) {
     let size = rect.size();

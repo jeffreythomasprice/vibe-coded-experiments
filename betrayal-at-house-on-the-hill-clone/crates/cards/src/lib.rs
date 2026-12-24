@@ -17,7 +17,10 @@ pub use describe::{
     condition_rules, describe, describe_aid, describe_all, describe_test, fixture_details,
     fixture_rules, item_rules, outcome_range, outcome_text,
 };
-pub use face::{Banner, Face, check_face, combat_face, condition_face, fixture_face, upkeep_face};
+pub use face::{
+    Banner, Face, check_face, combat_face, condition_face, fixture_face, haunt_roll_face,
+    upkeep_face,
+};
 pub use inventory::{AidOffer, Inventory, Item, MOST_DICE};
 pub use resolve::{
     Answer, Command, CommandKind, DiceMod, Guard, Holder, Placing, Resolution, Rolled, StackOp,

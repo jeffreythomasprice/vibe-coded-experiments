@@ -51,6 +51,8 @@ pub enum Origin {
     },
     /// A held item.
     Other,
+    /// The haunt roll for this omen.
+    HauntRoll(super::RevealedOmen),
 }
 
 /// A card waiting its turn to be shown. What it rolls is only settled then.

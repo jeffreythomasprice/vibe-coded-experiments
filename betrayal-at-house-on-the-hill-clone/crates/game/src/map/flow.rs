@@ -2,10 +2,10 @@
 //! what rooms hold, and turning a click on the map into a pick for the open card. The
 //! rules themselves are in `rules::game`.
 
-use ::rules::game::{Event, Lasting, Pick};
+use ::rules::game::{Event, Pick};
 use camera::Rect;
-use cards::{Answer, Target, fixture_details};
-use data::{Area, Fixture};
+use cards::{Answer, Target};
+use data::Area;
 use glam::{Vec2, vec2};
 use house::Pos;
 
@@ -14,37 +14,8 @@ use super::{GLIDE_SPEED, Map};
 use crate::gfx::{SpriteTable, TILE};
 use crate::layout::{Layout, ROOM};
 use crate::ui::dice::{DiceRoll, FightDice};
-use crate::ui::{self, layout, ui_scale};
-
-/// How much of a wall cell a room effect's picture fills, so it never reaches the next cell.
-const MARKER_SHARE: f32 = 0.8;
-
-/// The wall cells (column, row) that room effects' pictures go on, in order: the corners,
-/// which are always bare wall, then the side walls out from them, clear of the doors.
-const MARKER_CELLS: [(u32, u32); 12] = {
-    let last = rooms::ROOM_SIZE - 1;
-    [
-        (0, 0),
-        (last, 0),
-        (0, last),
-        (last, last),
-        (0, 1),
-        (last, 1),
-        (0, last - 1),
-        (last, last - 1),
-        (0, 2),
-        (last, 2),
-        (0, last - 2),
-        (last, last - 2),
-    ]
-};
-
-/// A room effect's picture on the map.
-pub(crate) struct Marker<'a> {
-    pub at: (Area, Pos),
-    pub fixture: &'a Lasting<Fixture>,
-    pub rect: Rect,
-}
+use crate::ui::widgets::button_width;
+use crate::ui::{self, layout};
 
 impl Map {
     /// Whether the dice have stopped, so that the card can show what came of them.
@@ -123,7 +94,7 @@ impl Map {
                 }
                 // The outcome stays on the status line for good, unlike a notice.
                 Event::HauntOutcome { .. } => self.read_outcome(),
-                Event::HauntRoll { .. } | Event::MonstersChanged => {}
+                Event::MonstersChanged => {}
             }
         }
         self.say_nothing_drawn();
@@ -185,81 +156,16 @@ impl Map {
             .into_iter()
             .enumerate()
             .map(|(i, fixture)| {
-                let width = 140.0;
-                let min = vec2(above.max.x - width, above.max.y + 6.0 + i as f32 * 22.0);
-                let rect = layout::rect(min, vec2(width, 18.0));
                 let label = match &fixture.rule.prompt {
                     Some(prompt) => prompt.clone(),
                     None => format!("Use: {}", fixture.name),
                 };
+                let width = button_width(&label, 140.0);
+                let min = vec2(above.max.x - width, above.max.y + 6.0 + i as f32 * 22.0);
+                let rect = layout::rect(min, vec2(width, 18.0));
                 (fixture.id, label, rect)
             })
             .collect()
-    }
-
-    /// A picture for each thing left in a room, in UI units. Every fixture gets one,
-    /// whatever it does. They sit on the room's walls, starting at the corners, so that
-    /// they mark the room without covering what is in it, and each is a little smaller
-    /// than a cell at any zoom.
-    pub(crate) fn room_markers(&self, viewport: Vec2) -> Vec<Marker<'_>> {
-        let board = Layout::new(&self.game.house);
-        let camera = self.camera();
-        let scale = ui_scale(viewport);
-        let size = Vec2::splat(TILE * camera.zoom / scale * MARKER_SHARE);
-        let mut markers = Vec::new();
-        for (&(area, pos), fixtures) in &self.game.fixtures {
-            let Some(origin) = board.column(area).map(|column| column.origin(pos)) else {
-                continue;
-            };
-            let pictured = fixtures.iter().filter(|fixture| !fixture.printed);
-            markers.extend(pictured.enumerate().map(|(i, fixture)| {
-                let (col, row) = MARKER_CELLS[i % MARKER_CELLS.len()];
-                let middle = origin + vec2(col as f32 + 0.5, row as f32 + 0.5) * TILE;
-                let middle = camera.world_to_screen(middle, viewport) / scale;
-                Marker {
-                    at: (area, pos),
-                    fixture,
-                    rect: layout::rect(middle - size / 2.0, size),
-                }
-            }));
-        }
-        markers
-    }
-
-    /// What to say about the room effect pointed at, on its button or its picture, and
-    /// where that is.
-    pub(crate) fn fixture_tip(&self, viewport: Vec2) -> Option<(Vec<String>, Rect)> {
-        if self.reading.is_some() {
-            return None;
-        }
-        let at = self.cursor? / ui_scale(viewport);
-        let described = |fixture: &Lasting<Fixture>| {
-            let mut text = vec![fixture.name.clone()];
-            text.extend(fixture_details(&fixture.rule));
-            text
-        };
-        let button = self.fixture_buttons(viewport).into_iter();
-        let mut button = button.filter(|(_, _, rect)| ui::contains(*rect, at));
-        if let Some((id, _, rect)) = button.next() {
-            let here = self
-                .game
-                .fixtures
-                .get(&self.game.room_of(self.game.active)?)?;
-            let fixture = here.iter().find(|fixture| fixture.id == id)?;
-            return Some((described(fixture), rect));
-        }
-        // Not through a bar, a panel or a card that is over the picture.
-        self.pointer_on_map(viewport)?;
-        let marker = self
-            .room_markers(viewport)
-            .into_iter()
-            .find(|marker| ui::contains(marker.rect, at))?;
-        let mut text = described(marker.fixture);
-        let here = self.game.room_of(self.game.active) == Some(marker.at);
-        if here && self.game.used_this_turn(marker.fixture.id) {
-            text.push("Used this turn.".to_owned());
-        }
-        Some((text, marker.rect))
     }
 
     /// Takes a click at `world` as the pick the open card is waiting for, and adds the

@@ -1546,24 +1546,79 @@ fn an_omen_card_goes_into_the_inventory_and_is_counted() -> TestResult {
     Ok(())
 }
 
+/// Draws the Holy Symbol and puts its card away, which leaves the haunt roll up.
+fn to_haunt_roll(rig: &mut Rig) -> TestResult {
+    reveal(rig, "holy_symbol")?;
+    rig.game.dismiss(&mut rig.rng);
+    let card = rig.game.card.as_ref().ok_or("no haunt roll")?;
+    assert!(matches!(card.origin, Origin::HauntRoll(_)));
+    Ok(())
+}
+
+/// Rolls the haunt roll that is up and says whether the haunt's row came up, leaving the
+/// card to be put away.
+fn roll_haunt(rig: &mut Rig) -> Result<bool, &'static str> {
+    rig.game.answer(Answer::Roll, &mut rig.rng);
+    let card = rig.game.card.as_ref().ok_or("the card went away")?;
+    assert!(card.resolution.is_done());
+    let rolled = card.resolution.rolled().ok_or("nothing rolled")?;
+    Ok(rolled.outcome == Some(1))
+}
+
 #[test]
-fn the_haunt_roll_is_made_as_the_turn_ends_and_begins_the_haunt() -> TestResult {
+fn the_haunt_roll_waits_to_be_made_and_says_what_is_needed() -> TestResult {
+    let mut rig = three_players()?;
+    let mover = rig.game.active;
+    to_haunt_roll(&mut rig)?;
+
+    let resolution = &rig.game.card.as_ref().ok_or("no card")?.resolution;
+    assert_eq!(
+        *resolution.step(),
+        cards::Step::Roll {
+            stat: None,
+            dice: 6
+        }
+    );
+    assert_eq!(
+        resolution.face().text,
+        "1 omen has been revealed so far. Roll 1 or more to hold off the haunt."
+    );
+    assert_eq!(rig.game.active, mover);
+    assert!(!rig.game.haunt_started());
+
+    // Neither ending the turn nor putting the card away gets out of rolling.
+    end_turn(&mut rig);
+    rig.game.dismiss(&mut rig.rng);
+    assert!(rig.game.card.is_some());
+    assert_eq!(rig.game.active, mover);
+    Ok(())
+}
+
+#[test]
+fn a_haunt_roll_below_the_omens_begins_the_haunt_once_put_away() -> TestResult {
     let mut rig = three_players()?;
     // So many omens that six dice cannot reach them.
     rig.game.force_omens(100, "holy_symbol");
-    reveal(&mut rig, "holy_symbol")?;
-    resolve(&mut rig)?;
+    let mover = rig.game.active;
+    to_haunt_roll(&mut rig)?;
+    assert!(roll_haunt(&mut rig)?);
+    assert!(!rig.game.haunt_started());
+    assert_eq!(rig.game.active, mover);
+
+    rig.game.take_events();
+    rig.game.dismiss(&mut rig.rng);
     let events = rig.game.take_events();
     assert!(rig.game.haunt_started(), "{events:?}");
     assert!(
         events
             .iter()
-            .any(|event| matches!(event, Event::HauntRoll { faces, .. } if faces.len() == 6))
+            .any(|event| matches!(event, Event::HauntBegan { .. }))
     );
+    // Whoever the haunt's order starts with, a new turn has begun.
     assert!(
         events
             .iter()
-            .any(|event| matches!(event, Event::HauntBegan { .. }))
+            .any(|event| matches!(event, Event::TurnStarted(_)))
     );
     let banner = rig.game.haunt_banner().ok_or("no banner")?;
     assert!(banner.starts_with("Haunt "), "{banner}");
@@ -1574,16 +1629,14 @@ fn the_haunt_roll_is_made_as_the_turn_ends_and_begins_the_haunt() -> TestResult 
 #[test]
 fn a_haunt_roll_that_reaches_the_omens_leaves_the_haunt_for_later() -> TestResult {
     let mut rig = three_players()?;
-    // One omen drawn: only a total of 0 would start it, and three players cannot all roll 0.
-    reveal(&mut rig, "holy_symbol")?;
-    resolve(&mut rig)?;
-    let started = rig.game.haunt_started();
-    let events = rig.game.take_events();
-    let rolled = events.iter().find_map(|event| match event {
-        Event::HauntRoll { faces, .. } => Some(cards::dice::total(faces)),
-        _ => None,
-    });
-    assert_eq!(started, rolled.is_some_and(|total| total < 1));
+    let mover = rig.game.active;
+    // One omen drawn: only a total of 0 would start it.
+    to_haunt_roll(&mut rig)?;
+    let low = roll_haunt(&mut rig)?;
+    rig.game.dismiss(&mut rig.rng);
+    assert_eq!(rig.game.haunt_started(), low);
+    assert!(!low, "the seed is expected to roll above 0");
+    assert_ne!(rig.game.active, mover);
     Ok(())
 }
 
@@ -1684,6 +1737,26 @@ fn the_traitor_can_ignore_an_event_before_rolling() -> TestResult {
         "nothing was rolled"
     );
     assert_eq!(rig.game.party[active].stats.sanity.value(), sanity);
+    Ok(())
+}
+
+#[test]
+fn ignoring_an_event_puts_back_the_room_it_had_drawn() -> TestResult {
+    let mut rig = three_players()?;
+    let mut rng = fastrand::Rng::with_seed(1);
+    let active = rig.game.active;
+    rig.game.start_haunt(active, "girl", "catacombs", &mut rng);
+    let tiles = rig.game.house.deck_len() + rig.game.house.discard_len();
+    reveal(&mut rig, "the_walls")?;
+    assert!(rig.game.falling.is_some(), "a room waits to be put down");
+    rig.game.decline_card(&mut rig.rng);
+    assert!(rig.game.card.is_none());
+    assert!(rig.game.falling.is_none());
+    // The room discovered to draw the card is the only one gone.
+    assert_eq!(
+        rig.game.house.deck_len() + rig.game.house.discard_len(),
+        tiles - 1
+    );
     Ok(())
 }
 

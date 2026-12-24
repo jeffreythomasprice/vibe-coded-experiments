@@ -50,7 +50,7 @@ The new pure rules live in `crates/rules`: `roll`, `damage`, `combat`, `haunt`, 
 | Windows, and false windows that don't count | ✅ | `windows` on the five rooms the book lists, turned with the tile; `Board::has_outside_window` is false for a window facing a room or a boarded-up place (house tests) |
 | Stairs: the Grand Staircase joins the Upper Landing; the Stairs From Basement join the Foyer once found | ✅ | `StairLink` |
 | A room's symbol: the first explorer to discover it draws that card | ✅ for event and item | |
-| …omen symbol | ✅ | The omen is drawn and held, and the haunt roll follows at the end of the turn (`the_haunt_roll_is_made_as_the_turn_ends_and_begins_the_haunt`) |
+| …omen symbol | ✅ | The omen is drawn and held, and the haunt roll follows at the end of the turn (`the_haunt_roll_waits_to_be_made_and_says_what_is_needed`) |
 | A room's printed text applies when you enter, or in some cases leave | ✅ | `rules/src/game/fixtures.rs`, `rules/src/game/walk.rs` |
 | If a room has both a symbol and text, draw the card first | ✅ | `a_rooms_symbol_is_drawn_for_before_its_text_is_read`; a fall (`landed`) does the same |
 
@@ -115,7 +115,7 @@ be read again from the room.
 
 | Rule | | Where |
 |---|---|---|
-| Haunt roll: 6 dice at the end of the turn that drew an omen; the haunt starts if the total is less than the omens drawn | ✅ (`the_haunt_roll_is_made_as_the_turn_ends_and_begins_the_haunt`, `a_haunt_roll_that_reaches_the_omens_leaves_the_haunt_for_later`) | `rules::haunt::{HAUNT_DICE, starts}`. The glossary (p. 22) says "dice equal to the number of omen cards"; the example on p. 15 and the rule agree on 6, which is what is used |
+| Haunt roll: 6 dice at the end of the turn that drew an omen; the haunt starts if the total is less than the omens drawn | ✅ (`a_haunt_roll_below_the_omens_begins_the_haunt_once_put_away`, `a_haunt_roll_that_reaches_the_omens_leaves_the_haunt_for_later`) | `rules::haunt::{HAUNT_DICE, starts}`, rolled by the player on a card. The glossary (p. 22) says "dice equal to the number of omen cards"; the example on p. 15 and the rule agree on 6, which is what is used |
 | Haunt chart: omen × room → haunt number; the revealer's room is the one they were in when they drew the omen | ✅ | `haunt::Chart::from_data`, used by `Game::start_haunt` (`the_chart_and_the_traitor_rule_choose_the_haunt_and_the_traitor`); an omen from a room not on the chart takes the first haunt of its column. The 13 × 13 chart is in `data.toml` and the rulebook's example (girl, Catacombs → haunt 1) is a test |
 | Optional rule: skip haunts already played | 🧩 | `Chart::first_unplayed` |
 | Traitor from the haunt's own rule: revealer, left of revealer, highest or lowest trait, a named character, oldest or youngest, none, hidden; ties go to the revealer, else the closest on the left | ✅ | `haunt::{TraitorRule, traitor}`, used by `Game::start_haunt`; the traitor is freed of what held them (`the_traitor_is_freed_of_what_held_them`) |
@@ -152,13 +152,11 @@ A haunt is a `HauntDef` in `data.toml` (`[[haunt_defs]]`, shape in `schemas/data
 | Hooks a script may use | `HauntScript` in `game/script.rs` |
 | Pages for each side, pass-the-screen covers, monsters drawn like explorers, the end screen | `crates/game` (`map/haunt.rs`, `sheet_view.rs`) |
 
-`?haunt=N&players=P` on the page starts haunt N at once, in a partly built house.
-
 One screen is shared, so secrecy is by covers: nothing stops someone looking. Secret tokens (haunts 34 and 43) are shown to each player behind a cover. An invisible explorer's figure is hidden, but the outlines of the rooms they can reach still show on their turn.
 
 ## The 50 haunts
 
-Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs`, and `random_play.rs` plays every one at several player counts to catch stalls and panics. ⚠️ says where it differs from the books.
+Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs`, and `crates/autoplay/tests/random_play.rs` plays every one at several player counts to catch stalls and panics. `tools/simulate` plays one from a seed or a scenario (`SIMULATE.md`). ⚠️ says where it differs from the books.
 
 | # | Haunt | |
 |---|---|---|
@@ -305,7 +303,7 @@ Beyond the cards, the data and engine now have:
 - **Effects**: `attack`, `must_attack`, `set_lowest`, `all_lowest`, `lowest_chosen`, `raise_to_start`, `roll_each_trait`, `gain_checked`, `lose_checked`, `roll_chart`, the moves (`move_adjacent`, `move_other_adjacent`, `move_to_explorer`, `move_to_any_of`, `pull_closer`), rooms (`place_room`, `draw_room_until`, `place_next_room`, `relocate_room`), links and stacks (`add_link`, `cross_link`, `peek_stack`, `arrange_stack`, `search_stack`), items (`return_item_to_deck`, `discard_random_item_by_right`, `give_item`, `steal_item`, `discard_self`, `drop_item_in`, `replace_item`), tokens (`place_token`, `remove_token`, `use_token`), and `for`, `either`, `if`, `store_roll`, `area_roll`, `keep_condition`, `script`.
 - **Conditions**: `freeable_by_others`, `cured_by` (rooms, an item that raises a trait, holding an item, ending the turn with another explorer), `prevents` and `movement: one_room`. Wired in `Game`: the holder's own tries and letting go after `max_attempts` (`what_others_can_free_you_from_lets_go_after_its_tries`), every cure (`a_condition_is_cured_by_*`), and `one_room` (`a_condition_is_cured_by_holding_what_cures_it`).
 - **Who**: `basement` and `exposed`, with `who_rooms` (`a_card_for_the_basement_or_for_the_exposed_reaches_only_those`); `redirect` passes a card to another explorer (`a_card_can_pass_to_the_next_explorer`).
-- **Tokens** (`tokens[]`): placed and removed by `Game::place_token` and `remove_token`, with a button for those that can be used (`a_token_with_a_use_leaves_a_button_that_goes_with_it`).
+- **Tokens** (`tokens[]`): placed and removed by `Game::place_token` and `remove_token`, with a button for those that can be used (`a_token_with_a_use_leaves_a_button_that_goes_with_it`). Every one is shown on the map and explained on hover: on the walls, on the floor or as a walking figure, as its `shown` says (`each_token_is_shown_once_and_says_what_it_is`, `a_figure_walks_after_its_token_and_goes_with_it`).
 - **Items**: `tradable`, `droppable`, `stealable`, `weapon`, `companion`, `roll_aids`, `once_per_turn`, `after_haunt_only`, `on_gain`, `on_lose`, `immune_in` (a holder skips what a room prints), `set_bonus` (the Candle), `damage_reduction`, `mental_as_physical`.
 - **Rooms**: `windows`, `outside`, `barrier`, `harmful` and `beneficial` on a room's rules, `first_discoverer_only`, `no_end_turn` and `lands_outside` (data only, but checked on load).
 

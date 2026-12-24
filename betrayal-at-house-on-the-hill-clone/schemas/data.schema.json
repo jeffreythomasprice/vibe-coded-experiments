@@ -3275,6 +3275,25 @@
           "type": "boolean",
           "default": false
         },
+        "shown": {
+          "description": "How the map shows it: a marker on the room's walls, an object standing on the floor, or a figure that walks to it and idles there.",
+          "type": "string",
+          "enum": [
+            "wall",
+            "floor",
+            "figure"
+          ],
+          "default": "wall"
+        },
+        "appearance": {
+          "description": "What a figure looks like, for its sprites.",
+          "type": "string"
+        },
+        "sways": {
+          "description": "A figure with no legs to step with: its walk is a sway.",
+          "type": "boolean",
+          "default": false
+        },
         "text": {
           "description": "What it does, as the player reads it.",
           "type": "string"

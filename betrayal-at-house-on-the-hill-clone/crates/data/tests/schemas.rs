@@ -32,6 +32,30 @@ fn the_data_files_match_their_schemas() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[test]
+fn the_scenarios_match_their_schema() -> Result<(), Box<dyn Error>> {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let schema: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        root.join("schemas/scenario.schema.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    for entry in std::fs::read_dir(root.join("scenarios"))? {
+        let path = entry?.path();
+        let instance = toml_value(&std::fs::read_to_string(&path)?)?;
+        let errors: Vec<String> = validator
+            .iter_errors(&instance)
+            .map(|error| format!("{}: {error}", error.instance_path()))
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "{}:\n{}",
+            path.display(),
+            errors.join("\n")
+        );
+    }
+    Ok(())
+}
+
 /// A validator for one of the data schema's definitions.
 fn definition(name: &str) -> Result<jsonschema::Validator, Box<dyn Error>> {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));

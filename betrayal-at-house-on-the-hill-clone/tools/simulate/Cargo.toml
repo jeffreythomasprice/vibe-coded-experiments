@@ -1,0 +1,13 @@
+[package]
+name = "simulate"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+autoplay.workspace = true
+clap.workspace = true
+data.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
