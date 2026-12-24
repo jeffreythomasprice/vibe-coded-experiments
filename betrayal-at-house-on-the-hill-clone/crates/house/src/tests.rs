@@ -21,6 +21,8 @@ fn tile(room: &str, areas: &[Area], doors: &[Side]) -> Tile {
         name: room.into(),
         areas: areas.to_vec(),
         doors: doors.to_vec(),
+        windows: Vec::new(),
+        outside: false,
     }
 }
 
@@ -94,7 +96,7 @@ fn a_tile_turns() {
 #[test]
 fn a_placement_needs_facing_doors() -> TestResult {
     let data = data()?;
-    let house = house(&data, &[Side::East])?;
+    let house = house(&data, &[Side::East, Side::North])?;
     let closet = tile("abandoned_room", &[Area::GroundFloor], &[Side::North]);
     // Entered from the start room, through its west side: only one turn faces it.
     let turns = house.turns_for(&closet, Area::GroundFloor, EAST_OF_START, Side::West);
@@ -118,7 +120,7 @@ fn never_on_an_occupied_cell_or_outside_its_areas() -> TestResult {
 #[test]
 fn a_room_is_placed_only_as_drawn_and_turned_to_fit() -> TestResult {
     let data = data()?;
-    let mut house = house(&data, &[Side::East])?;
+    let mut house = house(&data, &[Side::East, Side::North])?;
     let closet = tile("abandoned_room", &[Area::GroundFloor], &[Side::North]);
     let refused = house.place(&data, &closet, at(0), Side::West, &mut rng());
     assert!(matches!(refused, Err(HouseError::Illegal(_))));
@@ -186,7 +188,7 @@ fn draw_east(house: &mut House) -> Result<Tile, HouseError> {
 #[test]
 fn a_tile_that_does_not_fit_is_discarded() -> TestResult {
     let data = data()?;
-    let mut house = house(&data, &[Side::East])?;
+    let mut house = house(&data, &[Side::East, Side::North])?;
     // Drawn from the end.
     house.deck = vec![
         tile("abandoned_room", &[Area::GroundFloor], &[Side::North]),
@@ -202,7 +204,7 @@ fn a_tile_that_does_not_fit_is_discarded() -> TestResult {
 #[test]
 fn an_empty_deck_takes_the_discard_pile_back() -> TestResult {
     let data = data()?;
-    let mut house = house(&data, &[Side::East])?;
+    let mut house = house(&data, &[Side::East, Side::North])?;
     house.discard = vec![tile("abandoned_room", &[Area::GroundFloor], &[Side::North])];
     let drawn = draw_east(&mut house)?;
     assert_eq!(drawn.room, "abandoned_room");
@@ -604,6 +606,8 @@ fn the_stairs_from_the_basement_join_it_to_the_foyer() -> TestResult {
         name: "Stairs From Basement".into(),
         areas: vec![Area::Basement],
         doors: rooms::room_doors(&data, "stairs_from_basement")?,
+        windows: Vec::new(),
+        outside: false,
     };
     let spot = Pos { x: 0, y: -1 };
     // Entered from the landing below it, which is to its south.
@@ -636,6 +640,8 @@ fn the_coal_chute_only_goes_down() -> TestResult {
         name: "Coal Chute".into(),
         areas: vec![Area::GroundFloor],
         doors: rooms::room_doors(&data, "coal_chute")?,
+        windows: Vec::new(),
+        outside: false,
     };
     // Beside the entrance hall, entered through the door it shares.
     let placed = [Side::East, Side::West].into_iter().find_map(|side| {
@@ -680,6 +686,8 @@ fn a_room_can_be_moved_to_another_board_where_its_door_meets_another() -> TestRe
         name: "Mystic Elevator".into(),
         areas: vec![Area::GroundFloor, Area::SecondFloor, Area::Basement],
         doors: rooms::room_doors(&data, "mystic_elevator")?,
+        windows: Vec::new(),
+        outside: false,
     };
     let entry = Side::West;
     let pos = Pos::ORIGIN.neighbor(Side::East);
@@ -789,5 +797,233 @@ fn a_room_with_stairs_keeps_them_when_a_door_is_opened() -> TestResult {
             .any(|t| t.walkable && t.id == "grand_staircase")
     );
     assert_eq!(house.portals().len(), portals);
+    Ok(())
+}
+
+/// A closet with one door onto the start room's east side.
+fn closet() -> Tile {
+    tile("abandoned_room", &[Area::GroundFloor], &[Side::North])
+}
+
+#[test]
+fn a_tile_cannot_seal_a_floor_off() -> TestResult {
+    let data = data()?;
+    // The start room has one door, so the spot east of it is the only way to add rooms.
+    let house = house(&data, &[Side::East])?;
+    let board = house.board(Area::GroundFloor).ok_or("no board")?;
+    // A closet with only the door back would leave no free doorway: not allowed.
+    assert!(board.seals(EAST_OF_START, &closet().turned(3)));
+    let turns = house.turns_for(&closet(), Area::GroundFloor, EAST_OF_START, Side::West);
+    assert_eq!(turns, [], "the closet would seal the floor");
+    // A room with another door onto an empty place leaves a way on.
+    let corridor = tile(
+        "dusty_hallway",
+        &[Area::GroundFloor],
+        &[Side::West, Side::East],
+    );
+    assert!(!board.seals(EAST_OF_START, &corridor));
+    let turns = house.turns_for(&corridor, Area::GroundFloor, EAST_OF_START, Side::West);
+    assert_eq!(turns, [0, 2]);
+    Ok(())
+}
+
+#[test]
+fn a_floor_with_another_free_doorway_can_take_a_dead_end() -> TestResult {
+    let data = data()?;
+    let house = house(&data, &[Side::East, Side::South])?;
+    let board = house.board(Area::GroundFloor).ok_or("no board")?;
+    assert!(!board.seals(EAST_OF_START, &closet().turned(3)));
+    let turns = house.turns_for(&closet(), Area::GroundFloor, EAST_OF_START, Side::West);
+    assert_eq!(turns, [3]);
+    Ok(())
+}
+
+#[test]
+fn adjacent_rooms_are_those_with_a_door_between_them_or_else_any_that_share_a_side() -> TestResult {
+    let data = data()?;
+    let mut house = house(&data, &[Side::East, Side::South])?;
+    // A room east of the start room whose door onto it faces back, and another south of
+    // it whose wall faces north.
+    let hall = tile(
+        "dusty_hallway",
+        &[Area::GroundFloor],
+        &[Side::West, Side::East],
+    );
+    house.place(&data, &hall, at(0), Side::West, &mut rng())?;
+    let south = Placement {
+        area: Area::GroundFloor,
+        pos: Pos { x: 0, y: 1 },
+        turns: 0,
+    };
+    let wall = tile(
+        "storeroom",
+        &[Area::GroundFloor],
+        &[Side::South, Side::East],
+    );
+    house
+        .place(&data, &wall, south, Side::North, &mut rng())
+        .ok();
+    let board = house.board(Area::GroundFloor).ok_or("no board")?;
+    assert_eq!(board.adjacent(Pos::ORIGIN, true), [EAST_OF_START]);
+    let any = board.adjacent(Pos::ORIGIN, false);
+    assert!(any.contains(&EAST_OF_START));
+    Ok(())
+}
+
+#[test]
+fn line_of_sight_runs_straight_through_uninterrupted_doors() -> TestResult {
+    let data = data()?;
+    let mut house = house(&data, &[Side::East, Side::South])?;
+    let hall = tile(
+        "dusty_hallway",
+        &[Area::GroundFloor],
+        &[Side::West, Side::East],
+    );
+    house.place(&data, &hall, at(0), Side::West, &mut rng())?;
+    let second = Placement {
+        area: Area::GroundFloor,
+        pos: Pos { x: 2, y: 0 },
+        turns: 0,
+    };
+    house.place(&data, &hall, second, Side::West, &mut rng())?;
+    let bend = Placement {
+        area: Area::GroundFloor,
+        pos: Pos { x: 3, y: 0 },
+        turns: 0,
+    };
+    let corner = tile("kitchen", &[Area::GroundFloor], &[Side::West, Side::South]);
+    house.place(&data, &corner, bend, Side::West, &mut rng())?;
+    let board = house.board(Area::GroundFloor).ok_or("no board")?;
+    let seen = board.line_of_sight(Pos::ORIGIN, |_| false);
+    // Straight east through three doors; the line does not turn the corner.
+    assert_eq!(
+        seen,
+        [EAST_OF_START, Pos { x: 2, y: 0 }, Pos { x: 3, y: 0 }]
+    );
+    // Smoke in the middle room hides it and what is behind it.
+    let blocked = board.line_of_sight(Pos::ORIGIN, |pos| pos == Pos { x: 2, y: 0 });
+    assert_eq!(blocked, [EAST_OF_START]);
+    // From the room at the end, the line runs back the other way.
+    assert!(
+        board
+            .line_of_sight(Pos { x: 3, y: 0 }, |_| false)
+            .contains(&Pos::ORIGIN)
+    );
+    Ok(())
+}
+
+#[test]
+fn places_are_a_number_of_rooms_apart() {
+    assert_eq!(Pos::ORIGIN.distance(Pos { x: 3, y: -2 }), 5);
+    assert_eq!(Pos::ORIGIN.distance(Pos::ORIGIN), 0);
+}
+
+/// A board with a room at the origin and, if given, one beside it on `neighbor`.
+fn board_with_windows(
+    data: &GameData,
+    windows: &[Side],
+    outside: bool,
+) -> Result<Board, Box<dyn std::error::Error>> {
+    let mut board = Board::new(Area::GroundFloor);
+    let mut start = tile("bedroom", &[Area::GroundFloor], &[Side::North]);
+    start.windows = windows.to_vec();
+    start.outside = outside;
+    board.insert(data, Pos::ORIGIN, start, &[], &mut rng())?;
+    Ok(board)
+}
+
+#[test]
+fn a_window_looks_outside_only_where_no_room_is() -> TestResult {
+    let data = data()?;
+    let mut board = board_with_windows(&data, &[Side::South], false)?;
+    assert!(board.has_outside_window(Pos::ORIGIN));
+    assert!(board.is_exposed(Pos::ORIGIN));
+    // A room beyond the window means the window faces it, and it does not count.
+    let beyond = Pos::ORIGIN.neighbor(Side::South);
+    board.insert(
+        &data,
+        beyond,
+        tile("foyer", &[Area::GroundFloor], &[Side::North]),
+        &[],
+        &mut rng(),
+    )?;
+    assert!(!board.has_outside_window(Pos::ORIGIN));
+    assert!(!board.is_exposed(Pos::ORIGIN));
+    Ok(())
+}
+
+#[test]
+fn a_window_onto_a_boarded_up_place_is_a_false_window() -> TestResult {
+    let data = data()?;
+    let mut board = board_with_windows(&data, &[Side::South], false)?;
+    board.kill(Pos::ORIGIN.neighbor(Side::South));
+    assert!(!board.has_outside_window(Pos::ORIGIN));
+    Ok(())
+}
+
+#[test]
+fn a_window_on_another_side_does_not_see_a_room_there() -> TestResult {
+    let data = data()?;
+    let mut board = board_with_windows(&data, &[Side::South], false)?;
+    // A room to the north, where the window is not.
+    board.insert(
+        &data,
+        Pos::ORIGIN.neighbor(Side::North),
+        tile("foyer", &[Area::GroundFloor], &[Side::South]),
+        &[],
+        &mut rng(),
+    )?;
+    assert!(board.has_outside_window(Pos::ORIGIN));
+    Ok(())
+}
+
+#[test]
+fn an_outside_room_is_exposed_without_windows_and_windows_turn_with_the_tile() -> TestResult {
+    let data = data()?;
+    let board = board_with_windows(&data, &[], true)?;
+    assert!(!board.has_outside_window(Pos::ORIGIN));
+    assert!(board.is_exposed(Pos::ORIGIN));
+
+    let mut turned = tile("bedroom", &[Area::GroundFloor], &[Side::North]);
+    turned.windows = vec![Side::South];
+    let once = turned.turned(1);
+    assert_eq!(once.windows, [Side::South.turned(1)]);
+    assert_ne!(once.windows, turned.windows);
+    Ok(())
+}
+
+#[test]
+fn the_real_windows_and_outside_rooms_come_with_their_tiles() -> TestResult {
+    let data = data()?;
+    let house = House::new(&data, &mut rng())?;
+    let hall = house
+        .board(Area::GroundFloor)
+        .and_then(|board| board.room(Pos::ORIGIN))
+        .ok_or("no hall")?;
+    assert_eq!(hall.tile.room, "entrance_hall");
+    assert!(hall.tile.outside);
+    let windowed: Vec<&str> = data
+        .rooms
+        .iter()
+        .filter(|room| !room.windows.is_empty())
+        .map(|room| room.id.as_str())
+        .collect();
+    for room in [
+        "bedroom",
+        "master_bedroom",
+        "chapel",
+        "dining_room",
+        "grand_staircase",
+    ] {
+        assert!(windowed.contains(&room), "{room}");
+    }
+    assert_eq!(windowed.len(), 5);
+    let outside: Vec<&str> = data
+        .rooms
+        .iter()
+        .filter(|room| room.outside)
+        .map(|room| room.id.as_str())
+        .collect();
+    assert_eq!(outside.len(), 7, "{outside:?}");
     Ok(())
 }

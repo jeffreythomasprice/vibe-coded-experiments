@@ -38,6 +38,10 @@ pub struct Tile {
     pub areas: Vec<Area>,
     /// Sorted clockwise from north.
     pub doors: Vec<Side>,
+    /// The sides with a window, turned with the tile.
+    pub windows: Vec<Side>,
+    /// Whether the room is open to the outside (the Patio, Gardens, ...).
+    pub outside: bool,
 }
 
 impl Tile {
@@ -49,8 +53,15 @@ impl Tile {
             .map(|side| side.turned(quarter_turns))
             .collect();
         doors.sort_by_key(|&side| side as u8);
+        let mut windows: Vec<Side> = self
+            .windows
+            .iter()
+            .map(|side| side.turned(quarter_turns))
+            .collect();
+        windows.sort_by_key(|&side| side as u8);
         Self {
             doors,
+            windows,
             ..self.clone()
         }
     }
@@ -113,6 +124,8 @@ impl House {
                 name: room.name.clone(),
                 areas: room.areas.clone(),
                 doors: rooms::room_doors(data, &room.id)?,
+                windows: room.windows.iter().map(|&side| side.into()).collect(),
+                outside: room.outside,
             };
             match room.start {
                 Some([x, y]) => starts.push((tile, Pos { x, y }, room.front_door)),
@@ -400,6 +413,31 @@ impl House {
         self.put(data, tile.turned(turns), area, pos, rng)
     }
 
+    /// Searches the stack (and the set-aside tiles) for the room with this id, takes it out
+    /// and shuffles the rest. `None` if it is not there, because it is in the house already.
+    pub fn take_tile(&mut self, room: &str, rng: &mut fastrand::Rng) -> Option<Tile> {
+        let from_deck = self.deck.iter().position(|tile| tile.room == room);
+        let tile = match from_deck {
+            Some(place) => self.deck.remove(place),
+            None => {
+                let place = self.discard.iter().position(|tile| tile.room == room)?;
+                self.discard.remove(place)
+            }
+        };
+        rng.shuffle(&mut self.deck);
+        Some(tile)
+    }
+
+    /// The names of the top `count` tiles of the stack, the next to be drawn first.
+    pub fn peek_deck(&self, count: usize) -> Vec<&str> {
+        self.deck
+            .iter()
+            .rev()
+            .take(count)
+            .map(|tile| tile.name.as_str())
+            .collect()
+    }
+
     /// Gives back a drawn tile that was not used, to be drawn again some time.
     pub fn return_tile(&mut self, tile: Tile) {
         self.discard.push(tile);
@@ -419,8 +457,15 @@ impl House {
         if let Some(board) = without.board_mut(from.0) {
             board.take(from.1);
         }
+        // A room cannot leave a floor that it would leave with nowhere to add rooms.
+        let seals_floor = without
+            .board(from.0)
+            .is_some_and(|board| board.openings().is_empty());
         let mut spots = Vec::new();
         for &area in areas {
+            if seals_floor && area != from.0 {
+                continue;
+            }
             let here = without.spots_in(
                 &Tile {
                     areas: vec![area],

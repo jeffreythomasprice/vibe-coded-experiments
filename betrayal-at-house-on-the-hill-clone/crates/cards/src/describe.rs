@@ -2,7 +2,8 @@
 
 use data::{
     Bonus, CardKind, Condition, DamageKind, Destination, Effect, Fixture, Hindrance, ItemUse,
-    Outcome, Stat, Trigger,
+    LinkKind, LinkTo, Other, Outcome, Prevents, Pulled, RaiseTarget, RollAid, RollAidDice,
+    RollKind, StackKind, Stat, Test, Trigger,
 };
 
 use crate::Item;
@@ -44,6 +45,8 @@ pub fn describe(effect: &Effect) -> String {
             Destination::RandomRoom => "go to another room on this floor",
             Destination::Basement => "fall to a room of your choice in the basement",
             Destination::Choose => "go to any room on this floor",
+            Destination::AnyRoom => "go to any room in the house",
+            Destination::Below => "go to a room on a floor below",
         }
         .to_owned(),
         Effect::EndTurn => "your turn ends".to_owned(),
@@ -68,6 +71,223 @@ pub fn describe(effect: &Effect) -> String {
         },
         Effect::RemoveFixture => "it is used up".to_owned(),
         Effect::Cure => "you shake it off".to_owned(),
+        other => describe_more(other),
+    }
+}
+
+fn who(other: Other) -> &'static str {
+    match other {
+        Other::Nearest => "the nearest explorer",
+        Other::LeftOf => "the explorer to your left",
+        Other::RightOf => "the explorer to your right",
+        Other::NextLeftWithItem => "the next explorer to your left with an item",
+        Other::Everyone => "each explorer",
+        Other::OthersHere => "the others in the room",
+    }
+}
+
+fn stack(stack: StackKind) -> &'static str {
+    match stack {
+        StackKind::Any => "a stack of your choice",
+        StackKind::Room => "the room stack",
+        StackKind::Event => "the event stack",
+        StackKind::Item => "the item stack",
+        StackKind::Omen => "the omen stack",
+    }
+}
+
+fn link(kind: LinkKind) -> &'static str {
+    match kind {
+        LinkKind::SecretStairs => "secret stairs",
+        LinkKind::SecretPassage => "a secret passage",
+        LinkKind::WallSwitch => "a wall switch",
+        LinkKind::Slide => "a slide",
+    }
+}
+
+fn token(id: &str) -> String {
+    id.trim_end_matches("_token").replace('_', " ")
+}
+
+/// A test, in words.
+pub fn describe_test(test: &Test) -> String {
+    match test {
+        Test::RoomSymbol { symbol } => {
+            format!("the room has the {} symbol", describe_kind(*symbol))
+        }
+        Test::RoomInHouse { room } => format!("the {} is in the house", room.replace('_', " ")),
+        Test::HoldsItem { item } => format!("you hold the {}", item.replace('_', " ")),
+        Test::AnyoneHolds { item } => format!("an explorer holds the {}", item.replace('_', " ")),
+        Test::InRooms { rooms } => {
+            format!("you are in the {}", rooms.join(" or ").replace('_', " "))
+        }
+        Test::HasCompanion => "you have a companion".to_owned(),
+        Test::HauntStarted => "the haunt has begun".to_owned(),
+        Test::RollBeatsOmens { dice } => {
+            format!("a roll of {dice} dice is at least the omens revealed")
+        }
+    }
+}
+
+fn describe_kind(kind: CardKind) -> &'static str {
+    match kind {
+        CardKind::Event => "event",
+        CardKind::Item => "item",
+        CardKind::Omen => "omen",
+    }
+}
+
+/// The effects that are more than a stat change, in a few words.
+fn describe_more(effect: &Effect) -> String {
+    match effect {
+        Effect::Attack { strength, stat } => {
+            format!(
+                "attacked with {strength} dice, defended with {}",
+                stat.name()
+            )
+        }
+        Effect::MustAttack => "you must attack someone near you".to_owned(),
+        Effect::SetLowest { stat } => format!("{} drops to its lowest value", stat.name()),
+        Effect::AllLowest => "every trait drops to its lowest value".to_owned(),
+        Effect::LowestChosen => "the chosen trait drops to its lowest value".to_owned(),
+        Effect::RaiseToStart {
+            stats,
+            max_points,
+            target,
+        } => {
+            let up_to =
+                max_points.map_or_else(String::new, |points| format!("up to {points} points of "));
+            let whom = match target {
+                Some(RaiseTarget::OtherInRoom) => " of another explorer in the room",
+                Some(RaiseTarget::SelfOrOther) => " of you or another explorer in the room",
+                _ => "",
+            };
+            format!("raise {up_to}{}{whom} back to the start", list(stats))
+        }
+        Effect::RollEachTrait {
+            at_least,
+            fail,
+            all_pass,
+        } => format!(
+            "roll each trait: below {at_least}, {}; all {at_least}+: {}",
+            describe_all(fail).to_lowercase(),
+            describe_all(all_pass).to_lowercase()
+        ),
+        Effect::GainChecked { amount } => format!("+{amount} in the trait you rolled"),
+        Effect::LoseChecked { amount } => format!("-{amount} in the trait you rolled"),
+        Effect::RollChart { dice, .. } => format!("roll {dice} dice and read the chart"),
+        Effect::MoveAdjacent => "move to an adjacent room".to_owned(),
+        Effect::MoveOtherAdjacent => "move another explorer here to an adjacent room".to_owned(),
+        Effect::MoveToExplorer => "go to the room of any explorer".to_owned(),
+        Effect::MoveToAnyOf { rooms } => {
+            format!(
+                "go to the {} if found",
+                rooms.join(" or ").replace('_', " ")
+            )
+        }
+        Effect::PullCloser { who } => match who {
+            Pulled::Heroes => "heroes move 1 space closer to you".to_owned(),
+            Pulled::Monsters => "monsters move 1 space closer to you".to_owned(),
+        },
+        Effect::PlaceRoom { room } => format!(
+            "go to the {}, finding it if need be",
+            room.replace('_', " ")
+        ),
+        Effect::DrawRoomUntil { area } => match area {
+            Some(area) => format!(
+                "draw rooms until one for the {}",
+                area.title().to_lowercase()
+            ),
+            None => "draw rooms until one for this floor".to_owned(),
+        },
+        Effect::PlaceNextRoom => "draw the next room and go there".to_owned(),
+        Effect::RelocateRoom => "move this room elsewhere".to_owned(),
+        Effect::AddLink { kind, to } => {
+            let to = match to {
+                LinkTo::Any => "any room",
+                LinkTo::OtherFloor => "a room on another floor",
+                LinkTo::Upper => "an upper floor room",
+                LinkTo::Ground => "a ground floor room",
+                LinkTo::Basement => "a basement room",
+                LinkTo::OtherSide => "the other side of a wall",
+            };
+            format!("{} from this room to {to}", link(*kind))
+        }
+        Effect::CrossLink { kind } => format!("go through {}", link(*kind)),
+        Effect::PeekStack { stack: of, count } => {
+            format!("look at the top {count} of {}", stack(*of))
+        }
+        Effect::ArrangeStack { stack: of, count } => {
+            format!("look at and rearrange the top {count} of {}", stack(*of))
+        }
+        Effect::SearchStack { stack: of } => {
+            format!("search {} for a card and put it on top", stack(*of))
+        }
+        Effect::ReturnItemToDeck => "put one of your items back on the stack".to_owned(),
+        Effect::DiscardRandomItemByRight => "an item of yours is discarded at random".to_owned(),
+        Effect::GiveItem { to } => format!("give an item to {}", who(*to)),
+        Effect::StealItem => "take an item from another explorer here".to_owned(),
+        Effect::DiscardSelf => "discard this".to_owned(),
+        Effect::DropItemIn { room } => format!("put an item in the {}", room.replace('_', " ")),
+        Effect::ReplaceItem { item } => format!(
+            "whoever has the {} swaps it for a new item",
+            item.replace('_', " ")
+        ),
+        Effect::PlaceToken { token: id } => format!("put the {} token here", token(id)),
+        Effect::RemoveToken { token: id } => format!("remove the {} token", token(id)),
+        Effect::UseToken { token: id } => format!("use the {} token", token(id)),
+        Effect::For {
+            who: other,
+            effects,
+        } => {
+            format!("{}: {}", who(*other), describe_all(effects).to_lowercase())
+        }
+        Effect::Either { options } => {
+            let labels: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
+            format!("choose: {}", labels.join(" / "))
+        }
+        Effect::If { test, then, else_ } => {
+            let otherwise = if else_.is_empty() {
+                String::new()
+            } else {
+                format!(", otherwise {}", describe_all(else_).to_lowercase())
+            };
+            format!(
+                "if {}: {}{otherwise}",
+                describe_test(test),
+                describe_all(then).to_lowercase()
+            )
+        }
+        Effect::StoreRoll { dice } => format!("roll {dice} dice and write the total down"),
+        Effect::Script { id } => format!("a special effect ({})", id.replace('_', " ")),
+        Effect::KeepCondition => "keep this card".to_owned(),
+        Effect::AreaRoll {
+            stat,
+            adjacent,
+            outcomes,
+        } => {
+            let place = if *adjacent {
+                "an adjacent room"
+            } else {
+                "this room"
+            };
+            let rows: Vec<String> = (0..outcomes.len())
+                .map(|row| {
+                    format!(
+                        "{}: {}",
+                        outcome_range(outcomes, row),
+                        outcome_text(&outcomes[row])
+                    )
+                })
+                .collect();
+            format!(
+                "everyone in {place} rolls {} ({})",
+                stat.name(),
+                rows.join("; ")
+            )
+        }
+        // Everything else has a line of its own in `describe`.
+        _ => "something happens".to_owned(),
     }
 }
 
@@ -163,6 +383,7 @@ pub fn condition_rules(condition: &Condition) -> String {
         Some(Hindrance::Stuck) => Some("You cannot move"),
         Some(Hindrance::Halved) => Some("Your speed is halved"),
         Some(Hindrance::Slowed) => Some("You have 1 less speed"),
+        Some(Hindrance::OneRoom) => Some("You can move only 1 space a turn"),
         None => None,
     };
     let harm = (!condition.each_turn.is_empty()).then(|| describe_all(&condition.each_turn));
@@ -171,11 +392,53 @@ pub fn condition_rules(condition: &Condition) -> String {
         .into_iter()
         .chain(harm.map(|harm| format!("{harm} each turn")))
         .collect();
+    let mut parts: Vec<String> = while_it_lasts;
+    if condition.prevents.contains(&Prevents::Act) {
+        parts.push("You can do nothing".to_owned());
+    }
+    let mut ends = Vec::new();
+    if let Some((check, at_least)) = condition.check.zip(condition.at_least) {
+        ends.push(format!(
+            "a {} check of {at_least}+ at the start of your turn",
+            check.name()
+        ));
+    }
+    if let Some(freeing) = &condition.freeable_by_others {
+        ends.push(format!(
+            "a {} check of {}+ by any explorer, once a turn ({} failures free you on your next turn)",
+            freeing.check.name(),
+            freeing.at_least,
+            freeing.max_attempts
+        ));
+    }
+    if let Some(cure) = &condition.cured_by {
+        if !cure.rooms.is_empty() {
+            let rooms: Vec<String> = cure
+                .rooms
+                .iter()
+                .map(|room| room.replace('_', " "))
+                .collect();
+            ends.push(format!("ending your turn in the {}", rooms.join(", ")));
+        }
+        if cure.item_raises_trait {
+            ends.push("an item raising one of your traits".to_owned());
+        }
+        if let Some(item) = &cure.holds_item {
+            ends.push(format!("holding the {}", item.replace('_', " ")));
+        }
+        if cure.ends_turn_with_explorer {
+            ends.push("ending your turn with another explorer".to_owned());
+        }
+    }
+    let ends = if ends.is_empty() {
+        "it goes".to_owned()
+    } else {
+        format!("until {}", ends.join(", or "))
+    };
     format!(
-        "{} until a {} check of {}+ at the start of your turn.",
-        while_it_lasts.join(". "),
-        condition.check.name(),
-        condition.at_least
+        "{}{}{ends}.",
+        parts.join(". "),
+        if parts.is_empty() { "" } else { " " }
     )
 }
 
@@ -191,13 +454,47 @@ pub fn item_rules(item: &Item) -> String {
         let dice = if count == 1 { "die" } else { "dice" };
         parts.push(format!("+{count} {dice} on {} checks.", list(&extra.stats)));
     }
-    if !item.reroll.is_empty() {
-        let of = if item.reroll.len() == Stat::ALL.len() {
-            "any".to_owned()
+    for aid in &item.roll_aids {
+        parts.push(describe_aid(aid));
+    }
+    if let Some(weapon) = &item.weapon {
+        let ranged = if weapon.ranged {
+            ", from a distance"
         } else {
-            list(&item.reroll)
+            ""
         };
-        parts.push(format!("Once a turn, reroll {of} check."));
+        parts.push(format!(
+            "Weapon: attack with {}, +{} dice{ranged}.",
+            weapon.stat.name(),
+            weapon.extra_dice
+        ));
+    }
+    if item.companion {
+        parts.push("Companion.".to_owned());
+    }
+    if let Some(reduction) = &item.damage_reduction {
+        parts.push(format!(
+            "Takes {} off each {} damage.",
+            reduction.amount,
+            match reduction.kind {
+                DamageKind::Physical => "physical",
+                DamageKind::Mental => "mental",
+            }
+        ));
+    }
+    if item.mental_as_physical {
+        parts.push("Mental damage may be taken as physical.".to_owned());
+    }
+    if !item.immune_in.is_empty() {
+        let rooms: Vec<String> = item
+            .immune_in
+            .iter()
+            .map(|room| room.replace('_', " "))
+            .collect();
+        parts.push(format!("Immune to the {}.", rooms.join(", ")));
+    }
+    if item.after_haunt_only {
+        parts.push("After the haunt only.".to_owned());
     }
     if item.moves > 0 {
         parts.push(format!("+{} speed each turn.", item.moves));
@@ -219,8 +516,69 @@ pub fn item_rules(item: &Item) -> String {
         }
         ItemUse::Passive | ItemUse::Pickup => {}
     }
-    if item.cursed {
-        parts.push("Cursed: it cannot be dropped.".to_owned());
+    let mut cannot = Vec::new();
+    if !item.tradable {
+        cannot.push("traded");
+    }
+    if !item.droppable {
+        cannot.push("dropped");
+    }
+    if !item.stealable {
+        cannot.push("stolen");
+    }
+    if !cannot.is_empty() {
+        parts.push(format!("It can't be {}.", cannot.join(", ")));
     }
     parts.join(" ")
+}
+
+fn kinds(kinds: &[RollKind]) -> String {
+    if kinds.is_empty() {
+        return "any roll".to_owned();
+    }
+    let names: Vec<&str> = kinds
+        .iter()
+        .map(|kind| match kind {
+            RollKind::Trait => "trait",
+            RollKind::Combat => "combat",
+            RollKind::Event => "event",
+        })
+        .collect();
+    format!("a {} roll", names.join(" or "))
+}
+
+/// What a roll aid does.
+pub fn describe_aid(aid: &RollAid) -> String {
+    match aid {
+        RollAid::AddToResult {
+            amount, kinds: of, ..
+        } => {
+            format!("Before {}, add {amount} to the result.", kinds(of))
+        }
+        RollAid::CallNumber { kinds: of, .. } => {
+            format!(
+                "On {}, call a number from 0 to 8 instead of rolling.",
+                kinds(of)
+            )
+        }
+        RollAid::Reroll {
+            dice, kinds: of, ..
+        } => match dice {
+            RollAidDice::One => format!("After {}, reroll 1 die.", kinds(of)),
+            RollAidDice::Any => format!("After {}, reroll any of the dice.", kinds(of)),
+        },
+        RollAid::AddDice {
+            count,
+            cost,
+            kinds: of,
+            ..
+        } => {
+            let cost = if cost.is_empty() {
+                String::new()
+            } else {
+                format!(" at a cost: {}", describe_all(cost).to_lowercase())
+            };
+            format!("Before {}, add {count} dice{cost}.", kinds(of))
+        }
+    }
 }

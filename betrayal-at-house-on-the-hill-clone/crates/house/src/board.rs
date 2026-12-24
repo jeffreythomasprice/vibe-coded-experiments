@@ -17,6 +17,11 @@ pub struct Pos {
 impl Pos {
     pub const ORIGIN: Self = Self { x: 0, y: 0 };
 
+    /// How many rooms apart two places are, going along the grid and not through doors.
+    pub fn distance(self, other: Self) -> u32 {
+        self.x.abs_diff(other.x) + self.y.abs_diff(other.y)
+    }
+
     pub fn neighbor(self, side: Side) -> Self {
         let (x, y) = side.offset();
         Self {
@@ -170,14 +175,82 @@ impl Board {
         })
     }
 
-    /// Whether `tile`, as turned, can go at `pos`: it must be empty, and one of the
-    /// tile's doors must meet a neighbour's.
+    /// Whether `tile`, as turned, can go at `pos`: it must be empty, one of the tile's
+    /// doors must meet a neighbour's, and it must not seal the board off.
     pub fn accepts(&self, pos: Pos, tile: &Tile) -> bool {
         self.is_empty_at(pos)
             && tile
                 .doors
                 .iter()
                 .any(|&side| self.link(pos, side) == Link::Connects)
+            && !self.seals(pos, tile)
+    }
+
+    /// Whether putting `tile` at `pos` would leave nowhere on this board for a room to be
+    /// added: "You can't place a tile in such a way that it seals off a floor (that is,
+    /// leaves no way to connect other rooms to that floor)". It seals when no placed room
+    /// has a door onto an empty position, other than this one, and the tile has no door
+    /// onto an empty position of its own.
+    pub fn seals(&self, pos: Pos, tile: &Tile) -> bool {
+        let others = self.openings().into_iter().any(|open| open != pos);
+        let opens = tile
+            .doors
+            .iter()
+            .any(|&side| self.is_empty_at(pos.neighbor(side)));
+        !others && !opens
+    }
+
+    /// The placed rooms next to the room at `pos`: those it has a door into, with a door
+    /// back (most rules), or else every one that shares a side with it ("adjacent" in
+    /// some haunts, which do not need a door).
+    pub fn adjacent(&self, pos: Pos, door_required: bool) -> Vec<Pos> {
+        Side::ALL
+            .into_iter()
+            .filter(|&side| {
+                if door_required {
+                    self.link(pos, side) == Link::Connects
+                } else {
+                    self.rooms.contains_key(&pos.neighbor(side))
+                }
+            })
+            .map(|side| pos.neighbor(side))
+            .collect()
+    }
+
+    /// Whether the room at `pos` has a window that looks outside: on a side with no room
+    /// next to it. A window facing another room, or a boarded-up place, is false and does
+    /// not count.
+    pub fn has_outside_window(&self, pos: Pos) -> bool {
+        let Some(room) = self.rooms.get(&pos) else {
+            return false;
+        };
+        room.tile.windows.iter().any(|&side| {
+            let beyond = pos.neighbor(side);
+            !self.rooms.contains_key(&beyond) && !self.dead.contains(&beyond)
+        })
+    }
+
+    /// Whether the room at `pos` is open to the outside, or has a window that looks out.
+    pub fn is_exposed(&self, pos: Pos) -> bool {
+        self.rooms.get(&pos).is_some_and(|room| room.tile.outside) || self.has_outside_window(pos)
+    }
+
+    /// The rooms in line of sight of the one at `pos`: along each straight line, through
+    /// an uninterrupted run of doors. A room for which `blocks` is true cannot be seen and
+    /// stops the line (the Smoke token).
+    pub fn line_of_sight(&self, pos: Pos, blocks: impl Fn(Pos) -> bool) -> Vec<Pos> {
+        let mut seen = Vec::new();
+        for side in Side::ALL {
+            let mut here = pos;
+            while self.link(here, side) == Link::Connects {
+                here = here.neighbor(side);
+                if blocks(here) {
+                    break;
+                }
+                seen.push(here);
+            }
+        }
+        seen
     }
 
     /// The empty positions that a placed room's door leads to.

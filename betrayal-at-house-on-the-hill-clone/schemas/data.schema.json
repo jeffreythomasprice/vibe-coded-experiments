@@ -11,7 +11,9 @@
     "textures",
     "stats",
     "icons",
-    "cards"
+    "cards",
+    "haunt_chart",
+    "haunts"
   ],
   "properties": {
     "stats": {
@@ -52,6 +54,32 @@
       "items": {
         "$ref": "#/definitions/Card"
       }
+    },
+    "tokens": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Token"
+      },
+      "description": "Tokens that cards can put in rooms.",
+      "default": []
+    },
+    "haunt_chart": {
+      "$ref": "#/definitions/HauntChart"
+    },
+    "haunts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Haunt"
+      },
+      "description": "The haunts, numbered as in the Traitor's Tome."
+    },
+    "haunt_defs": {
+      "description": "What each haunt does, for the haunts that are written. The number is that of a row of `haunts`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/HauntDef"
+      },
+      "default": []
     }
   },
   "definitions": {
@@ -83,12 +111,14 @@
       ]
     },
     "Destination": {
-      "description": "Where a card sends a character: a random room on their board, a placed room of the basement that they pick, or a placed room they pick on their board.",
+      "description": "Where a card sends a character: a random room on their board, a placed room of the basement that they pick, a placed room they pick on their board, a room they pick on any floor, or a room they pick on a floor below.",
       "type": "string",
       "enum": [
         "random_room",
         "basement",
-        "choose"
+        "choose",
+        "any_room",
+        "below"
       ]
     },
     "Effect": {
@@ -429,6 +459,797 @@
               "const": "cure"
             }
           }
+        },
+        {
+          "description": "An attack on you by someone unseen of this strength (dice). You defend by rolling the stat, and take the difference as damage if you lose: physical for Might and Speed, mental for Sanity and Knowledge.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "strength",
+            "stat"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "attack"
+            },
+            "strength": {
+              "type": "integer",
+              "format": "uint32"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            }
+          }
+        },
+        {
+          "description": "You must attack an explorer or monster in your room or an adjacent one, if you can, preferring the explorer with the lowest Might.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "must_attack"
+            }
+          }
+        },
+        {
+          "description": "Drops a stat to its lowest value (never to the skull).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stat"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "set_lowest"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            }
+          }
+        },
+        {
+          "description": "Drops every stat to its lowest value above the skull.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "all_lowest"
+            }
+          }
+        },
+        {
+          "description": "Drops the stat that was chosen for the check to its lowest value. If it is already there, the player picks another stat to drop instead.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "lowest_chosen"
+            }
+          }
+        },
+        {
+          "description": "Raises stats that are below where they started back up to it, at most `max_points` steps in all (no limit if absent).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stats"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "raise_to_start"
+            },
+            "stats": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Stat"
+              },
+              "minItems": 1
+            },
+            "max_points": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "target": {
+              "$ref": "#/definitions/RaiseTarget"
+            }
+          }
+        },
+        {
+          "description": "Rolls a check for every trait in turn. Each total below `at_least` runs `fail` for that trait (see `lose_checked`); if every one reached it, `all_pass` runs.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "at_least"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "roll_each_trait"
+            },
+            "at_least": {
+              "type": "integer",
+              "format": "uint32"
+            },
+            "fail": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "all_pass": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            }
+          }
+        },
+        {
+          "description": "Moves up the stat that was used for the roll.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "amount"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "gain_checked"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "description": "Moves down the stat that was used for the roll.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "amount"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "lose_checked"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "description": "Rolls this many dice and reads the total off a chart of its own.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "dice",
+            "outcomes"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "roll_chart"
+            },
+            "dice": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Outcome"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "description": "Moves into a room next to this one that can be reached through a door, at no cost.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_adjacent"
+            }
+          }
+        },
+        {
+          "description": "Moves another explorer in this room into an adjacent room (the player picks whom and where).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_other_adjacent"
+            }
+          }
+        },
+        {
+          "description": "Moves to the room of any explorer who is not the traitor.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_to_explorer"
+            }
+          }
+        },
+        {
+          "description": "Moves to one of these rooms that is in the house, the player picking if there are two. Nothing happens if none is.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "rooms"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_to_any_of"
+            },
+            "rooms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "description": "Moves these, each one space closer to the explorer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "pull_closer"
+            },
+            "who": {
+              "$ref": "#/definitions/Pulled"
+            }
+          }
+        },
+        {
+          "description": "Puts the room with this id in the house, searching the stack for it if it is not there, and moves the explorer there.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "room"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "place_room"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Draws room tiles until one fits a floor, puts it in the house and moves the explorer there. With no room left for the floor, goes to the Entrance Hall. The floor is the explorer's own if absent.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "draw_room_until"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            }
+          }
+        },
+        {
+          "description": "Draws the next room tile, puts it in the house and moves the explorer there.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "place_next_room"
+            }
+          }
+        },
+        {
+          "description": "Picks up the room the explorer is in and puts it elsewhere on the same floor at an unexplored doorway, or on another floor if there is none.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "relocate_room"
+            }
+          }
+        },
+        {
+          "description": "Leaves a link between this room and another place.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "kind",
+            "to"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "add_link"
+            },
+            "kind": {
+              "$ref": "#/definitions/LinkKind"
+            },
+            "to": {
+              "$ref": "#/definitions/LinkTo"
+            }
+          }
+        },
+        {
+          "description": "Looks at the top cards or tiles of a stack.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stack",
+            "count"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "peek_stack"
+            },
+            "stack": {
+              "$ref": "#/definitions/StackKind"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "description": "Looks at the top cards or tiles of a stack, and puts them back in any order.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stack",
+            "count"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "arrange_stack"
+            },
+            "stack": {
+              "$ref": "#/definitions/StackKind"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "description": "Searches a stack for a card of the player's choice, shuffles the stack, and puts that card on top.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stack"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "search_stack"
+            },
+            "stack": {
+              "$ref": "#/definitions/StackKind"
+            }
+          }
+        },
+        {
+          "description": "The player picks one of their item cards (not an omen), which is put on the item stack, and the stack is shuffled.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "return_item_to_deck"
+            }
+          }
+        },
+        {
+          "description": "The player to the right discards one of this explorer's item cards (not omens) at random.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "discard_random_item_by_right"
+            }
+          }
+        },
+        {
+          "description": "The player picks one of their items, which goes to another explorer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "to"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "give_item"
+            },
+            "to": {
+              "$ref": "#/definitions/Other"
+            }
+          }
+        },
+        {
+          "description": "Takes an item of the player's choice from another explorer in the room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "steal_item"
+            }
+          }
+        },
+        {
+          "description": "Discards the item or omen being used.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "discard_self"
+            }
+          }
+        },
+        {
+          "description": "The player puts one of their items (if they have one) in this room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "room"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "drop_item_in"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Whoever holds this item discards it and draws another item card in its place. Nothing happens if nobody does.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "item"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "replace_item"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Puts a token in the room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "token"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "place_token"
+            },
+            "token": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Takes a token away from the room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "token"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "remove_token"
+            },
+            "token": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Uses the token in this room right now, as someone using it would.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "token"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "use_token"
+            },
+            "token": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Does these to another explorer instead.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "for"
+            },
+            "who": {
+              "$ref": "#/definitions/Other"
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            }
+          }
+        },
+        {
+          "description": "The player chooses one of these options.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "options"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "either"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Branch"
+              },
+              "minItems": 2
+            }
+          }
+        },
+        {
+          "description": "Does `then` if the test holds, otherwise `else`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "test"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "if"
+            },
+            "test": {
+              "$ref": "#/definitions/Test"
+            },
+            "then": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "else": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            }
+          }
+        },
+        {
+          "description": "Rolls these dice and writes down the total. One later roll can use it in place of dice.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "dice"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "store_roll"
+            },
+            "dice": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        {
+          "description": "What data cannot say: the game looks this id up among its scripted card effects.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "id"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "script"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Keeps the card: its condition is left on the explorer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "keep_condition"
+            }
+          }
+        },
+        {
+          "description": "Goes through the link of this kind from this room to its other end. It does not count as moving a space.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "kind"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "cross_link"
+            },
+            "kind": {
+              "$ref": "#/definitions/LinkKind"
+            }
+          }
+        },
+        {
+          "description": "Every explorer and monster that has this stat, in this room or an adjacent one reached through a door, rolls it and reads the total off the chart.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "stat",
+            "outcomes"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "area_roll"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            },
+            "adjacent": {
+              "description": "The adjacent room, not this one.",
+              "type": "boolean",
+              "default": false
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Outcome"
+              },
+              "minItems": 1
+            }
+          }
         }
       ]
     },
@@ -458,13 +1279,15 @@
       }
     },
     "Who": {
-      "description": "Who a card is resolved for: only whoever drew it, or also those in their room, on their board, or anywhere.",
+      "description": "Who a card is resolved for: only whoever drew it, or also those in their room, on their board, or anywhere; or every explorer in the basement; or every explorer exposed to the outside (in one of the card's `who_rooms` or in a room with an outside-facing window).",
       "type": "string",
       "enum": [
         "you",
         "room",
         "floor",
-        "house"
+        "house",
+        "basement",
+        "exposed"
       ],
       "default": "you"
     },
@@ -533,29 +1356,38 @@
         "prompt": {
           "description": "What the button for a `use` fixture says.",
           "type": "string"
+        },
+        "harmful": {
+          "description": "Harmful to those it reaches: the traitor and monsters ignore it.",
+          "type": "boolean",
+          "default": false
+        },
+        "beneficial": {
+          "description": "Helps whoever it reaches.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
     "Hindrance": {
-      "description": "What a condition does to movement: none at all, half of it, or one room less.",
+      "description": "What a condition does to movement: none at all, half of it, one room less, or one room a turn.",
       "type": "string",
       "enum": [
         "stuck",
         "halved",
-        "slowed"
+        "slowed",
+        "one_room"
       ]
     },
     "Condition": {
-      "description": "Something an event leaves on a character. At the start of their turn they check to shake it off.",
+      "description": "Something an event leaves on a character. At the start of their turn they check to shake it off, if it says how.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "check",
-        "at_least"
-      ],
+      "required": [],
       "properties": {
         "check": {
-          "$ref": "#/definitions/Stat"
+          "$ref": "#/definitions/Stat",
+          "description": "The stat checked at the start of their turn to shake it off."
         },
         "at_least": {
           "description": "The total that ends it.",
@@ -573,6 +1405,68 @@
             "$ref": "#/definitions/Effect"
           },
           "default": []
+        },
+        "freeable_by_others": {
+          "description": "Once a turn any explorer may attempt this check to free the holder, who can do nothing until freed. After `max_attempts` failures they are free on their next turn.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check",
+            "at_least",
+            "max_attempts"
+          ],
+          "properties": {
+            "check": {
+              "$ref": "#/definitions/Stat"
+            },
+            "at_least": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "max_attempts": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        "cured_by": {
+          "description": "What else ends it, without a roll.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rooms": {
+              "description": "Ending a turn in any of these rooms.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "item_raises_trait": {
+              "description": "An item card raising one of the holder's traits.",
+              "type": "boolean",
+              "default": false
+            },
+            "holds_item": {
+              "description": "Holding this item.",
+              "type": "string"
+            },
+            "ends_turn_with_explorer": {
+              "description": "Ending a turn in a room with another explorer.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "prevents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Prevents"
+          },
+          "default": [],
+          "description": "What the holder cannot do while it lasts."
         }
       }
     },
@@ -624,11 +1518,15 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 1
+        },
+        "only": {
+          "description": "Only for this kind of roll.",
+          "$ref": "#/definitions/RollKind"
         }
       }
     },
     "Card": {
-      "description": "A card of the event or item deck.",
+      "description": "A card of the event, item or omen deck.",
       "oneOf": [
         {
           "description": "Something that happens. At most one of `check` and `roll` says what is rolled, and `outcomes` reads the total.",
@@ -674,7 +1572,7 @@
               "items": {
                 "$ref": "#/definitions/Stat"
               },
-              "maxItems": 2,
+              "maxItems": 4,
               "default": []
             },
             "roll": {
@@ -702,6 +1600,25 @@
             },
             "condition": {
               "$ref": "#/definitions/Condition"
+            },
+            "who_rooms": {
+              "description": "For `who = exposed`: the rooms that count, besides any room with an outside-facing window.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "dice_modifiers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/DiceModifier"
+              },
+              "default": [],
+              "description": "Dice added or taken away from rolls of the card made in these rooms."
+            },
+            "redirect": {
+              "$ref": "#/definitions/Redirect"
             }
           }
         },
@@ -777,13 +1694,177 @@
             "extra_dice": {
               "$ref": "#/definitions/ExtraDice"
             },
-            "reroll": {
-              "description": "Checks of these stats may be rolled again, once a turn.",
+            "moves": {
+              "description": "More rooms that can be entered each turn.",
+              "type": "integer",
+              "format": "uint32",
+              "default": 0
+            },
+            "each_turn": {
+              "description": "What happens at the start of the holder's turns.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "tradable": {
+              "description": "Can be traded.",
+              "type": "boolean",
+              "default": true
+            },
+            "droppable": {
+              "description": "Can be dropped or discarded by choice.",
+              "type": "boolean",
+              "default": true
+            },
+            "stealable": {
+              "description": "Can be stolen.",
+              "type": "boolean",
+              "default": true
+            },
+            "steal_penalty": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "What happens to the holder if it is stolen anyway."
+            },
+            "companion": {
+              "description": "A companion, which stays with whoever has custody.",
+              "type": "boolean",
+              "default": false
+            },
+            "weapon": {
+              "$ref": "#/definitions/Weapon"
+            },
+            "roll_aids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollAid"
+              },
+              "default": [],
+              "description": "What it can do about rolls."
+            },
+            "once_per_turn": {
+              "description": "Its ability can be used once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "after_haunt_only": {
+              "description": "Its ability works only once the haunt has been revealed.",
+              "type": "boolean",
+              "default": false
+            },
+            "on_gain": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "Done when it is gained."
+            },
+            "on_lose": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "Done when it is lost, discarded or stolen."
+            },
+            "immune_in": {
+              "description": "The holder is immune to the effects of these rooms.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "set_bonus": {
+              "$ref": "#/definitions/SetBonus"
+            },
+            "damage_reduction": {
+              "$ref": "#/definitions/DamageReduction"
+            },
+            "mental_as_physical": {
+              "description": "Mental damage may be taken as physical damage instead.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "An omen: held like an item, drawn from the omen deck, and every one makes the player roll for the haunt right away.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "name",
+            "text",
+            "icon",
+            "use"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "omen"
+            },
+            "id": {
+              "description": "Lower case words joined by `_`, unlike any thing or icon id; the name of its picture.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "text": {
+              "description": "What the player reads.",
+              "type": "string"
+            },
+            "icon": {
+              "description": "What it looks like, for the image prompt.",
+              "type": "string"
+            },
+            "use": {
+              "$ref": "#/definitions/ItemUse"
+            },
+            "bonus": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Bonus"
+              },
+              "default": []
+            },
+            "check": {
               "type": "array",
               "items": {
                 "$ref": "#/definitions/Stat"
               },
+              "maxItems": 2,
               "default": []
+            },
+            "roll": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Outcome"
+              },
+              "default": []
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "extra_dice": {
+              "$ref": "#/definitions/ExtraDice"
             },
             "moves": {
               "description": "More rooms that can be entered each turn.",
@@ -799,8 +1880,87 @@
               },
               "default": []
             },
-            "cursed": {
-              "description": "It cannot be dropped or lost.",
+            "tradable": {
+              "description": "Can be traded.",
+              "type": "boolean",
+              "default": true
+            },
+            "droppable": {
+              "description": "Can be dropped or discarded by choice.",
+              "type": "boolean",
+              "default": true
+            },
+            "stealable": {
+              "description": "Can be stolen.",
+              "type": "boolean",
+              "default": true
+            },
+            "steal_penalty": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "What happens to the holder if it is stolen anyway."
+            },
+            "companion": {
+              "description": "A companion, which stays with whoever has custody.",
+              "type": "boolean",
+              "default": false
+            },
+            "weapon": {
+              "$ref": "#/definitions/Weapon"
+            },
+            "roll_aids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollAid"
+              },
+              "default": [],
+              "description": "What it can do about rolls."
+            },
+            "once_per_turn": {
+              "description": "Its ability can be used once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "after_haunt_only": {
+              "description": "Its ability works only once the haunt has been revealed.",
+              "type": "boolean",
+              "default": false
+            },
+            "on_gain": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "Done when it is gained."
+            },
+            "on_lose": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": [],
+              "description": "Done when it is lost, discarded or stolen."
+            },
+            "immune_in": {
+              "description": "The holder is immune to the effects of these rooms.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "set_bonus": {
+              "$ref": "#/definitions/SetBonus"
+            },
+            "damage_reduction": {
+              "$ref": "#/definitions/DamageReduction"
+            },
+            "mental_as_physical": {
+              "description": "Mental damage may be taken as physical damage instead.",
               "type": "boolean",
               "default": false
             }
@@ -1312,6 +2472,54 @@
             "type": "string"
           },
           "default": []
+        },
+        "windows": {
+          "description": "The sides with a window, as the room is first drawn. A window facing another room is false and does not count.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DoorSide"
+          },
+          "default": [],
+          "uniqueItems": true
+        },
+        "outside": {
+          "description": "The room is open to the outside (Patio, Gardens, ...).",
+          "type": "boolean",
+          "default": false
+        },
+        "barrier": {
+          "description": "A barrier room: crossing it (leaving by a side other than the one entered by) needs this check, and failing ends the movement.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check",
+            "at_least"
+          ],
+          "properties": {
+            "check": {
+              "$ref": "#/definitions/Stat"
+            },
+            "at_least": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          }
+        },
+        "first_discoverer_only": {
+          "description": "Only the first explorer to discover it is affected by what it does on entry; later ones may enter on purpose.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_end_turn": {
+          "description": "Nobody can end their turn here.",
+          "type": "boolean",
+          "default": false
+        },
+        "lands_outside": {
+          "description": "Someone landing here by a card arrives outside, at the door.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -1442,6 +2650,2092 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "RollKind": {
+      "description": "What sort of roll: a roll of a trait, in combat (an attack or a defence), or for an event card.",
+      "type": "string",
+      "enum": [
+        "trait",
+        "combat",
+        "event"
+      ]
+    },
+    "Pulled": {
+      "description": "Which of the opposition a card pulls closer.",
+      "type": "string",
+      "enum": [
+        "heroes",
+        "monsters"
+      ]
+    },
+    "Other": {
+      "description": "Another explorer that a card reaches, found from whoever it is being resolved for: the `nearest` one, the one `left_of` or `right_of` them at the table, the next to their left who holds an item, `everyone` alive, or `others_here` in their room.",
+      "type": "string",
+      "enum": [
+        "nearest",
+        "left_of",
+        "right_of",
+        "next_left_with_item",
+        "everyone",
+        "others_here"
+      ]
+    },
+    "RaiseTarget": {
+      "description": "Who is raised: the card's user, another explorer in their room, or whichever of those the player picks.",
+      "type": "string",
+      "enum": [
+        "self",
+        "other_in_room",
+        "self_or_other"
+      ]
+    },
+    "StackKind": {
+      "description": "A pile cards or rooms are drawn from; `any` lets the player pick.",
+      "type": "string",
+      "enum": [
+        "any",
+        "room",
+        "event",
+        "item",
+        "omen"
+      ]
+    },
+    "LinkKind": {
+      "description": "A way between two rooms left by a card.",
+      "type": "string",
+      "enum": [
+        "secret_stairs",
+        "secret_passage",
+        "wall_switch",
+        "slide"
+      ]
+    },
+    "LinkTo": {
+      "description": "Where the other end of a link goes: `any` existing room, a room on `other_floor`, on the `upper`, `ground` or `basement` floor, or `other_side` of a wall of this room (a room drawn there if none is).",
+      "type": "string",
+      "enum": [
+        "any",
+        "other_floor",
+        "upper",
+        "ground",
+        "basement",
+        "other_side"
+      ]
+    },
+    "Prevents": {
+      "description": "What a condition stops its holder doing: acting at all, or moving.",
+      "type": "string",
+      "enum": [
+        "act",
+        "move"
+      ]
+    },
+    "Redirect": {
+      "description": "Whom a card is for when it cannot affect the explorer who drew it: `next_left_with_item_if_none` (no item cards: the next explorer to the left who has one, and none if nobody does) or `next_left_out_of_basement_if_in` (in the basement: the next to the left who is not, and none if all are).",
+      "type": "string",
+      "enum": [
+        "next_left_with_item_if_none",
+        "next_left_out_of_basement_if_in"
+      ]
+    },
+    "TokenWho": {
+      "description": "Whom a token's dice change applies to.",
+      "type": "string",
+      "enum": [
+        "heroes",
+        "everyone"
+      ],
+      "default": "everyone"
+    },
+    "Test": {
+      "description": "Something a card checks to pick between two lists of effects.",
+      "oneOf": [
+        {
+          "description": "The room the explorer is in has this symbol on it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "symbol"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "room_symbol"
+            },
+            "symbol": {
+              "$ref": "#/definitions/CardKind"
+            }
+          }
+        },
+        {
+          "description": "This room has been found.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "room"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "room_in_house"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "The explorer holds this item or omen.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "item"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "holds_item"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Some explorer holds this item or omen.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "item"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "anyone_holds"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "The explorer is in one of these rooms.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "rooms"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "in_rooms"
+            },
+            "rooms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "description": "The explorer has a companion.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "has_companion"
+            }
+          }
+        },
+        {
+          "description": "The haunt has been revealed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "haunt_started"
+            }
+          }
+        },
+        {
+          "description": "Roll this many dice; true if the total is at least the number of omens revealed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "is",
+            "dice"
+          ],
+          "properties": {
+            "is": {
+              "type": "string",
+              "const": "roll_beats_omens"
+            },
+            "dice": {
+              "type": "integer",
+              "format": "uint32"
+            }
+          }
+        }
+      ]
+    },
+    "Branch": {
+      "description": "One of the options of an `either`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "label": {
+          "description": "What the button says.",
+          "type": "string"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Effect"
+          },
+          "default": []
+        }
+      }
+    },
+    "DamageReduction": {
+      "description": "Takes points off damage of one kind each time it is taken.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "amount"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/DamageKind"
+        },
+        "amount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      }
+    },
+    "DiceModifier": {
+      "description": "More or fewer dice when rolling in a room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "room",
+        "dice"
+      ],
+      "properties": {
+        "room": {
+          "type": "string"
+        },
+        "dice": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "Weapon": {
+      "description": "An attack an item adds to: the stat attacked with, the extra dice (up to 8 dice in all), and whether it reaches other rooms.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stat"
+      ],
+      "properties": {
+        "stat": {
+          "$ref": "#/definitions/Stat"
+        },
+        "extra_dice": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 0
+        },
+        "ranged": {
+          "description": "Can be used on anyone in line of sight.",
+          "type": "boolean",
+          "default": false
+        },
+        "exclusive": {
+          "description": "No other weapon can be used with it.",
+          "type": "boolean",
+          "default": true
+        },
+        "roll_first": {
+          "description": "The item's own check and chart are made before attacking.",
+          "type": "boolean",
+          "default": false
+        },
+        "cost": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Effect"
+          },
+          "default": [],
+          "description": "Done each time it is used to attack."
+        }
+      }
+    },
+    "RollAid": {
+      "description": "What an item can do about a roll.",
+      "oneOf": [
+        {
+          "description": "Before a roll, adds to the result.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aid",
+            "amount"
+          ],
+          "properties": {
+            "aid": {
+              "type": "string",
+              "const": "add_to_result"
+            },
+            "amount": {
+              "type": "integer",
+              "format": "uint32"
+            },
+            "kinds": {
+              "description": "Which rolls it works on (all if empty).",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollKind"
+              },
+              "default": []
+            },
+            "once_per_turn": {
+              "description": "Can be used only once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "discard_after_use": {
+              "description": "The item is discarded once it is used.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "After a roll, replaces the result with a number from 0 to 8 the player calls.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aid"
+          ],
+          "properties": {
+            "aid": {
+              "type": "string",
+              "const": "call_number"
+            },
+            "kinds": {
+              "description": "Which rolls it works on (all if empty).",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollKind"
+              },
+              "default": []
+            },
+            "once_per_turn": {
+              "description": "Can be used only once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "discard_after_use": {
+              "description": "The item is discarded once it is used.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "After a roll, rolls one die (`one`) or any dice the player likes (`any`) again.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aid",
+            "dice"
+          ],
+          "properties": {
+            "aid": {
+              "type": "string",
+              "const": "reroll"
+            },
+            "dice": {
+              "description": "How many.",
+              "type": "string",
+              "enum": [
+                "one",
+                "any"
+              ]
+            },
+            "kinds": {
+              "description": "Which rolls it works on (all if empty).",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollKind"
+              },
+              "default": []
+            },
+            "once_per_turn": {
+              "description": "Can be used only once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "discard_after_use": {
+              "description": "The item is discarded once it is used.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "Before a roll, adds dice (never above 8 in all), at a cost.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aid",
+            "count"
+          ],
+          "properties": {
+            "aid": {
+              "type": "string",
+              "const": "add_dice"
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32"
+            },
+            "cost": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Effect"
+              },
+              "default": []
+            },
+            "kinds": {
+              "description": "Which rolls it works on (all if empty).",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RollKind"
+              },
+              "default": []
+            },
+            "once_per_turn": {
+              "description": "Can be used only once a turn.",
+              "type": "boolean",
+              "default": false
+            },
+            "discard_after_use": {
+              "description": "The item is discarded once it is used.",
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      ]
+    },
+    "SetBonus": {
+      "description": "A bonus for holding all of these items at once: `amount` in each trait, and the same taken away the first time one is lost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "amount"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2
+        },
+        "amount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      }
+    },
+    "RollModifier": {
+      "description": "Dice added or taken away from rolls made in the room with the token.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dice"
+      ],
+      "properties": {
+        "dice": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "kinds": {
+          "description": "Which rolls (trait rolls if empty).",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RollKind"
+          },
+          "default": []
+        },
+        "who": {
+          "$ref": "#/definitions/TokenWho"
+        },
+        "min": {
+          "description": "The dice never fall below this.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      }
+    },
+    "Token": {
+      "description": "A token that can be put in a room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "icon"
+      ],
+      "properties": {
+        "id": {
+          "description": "Lower case words joined by `_`, unlike any thing, icon or card id.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "description": "What it looks like, for the image prompt.",
+          "type": "string"
+        },
+        "roll_modifier": {
+          "$ref": "#/definitions/RollModifier"
+        },
+        "blocks_sight": {
+          "description": "Blocks line of sight from adjacent rooms.",
+          "type": "boolean",
+          "default": false
+        },
+        "use": {
+          "description": "What someone in the room can do with it.",
+          "$ref": "#/definitions/Fixture"
+        },
+        "paired": {
+          "description": "Comes in two, joined to each other (secret stairs and passages).",
+          "type": "boolean",
+          "default": false
+        },
+        "text": {
+          "description": "What it does, as the player reads it.",
+          "type": "string"
+        }
+      }
+    },
+    "TraitorRule": {
+      "description": "What a haunt says about who its traitor is.",
+      "oneOf": [
+        {
+          "description": "The haunt revealer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "revealer"
+            }
+          }
+        },
+        {
+          "description": "The player to the revealer's left.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "left_of_revealer"
+            }
+          }
+        },
+        {
+          "description": "Whoever has the highest or lowest of a trait.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "stat",
+            "highest",
+            "except_revealer"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "extreme"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            },
+            "highest": {
+              "type": "boolean"
+            },
+            "except_revealer": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "description": "The explorer with this character, or else whoever the other rule picks.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "id",
+            "otherwise"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "character"
+            },
+            "id": {
+              "type": "string"
+            },
+            "otherwise": {
+              "$ref": "#/definitions/TraitorRule"
+            }
+          }
+        },
+        {
+          "description": "The oldest explorer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "except_revealer"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "oldest"
+            },
+            "except_revealer": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "description": "The youngest explorer.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule",
+            "except_revealer"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "youngest"
+            },
+            "except_revealer": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "description": "There is no traitor.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "nobody"
+            }
+          }
+        },
+        {
+          "description": "No traitor until the haunt says one turns.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "later"
+            }
+          }
+        },
+        {
+          "description": "A traitor nobody knows, found by dealing numbered tokens.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rule"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "hidden"
+            }
+          }
+        }
+      ]
+    },
+    "Haunt": {
+      "description": "One of the 50 haunts: its number in the Traitor's Tome and who its traitor is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "name",
+        "traitor"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "name": {
+          "type": "string"
+        },
+        "traitor": {
+          "$ref": "#/definitions/TraitorRule"
+        }
+      }
+    },
+    "HauntChart": {
+      "description": "Which haunt each omen and room make: omens across, rooms down, a haunt number in each place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "omens",
+        "rooms",
+        "cells"
+      ],
+      "properties": {
+        "omens": {
+          "description": "The ids of omen cards.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rooms": {
+          "description": "The ids of rooms.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cells": {
+          "description": "One row for each room, one number for each omen.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        }
+      }
+    },
+    "Winner": {
+      "description": "A side that can win the haunt.",
+      "type": "string",
+      "enum": [
+        "heroes",
+        "traitor"
+      ]
+    },
+    "Group": {
+      "description": "Which explorers a step or a text is for.",
+      "type": "string",
+      "enum": [
+        "heroes",
+        "traitor",
+        "everyone",
+        "revealer",
+        "active"
+      ]
+    },
+    "RoleName": {
+      "description": "What an explorer can be made.",
+      "type": "string",
+      "enum": [
+        "hero",
+        "traitor"
+      ]
+    },
+    "TrackAdvance": {
+      "description": "When the turn track moves on: after each round (every hero, the traitor and then the monsters have had a turn), or at the start of the traitor's or of each hero's turn.",
+      "type": "string",
+      "enum": [
+        "round",
+        "traitor_turn",
+        "hero_turn"
+      ]
+    },
+    "Amount": {
+      "description": "A number that may depend on the game: fixed, from the number of players, from the turn track, or from a counter (the X of a haunt). Counters and the track are read when the number is needed.",
+      "oneOf": [
+        {
+          "description": "A fixed number.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fixed"
+            },
+            "value": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "description": "The number of players times `per`, plus `plus`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "players"
+            },
+            "per": {
+              "type": "integer",
+              "default": 1
+            },
+            "plus": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        },
+        {
+          "description": "Half the number of players.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "half_players"
+            },
+            "round_up": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "The number of heroes when the haunt began.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "heroes_at_start"
+            },
+            "plus": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        },
+        {
+          "description": "The number of heroes alive now.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "heroes_alive"
+            },
+            "plus": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        },
+        {
+          "description": "A value for each number of players, keyed `2` to `6`. A number of players between two keys takes the lower one; fewer than the lowest key takes the lowest.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "table"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "by_players"
+            },
+            "table": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "description": "The turn track's number times `per`, plus `plus`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "track"
+            },
+            "per": {
+              "type": "integer",
+              "default": 1
+            },
+            "plus": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        },
+        {
+          "description": "The value of a counter: the haunt's X.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "counter"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "counter"
+            },
+            "counter": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "Place": {
+      "description": "Which room or rooms a step is about. Where a rule names a room that is not in the house yet, the step waits until it is discovered.",
+      "oneOf": [
+        {
+          "description": "The room with this id.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "room"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "room"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A random room in the house, perhaps on one floor or with a symbol.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "random"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            },
+            "symbol": {
+              "$ref": "#/definitions/CardKind"
+            }
+          }
+        },
+        {
+          "description": "The room the haunt revealer is in.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "revealer_room"
+            }
+          }
+        },
+        {
+          "description": "The room the traitor is in.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "traitor_room"
+            }
+          }
+        },
+        {
+          "description": "Each room with this symbol.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "symbol"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "each_room_with"
+            },
+            "symbol": {
+              "$ref": "#/definitions/CardKind"
+            }
+          }
+        },
+        {
+          "description": "Every room in the house, or on one floor.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "every_room"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            }
+          }
+        },
+        {
+          "description": "The room farthest from every hero, on the revealer's floor unless one is named.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "farthest_from_explorers"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            }
+          }
+        }
+      ]
+    },
+    "Defeat": {
+      "description": "What beating a monster in an attack does.",
+      "oneOf": [
+        {
+          "description": "It is stunned and misses its next turn: what a monster usually does.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stun"
+            }
+          }
+        },
+        {
+          "description": "It is killed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "kill"
+            }
+          }
+        },
+        {
+          "description": "The damage of each lost fight is taken off its hit points. At 0 it is killed; before that it is not stunned.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "hp"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hp"
+            },
+            "hp": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        }
+      ]
+    },
+    "Immunity": {
+      "description": "What a monster cannot be hurt by.",
+      "oneOf": [
+        {
+          "description": "An attack made with this trait does nothing to it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "stat"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stat"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            }
+          }
+        },
+        {
+          "description": "An attack made with this weapon (an item card id) does nothing to it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "item"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "item"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "MonsterStat": {
+      "description": "One trait of a monster, and its value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stat",
+        "value"
+      ],
+      "properties": {
+        "stat": {
+          "$ref": "#/definitions/Stat"
+        },
+        "value": {
+          "$ref": "#/definitions/Amount"
+        }
+      }
+    },
+    "MonsterDef": {
+      "description": "A kind of monster in a haunt. Monsters have only the traits given, cannot explore or carry items, and are stunned rather than killed unless said otherwise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "description": "Lower case words joined by `_`, unique in the haunt.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "stats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MonsterStat"
+          },
+          "description": "The traits it has. It cannot be attacked with one it lacks. Speed is rolled for its moves, once for all of its kind, unless `fixed_moves` says otherwise.",
+          "default": []
+        },
+        "count": {
+          "$ref": "#/definitions/Amount",
+          "description": "How many a `spawn` step makes if it does not say."
+        },
+        "defeat": {
+          "$ref": "#/definitions/Defeat",
+          "description": "What beating it does; it is stunned if this is left out."
+        },
+        "immune_to": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Immunity"
+          },
+          "description": "What cannot hurt it.",
+          "default": []
+        },
+        "slows": {
+          "description": "Whether it slows heroes who leave its room.",
+          "type": "boolean",
+          "default": true
+        },
+        "carries": {
+          "description": "It can carry items.",
+          "type": "boolean",
+          "default": false
+        },
+        "explores": {
+          "description": "It can discover rooms.",
+          "type": "boolean",
+          "default": false
+        },
+        "passes_walls": {
+          "description": "It moves through walls: any room next to it, doors or not.",
+          "type": "boolean",
+          "default": false
+        },
+        "group_moves": {
+          "description": "Monsters of this kind roll Speed once for all of them (the rule); if false each rolls its own.",
+          "type": "boolean",
+          "default": true
+        },
+        "fixed_moves": {
+          "$ref": "#/definitions/Amount",
+          "description": "It moves this many rooms each turn instead of rolling Speed."
+        },
+        "spawn": {
+          "$ref": "#/definitions/Place",
+          "description": "Where it appears if the step that makes it does not say."
+        },
+        "text": {
+          "description": "What the haunt says about it.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "SetupStep": {
+      "description": "One thing a haunt makes happen: at the start, or when the turn track reaches a number.",
+      "oneOf": [
+        {
+          "description": "Puts tokens in rooms.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "token",
+            "at"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "place_token"
+            },
+            "token": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            },
+            "count": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "Takes a token out of rooms.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "token",
+            "at"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "remove_token"
+            },
+            "token": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            }
+          }
+        },
+        {
+          "description": "Puts monsters in rooms.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "monster"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "spawn"
+            },
+            "monster": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            },
+            "count": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "Moves explorers to a room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "to"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "move_explorers"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "to": {
+              "$ref": "#/definitions/Place"
+            }
+          }
+        },
+        {
+          "description": "Sets a counter.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "counter",
+            "value"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "set_counter"
+            },
+            "counter": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "Adds to a counter (a negative number takes away). It stays within its `min` and `max`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "counter",
+            "by"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "change_counter"
+            },
+            "counter": {
+              "type": "string"
+            },
+            "by": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "Moves the turn track to a number.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "value"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "set_track"
+            },
+            "value": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "description": "Raises or lowers a trait of explorers.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "stat",
+            "delta"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "trait_change"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "stat": {
+              "$ref": "#/definitions/Stat"
+            },
+            "delta": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "description": "Makes explorers drop everything they hold into a pile in their room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "drop_items"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            }
+          }
+        },
+        {
+          "description": "Searches the room stack for a room and puts it down where it fits, if it is not in the house.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "room"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "search_and_place_tile"
+            },
+            "room": {
+              "type": "string"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            },
+            "far_from_revealer": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        {
+          "description": "Gives explorers an item card.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "item"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "give_item"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Makes explorers the traitor or heroes.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "role"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "set_role"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "role": {
+              "$ref": "#/definitions/RoleName"
+            }
+          }
+        },
+        {
+          "description": "Takes explorers off the board and puts a monster in the room they were in.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "monster"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "become_monster"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "monster": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Tells explorers something, as a notice.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "to",
+            "text"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "reveal_text"
+            },
+            "to": {
+              "$ref": "#/definitions/Group"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "The hidden traitor turns the token over.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "reveal_traitor"
+            }
+          }
+        },
+        {
+          "description": "Ends the haunt at once.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "winner",
+            "reason"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "end_haunt"
+            },
+            "winner": {
+              "$ref": "#/definitions/Winner"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "Goal": {
+      "description": "What a side has to do to win.",
+      "oneOf": [
+        {
+          "description": "Every one of these is dead (monsters: killed, and stunned ones do not count as dead), or just the monsters of one kind.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "kill_all"
+            },
+            "target": {
+              "description": "Whom to kill.",
+              "type": "string",
+              "enum": [
+                "heroes",
+                "traitor",
+                "monsters"
+              ]
+            },
+            "monster": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Every living hero has left the house through this room: a hero who enters it leaves the board.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "via"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "escape"
+            },
+            "via": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A living hero holding this item is in this room.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "item",
+            "room"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bring_item_to_room"
+            },
+            "item": {
+              "type": "string"
+            },
+            "room": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A counter has reached a number.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "counter",
+            "target"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "counter_at_least"
+            },
+            "counter": {
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "This many rounds have been played since the haunt began.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "n"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "survive_turns"
+            },
+            "n": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "description": "The turn track has reached its last space.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "track_end"
+            }
+          }
+        },
+        {
+          "description": "This item has been destroyed with `Game::destroy_item`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "item"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "destroy_item"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Every one of these.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "goals"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "all_of"
+            },
+            "goals": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Goal"
+              }
+            }
+          }
+        },
+        {
+          "description": "Any one of these.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "goals"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "any_of"
+            },
+            "goals": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Goal"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Goals": {
+      "description": "The goals of the two sides. A side with none has only the usual one: the traitor wins when every hero is dead. The heroes need a survivor to win.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "heroes": {
+          "$ref": "#/definitions/Goal"
+        },
+        "traitor": {
+          "$ref": "#/definitions/Goal"
+        }
+      }
+    },
+    "HauntText": {
+      "description": "What the haunt tells each side. The heroes' goes on the banner everyone sees; the traitor's is told to the traitor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "heroes": {
+          "type": "string",
+          "default": ""
+        },
+        "traitor": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "CounterDef": {
+      "description": "A number a haunt keeps, such as the successes of a task.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "start": {
+          "$ref": "#/definitions/Amount",
+          "description": "Its value at the start; 0 if left out."
+        },
+        "min": {
+          "description": "It does not go below this; 0 if left out.",
+          "type": "integer"
+        },
+        "max": {
+          "description": "It does not go above this.",
+          "type": "integer"
+        },
+        "show": {
+          "description": "Whether it is on the status line.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "TrackEvent": {
+      "description": "What happens when the turn track gets to a number.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at"
+      ],
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupStep"
+          },
+          "default": []
+        }
+      }
+    },
+    "TrackDef": {
+      "description": "The Turn/Damage track: a number that moves on as turns pass.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "end"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": "Turn"
+        },
+        "start": {
+          "type": "integer",
+          "default": 0
+        },
+        "step": {
+          "description": "How far it moves each time; negative to count down.",
+          "type": "integer",
+          "default": 1
+        },
+        "end": {
+          "description": "The last space. Reaching it satisfies a `track_end` goal.",
+          "type": "integer"
+        },
+        "advance": {
+          "$ref": "#/definitions/TrackAdvance"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TrackEvent"
+          },
+          "description": "What happens at numbers, once each time the track reaches or passes them.",
+          "default": []
+        }
+      }
+    },
+    "HiddenTraitor": {
+      "description": "The rules of a hidden traitor (rulebook p. 17): numbered tokens are dealt face down and whoever has 1 is the traitor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "can_reveal": {
+          "description": "The traitor may turn the token over whenever they like. Otherwise only the haunt reveals them (`reveal_traitor` steps, or dying).",
+          "type": "boolean",
+          "default": true
+        },
+        "free_attack": {
+          "description": "Revealing gives the traitor one attack on their turn beyond the usual one.",
+          "type": "boolean",
+          "default": true
+        },
+        "exchange_tokens": {
+          "description": "Once a turn, in a room with another explorer, two give each other a token at random. Whoever gets the token 1 becomes a traitor for good.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "HauntDef": {
+      "description": "What a haunt does once it begins, for the haunt of this number. A haunt that has none keeps the placeholder rule: the traitor wins when every hero is dead. The `haunts` row says who the traitor is, unless `traitor` here does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "name": {
+          "description": "Overrides the name in `haunts`.",
+          "type": "string"
+        },
+        "traitor": {
+          "$ref": "#/definitions/TraitorRule",
+          "description": "Overrides the traitor rule in `haunts`."
+        },
+        "hidden_traitor": {
+          "$ref": "#/definitions/HiddenTraitor"
+        },
+        "setup": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupStep"
+          },
+          "description": "What happens when the haunt begins, in order.",
+          "default": []
+        },
+        "monsters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MonsterDef"
+          },
+          "description": "The kinds of monster the haunt has.",
+          "default": []
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Token"
+          },
+          "description": "Tokens only this haunt has. They are put in rooms by `place_token` steps.",
+          "default": []
+        },
+        "counters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CounterDef"
+          },
+          "default": []
+        },
+        "track": {
+          "$ref": "#/definitions/TrackDef"
+        },
+        "goals": {
+          "$ref": "#/definitions/Goals"
+        },
+        "text": {
+          "$ref": "#/definitions/HauntText"
+        },
+        "notes": {
+          "description": "For people reading the file.",
+          "type": "string",
+          "default": ""
         }
       }
     }

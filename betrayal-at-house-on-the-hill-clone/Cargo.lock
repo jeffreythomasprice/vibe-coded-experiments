@@ -395,6 +395,8 @@ dependencies = [
  "data",
  "fastrand",
  "stats",
+ "toml",
+ "tracing",
 ]
 
 [[package]]
@@ -942,6 +944,7 @@ dependencies = [
  "js-sys",
  "mobs",
  "rooms",
+ "rules",
  "serde_json",
  "stats",
  "thiserror 2.0.21",
@@ -2439,6 +2442,22 @@ dependencies = [
  "data",
  "fastrand",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "rules"
+version = "0.1.0"
+dependencies = [
+ "cards",
+ "data",
+ "fastrand",
+ "house",
+ "mobs",
+ "rooms",
+ "stats",
+ "thiserror 2.0.21",
+ "toml",
  "tracing",
 ]
 

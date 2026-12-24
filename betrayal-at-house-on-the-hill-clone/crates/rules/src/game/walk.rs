@@ -8,12 +8,11 @@ use data::{Area, Trigger};
 use house::{Location, Pos, Step};
 use rooms::Side;
 
-use super::Map;
-use super::flow::Source;
+use super::{Game, Source};
 
 /// A room to stop at on the way, at the last cell inside it.
 #[derive(Debug, Clone)]
-pub(crate) struct Checkpoint {
+pub struct Checkpoint {
     room: (Area, Pos),
     cell: Location,
     /// The side it is left by, if it is walked out of.
@@ -24,7 +23,7 @@ pub(crate) struct Checkpoint {
 
 /// A walk of the active character that is still to be finished.
 #[derive(Debug, Clone)]
-pub(crate) struct Walk {
+pub struct Walk {
     target: Location,
     /// The room whose arrival rules are set off on getting there.
     arrive: Option<(Area, Pos)>,
@@ -42,17 +41,17 @@ fn side_towards(from: Pos, to: Pos) -> Option<Side> {
         .find(|side| from.neighbor(*side) == to)
 }
 
-impl Map {
-    /// Whether a rule of this kind of leaving is for someone who entered by `entered`
-    /// and is leaving by `side`.
-    fn leaves_by(trigger: Option<Trigger>, side: Option<Side>, entered: Option<Side>) -> bool {
-        match trigger {
-            Some(Trigger::Exit) => true,
-            Some(Trigger::Cross) => side.is_some() && entered.is_some() && side != entered,
-            _ => false,
-        }
+/// Whether a rule of this kind of leaving is for someone who entered by `entered`
+/// and is leaving by `side`.
+fn leaves_by(trigger: Option<Trigger>, side: Option<Side>, entered: Option<Side>) -> bool {
+    match trigger {
+        Some(Trigger::Exit) => true,
+        Some(Trigger::Cross) => side.is_some() && entered.is_some() && side != entered,
+        _ => false,
     }
+}
 
+impl Game {
     /// The rules of the room at `at` for someone leaving by `side`, having come in by
     /// `entered`, as cards for `member`. Those that are used up are taken.
     pub(super) fn leaving_sources(
@@ -62,9 +61,7 @@ impl Map {
         entered: Option<Side>,
         member: usize,
     ) -> Vec<Source> {
-        self.sources_at(at, member, |trigger| {
-            Self::leaves_by(trigger, side, entered)
-        })
+        self.sources_at(at, member, |trigger| leaves_by(trigger, side, entered))
     }
 
     /// Whether the room has any rule for someone leaving it this way.
@@ -77,8 +74,7 @@ impl Map {
     ) -> bool {
         self.fixtures.get(&at).is_some_and(|fixtures| {
             fixtures.iter().any(|fixture| {
-                Self::leaves_by(fixture.rule.trigger, side, entered)
-                    && self.in_force(fixture, member)
+                leaves_by(fixture.rule.trigger, side, entered) && self.in_force(fixture, member)
             })
         })
     }

@@ -1,0 +1,411 @@
+//! What cards ask the game to do with rooms, links between rooms, stacks and monsters.
+
+use data::{Area, CardKind, LinkKind, LinkTo, Outcome, Pulled, Stat};
+use house::{Placement, Pos};
+
+use super::{Event, Game, Origin, Source};
+
+/// A way from one room to another that is not by doors or stairs: secret stairs, a secret
+/// passage, a wall switch. Each end has a token of its kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub kind: LinkKind,
+    pub a: (Area, Pos),
+    pub b: (Area, Pos),
+    /// Who has not yet crossed it for free: whoever made it can use it at once, even with no
+    /// movement left.
+    pub free_for: Option<usize>,
+}
+
+impl Link {
+    /// The token that marks each end.
+    pub fn token(kind: LinkKind) -> &'static str {
+        match kind {
+            LinkKind::SecretStairs => "secret_stairs_token",
+            LinkKind::SecretPassage => "secret_passage_token",
+            LinkKind::WallSwitch => "wall_switch_token",
+            LinkKind::Slide => "slide_token",
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self.kind {
+            LinkKind::SecretStairs => "secret stairs",
+            LinkKind::SecretPassage => "secret passage",
+            LinkKind::WallSwitch => "wall switch",
+            LinkKind::Slide => "slide",
+        }
+    }
+
+    /// The other end, if `at` is one of them.
+    pub fn other(&self, at: (Area, Pos)) -> Option<(Area, Pos)> {
+        if at == self.a {
+            Some(self.b)
+        } else if at == self.b {
+            Some(self.a)
+        } else {
+            None
+        }
+    }
+}
+
+impl Game {
+    fn rooms_on(&self, area: Area) -> Vec<(Area, Pos)> {
+        self.house
+            .board(area)
+            .map(|board| board.rooms().map(|(pos, _)| (area, pos)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Puts a room that has been taken from the stack in the first place it fits, and the
+    /// member in it.
+    fn put_and_enter(
+        &mut self,
+        member: usize,
+        tile: house::Tile,
+        area: Area,
+        rng: &mut fastrand::Rng,
+    ) -> bool {
+        let spots = self.house.spots_in(&tile, area);
+        let Some(&(pos, turns)) = spots.first() else {
+            self.house.return_tile(tile);
+            return false;
+        };
+        match self
+            .house
+            .place_in(&self.data, &tile, Placement { area, pos, turns }, rng)
+        {
+            Ok(changed) => {
+                self.made_again(&changed, rng);
+                self.add_rules(area, pos);
+                self.discoverers.insert((area, pos), member);
+                self.events.push(Event::RoomPlaced { area, pos });
+                self.drop_into(member, area, pos, rng);
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot put the room there");
+                self.house.return_tile(tile);
+                false
+            }
+        }
+    }
+
+    /// Puts the room with this id in the house if it is not there (searching the stack for
+    /// it), and the member in it.
+    pub(super) fn place_room(&mut self, member: usize, room: &str, rng: &mut fastrand::Rng) {
+        if self.house.find(room).is_some() {
+            self.move_to_room(member, room, rng);
+            return;
+        }
+        let Some(tile) = self.house.take_tile(room, rng) else {
+            return;
+        };
+        let area = tile.areas.first().copied().unwrap_or(Area::GroundFloor);
+        if !self.put_and_enter(member, tile, area, rng) {
+            self.not_yet(&format!("Nowhere to put the {room}"));
+        }
+    }
+
+    /// Draws tiles until one is for the floor (the member's own if none is named), puts it in
+    /// the house and the member in it. With none left, the member goes to the Entrance Hall.
+    pub(super) fn draw_room_until(
+        &mut self,
+        member: usize,
+        area: Option<Area>,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(area) = area.or_else(|| self.room_of(member).map(|at| at.0)) else {
+            return;
+        };
+        let placed = self
+            .house
+            .draw_anywhere(area, rng)
+            .is_some_and(|tile| self.put_and_enter(member, tile, area, rng));
+        if !placed {
+            self.move_to_room(member, "entrance_hall", rng);
+        }
+    }
+
+    /// Where a link of this kind from the room `from` could lead.
+    fn link_ends(&self, kind: LinkKind, to: LinkTo, from: (Area, Pos)) -> Vec<(Area, Pos)> {
+        let wanted: Vec<Area> = match to {
+            LinkTo::Any => house::AREAS.to_vec(),
+            LinkTo::OtherFloor => house::AREAS
+                .into_iter()
+                .filter(|&area| area != from.0)
+                .collect(),
+            LinkTo::Upper => vec![Area::SecondFloor],
+            LinkTo::Ground => vec![Area::GroundFloor],
+            LinkTo::Basement => vec![Area::Basement],
+            LinkTo::OtherSide => Vec::new(),
+        };
+        if kind == LinkKind::WallSwitch || to == LinkTo::OtherSide {
+            // A room next to this one, through a wall: no door between them.
+            let Some(board) = self.house.board(from.0) else {
+                return Vec::new();
+            };
+            let doors = board.adjacent(from.1, true);
+            return board
+                .adjacent(from.1, false)
+                .into_iter()
+                .filter(|pos| !doors.contains(pos))
+                .map(|pos| (from.0, pos))
+                .collect();
+        }
+        wanted
+            .into_iter()
+            .flat_map(|area| self.rooms_on(area))
+            .filter(|&at| at != from)
+            .collect()
+    }
+
+    /// Makes a link from the member's room to another, with a token at each end.
+    pub(super) fn add_link(
+        &mut self,
+        member: usize,
+        kind: LinkKind,
+        to: LinkTo,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(from) = self.room_of(member) else {
+            return;
+        };
+        let ends = self.link_ends(kind, to, from);
+        let Some(end) = rng.choice(ends) else {
+            self.not_yet(&format!("No room to join the {kind:?} to"));
+            return;
+        };
+        let token = Link::token(kind);
+        self.place_token(from, token);
+        self.place_token(end, token);
+        self.links.push(Link {
+            kind,
+            a: from,
+            b: end,
+            free_for: Some(member),
+        });
+        let name = self.links.last().map_or("link", Link::name);
+        self.events.push(Event::Notice(format!(
+            "A {name} joins {} and {}",
+            self.room_name(from.0, from.1),
+            self.room_name(end.0, end.1)
+        )));
+        self.events.push(Event::RoomsChanged(vec![from, end]));
+    }
+
+    /// The links the active character could take from their room, with where each goes.
+    pub fn links_here(&self) -> Vec<(usize, (Area, Pos))> {
+        if !self.idle() || self.prevented_from_acting(self.active) {
+            return Vec::new();
+        }
+        let Some(here) = self.room_of(self.active) else {
+            return Vec::new();
+        };
+        self.links
+            .iter()
+            .enumerate()
+            // A wall switch is used by rolling, with its token's button.
+            .filter(|(_, link)| link.kind != LinkKind::WallSwitch)
+            .filter(|(_, link)| link.free_for == Some(self.active) || self.moves_left >= 1)
+            .filter_map(|(place, link)| link.other(here).map(|there| (place, there)))
+            .collect()
+    }
+
+    /// Takes the link at this place from the active character's room: one space of movement,
+    /// unless they made it just now.
+    pub fn take_link(&mut self, place: usize, rng: &mut fastrand::Rng) {
+        let Some(&(_, there)) = self.links_here().iter().find(|(each, _)| *each == place) else {
+            return;
+        };
+        let active = self.active;
+        let free = self.links[place].free_for == Some(active);
+        if free {
+            self.links[place].free_for = None;
+        } else {
+            self.moves_left -= 1;
+        }
+        let kind = self.links[place].kind;
+        self.drop_into(active, there.0, there.1, rng);
+        if kind == LinkKind::SecretStairs && free {
+            // Following the stairs right away draws an event in the new room.
+            self.queue.push_back(Source::Draw {
+                kind: CardKind::Event,
+                member: active,
+            });
+        }
+        self.refresh_reach();
+        self.advance(rng);
+    }
+
+    /// A wall switch was worked: the member goes through to the other room, which does not
+    /// count as a space.
+    pub(super) fn cross_link(&mut self, member: usize, kind: LinkKind, rng: &mut fastrand::Rng) {
+        let Some(here) = self.room_of(member) else {
+            return;
+        };
+        let there = self
+            .links
+            .iter()
+            .filter(|link| link.kind == kind)
+            .find_map(|link| link.other(here));
+        if let Some((area, pos)) = there {
+            self.drop_into(member, area, pos, rng);
+        }
+    }
+
+    /// Everyone with the stats in the member's room, and in those next to it through doors
+    /// if `adjacent`, rolls `stat` against the outcomes.
+    pub(super) fn area_roll(
+        &mut self,
+        member: usize,
+        stat: Stat,
+        adjacent: bool,
+        outcomes: Vec<Outcome>,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(here) = self.room_of(member) else {
+            return;
+        };
+        let mut rooms = vec![here];
+        if adjacent && let Some(board) = self.house.board(here.0) {
+            rooms.extend(
+                board
+                    .adjacent(here.1, true)
+                    .into_iter()
+                    .map(|pos| (here.0, pos)),
+            );
+        }
+        // The explorers roll as a card of their own, one after another.
+        let hit: Vec<usize> = (0..self.party.len())
+            .filter(|&other| !self.party[other].dead)
+            .filter(|&other| self.room_of(other).is_some_and(|at| rooms.contains(&at)))
+            .collect();
+        for other in hit.into_iter().rev() {
+            let face = cards::check_face("Blast", "Everyone nearby rolls.", stat, outcomes.clone());
+            self.queue.push_front(Source::Face {
+                face: Box::new(face),
+                member: other,
+                origin: Origin::Other,
+            });
+        }
+        // The monsters roll their own dice, and are stunned by what would hurt.
+        let monsters: Vec<u32> = self
+            .monsters
+            .iter()
+            .filter(|each| !each.monster.dead && rooms.contains(&each.at))
+            .filter(|each| each.kind.stat(stat).is_some())
+            .map(|each| each.monster.token)
+            .collect();
+        for token in monsters {
+            let dice = self
+                .monsters
+                .iter()
+                .find(|each| each.monster.token == token)
+                .and_then(|each| each.kind.stat(stat))
+                .unwrap_or(0);
+            let roll = crate::roll::Roll::throw(
+                crate::roll::Kind::Trait(stat),
+                crate::roll::Pool::new(dice),
+                rng,
+            );
+            let total = roll.total();
+            let result = outcomes
+                .iter()
+                .filter(|outcome| outcome.at_least <= total)
+                .max_by_key(|outcome| outcome.at_least);
+            let hurts = result.is_some_and(|outcome| {
+                outcome
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, data::Effect::Damage { .. }))
+            });
+            if hurts {
+                self.hurt(super::Foe::Monster(token), data::DamageKind::Physical, 1);
+            }
+        }
+    }
+
+    /// Moves heroes or monsters one room closer to the member.
+    pub(super) fn pull_closer(&mut self, member: usize, who: Pulled) {
+        let Some(target) = self.room_of(member) else {
+            return;
+        };
+        match who {
+            Pulled::Heroes => {
+                for other in 0..self.party.len() {
+                    let hero = !self.party[other].dead
+                        && other != member
+                        && self.role(other) == crate::haunt::Role::Hero;
+                    let impeded = self.party[other]
+                        .conditions
+                        .iter()
+                        .any(|condition| condition.rule.movement.is_some());
+                    if !hero || impeded {
+                        continue;
+                    }
+                    let Some(at) = self.room_of(other) else {
+                        continue;
+                    };
+                    if let Some((area, pos)) = self.step_towards(at, &[target])
+                        && let Some(mob) = self.party.get(other)
+                    {
+                        let _ = mob;
+                        self.pull_member(other, area, pos);
+                    }
+                }
+            }
+            Pulled::Monsters => {
+                for index in 0..self.monsters.len() {
+                    if self.monsters[index].monster.dead {
+                        continue;
+                    }
+                    let at = self.monsters[index].at;
+                    if let Some(to) = self.step_towards(at, &[target]) {
+                        self.monsters[index].at = to;
+                    }
+                }
+                self.events.push(Event::MonstersChanged);
+            }
+        }
+    }
+
+    /// Moves an explorer into a neighbouring room at once.
+    fn pull_member(&mut self, member: usize, area: Area, pos: Pos) {
+        let mut rng = fastrand::Rng::with_seed(member as u64 + 1);
+        self.drop_into(member, area, pos, &mut rng);
+    }
+
+    /// Looks at the top cards of a stack, saying what they are.
+    pub(super) fn peek_stack(&mut self, stack: data::StackKind, count: u32) {
+        let count = count as usize;
+        let mut seen: Vec<String> = Vec::new();
+        let kinds = match stack {
+            data::StackKind::Event => vec![CardKind::Event],
+            data::StackKind::Item => vec![CardKind::Item],
+            data::StackKind::Omen => vec![CardKind::Omen],
+            data::StackKind::Any => vec![CardKind::Event, CardKind::Item, CardKind::Omen],
+            data::StackKind::Room => Vec::new(),
+        };
+        for kind in kinds {
+            let top = self.decks.peek(kind, count);
+            let names: Vec<String> = top
+                .into_iter()
+                .filter_map(|id| self.data.card(id).map(|card| card.name().to_owned()))
+                .collect();
+            if !names.is_empty() {
+                seen.push(format!("{kind:?}s: {}", names.join(", ")));
+            }
+        }
+        if matches!(stack, data::StackKind::Room | data::StackKind::Any) {
+            let rooms = self.house.peek_deck(count);
+            if !rooms.is_empty() {
+                seen.push(format!("Rooms: {}", rooms.join(", ")));
+            }
+        }
+        let text = format!("You see, on top: {}", seen.join("; "));
+        if let Some(card) = &mut self.card {
+            card.resolution.note(text);
+        }
+    }
+}

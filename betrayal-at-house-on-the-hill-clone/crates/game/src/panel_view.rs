@@ -27,6 +27,8 @@ pub(crate) struct ItemSlot {
     pub serial: u32,
     /// Where to click to give it up, when its holder may.
     pub drop: Option<Rect>,
+    /// Where to click to give it to someone in the room.
+    pub give: Option<Rect>,
 }
 
 pub(crate) struct PanelLayout {
@@ -42,7 +44,7 @@ impl Map {
     pub(crate) fn stat_panel(&self, index: usize, viewport: Vec2) -> Option<PanelLayout> {
         let mut portraits = self.portraits(viewport).into_iter();
         let (_, portrait, side) = portraits.find(|&(at, ..)| at == index)?;
-        let member = self.party.get(index)?;
+        let member = self.game.party.get(index)?;
         let points = member.stats.might.values().len() + 1;
         let width = 2.0 * STATS_PAD + STAT_NAMES + points as f32 * TRACK_STEP;
         let left = portrait.x.min(self.status_width(viewport) - width).max(4.0);
@@ -56,7 +58,7 @@ impl Map {
         });
 
         // Only whoever's turn it is can give things up, and not in the middle of a card.
-        let droppable = self.pinned == Some(index) && index == self.active && self.idle();
+        let droppable = self.pinned == Some(index) && index == self.game.active && self.game.idle();
         let per_row = ((width - 2.0 * STATS_PAD + SLOT_GAP) / (SLOT + SLOT_GAP)) as usize;
         let row_height = SLOT + DROP + SLOT_GAP;
         let items = member.inventory.items();
@@ -68,12 +70,15 @@ impl Map {
                     left + STATS_PAD + (i % per_row) as f32 * (SLOT + SLOT_GAP),
                     top + height + (i / per_row) as f32 * row_height,
                 );
-                let drop = (droppable && !item.cursed)
-                    .then(|| layout::rect(at + vec2(0.0, SLOT), vec2(SLOT, DROP)));
+                let drop = (droppable && item.droppable)
+                    .then(|| layout::rect(at + vec2(0.0, SLOT), vec2(SLOT / 2.0, DROP)));
+                let give = (droppable && item.tradable && !self.game.people_here().is_empty())
+                    .then(|| layout::rect(at + vec2(SLOT / 2.0, SLOT), vec2(SLOT / 2.0, DROP)));
                 ItemSlot {
                     rect: layout::rect(at, Vec2::splat(SLOT)),
                     serial: item.serial(),
                     drop,
+                    give,
                 }
             })
             .collect();

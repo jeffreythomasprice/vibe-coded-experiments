@@ -16,6 +16,7 @@ game = { path = "crates/game" }
 house = { path = "crates/house" }
 mobs = { path = "crates/mobs" }
 rooms = { path = "crates/rooms" }
+rules = { path = "crates/rules" }
 schema-gen = { path = "crates/schema-gen" }
 stats = { path = "crates/stats" }
 

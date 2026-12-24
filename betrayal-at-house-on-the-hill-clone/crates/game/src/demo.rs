@@ -52,7 +52,7 @@ impl Demo {
     pub fn update(&mut self, dt: f32, viewport: Vec2, table: &mut SpriteTable) {
         if let Phase::Playing(map) = &mut self.phase {
             map.update(dt, viewport, &mut self.rng);
-            map.step_reveal(&self.data, table, viewport, &mut self.rng);
+            map.step_reveal(table, viewport, &mut self.rng);
         }
     }
 
@@ -72,13 +72,20 @@ impl Demo {
                 let Some(chosen) = select.click(viewport) else {
                     return;
                 };
-                match Map::new(&self.data, table, self.font, &chosen, &mut self.rng) {
+                match Map::new(
+                    &self.data,
+                    table,
+                    self.font,
+                    &chosen,
+                    today(),
+                    &mut self.rng,
+                ) {
                     Ok(map) => self.phase = Phase::Playing(Box::new(map)),
                     Err(error) => tracing::error!(%error, "cannot start the map"),
                 }
             }
             Phase::Playing(map) => {
-                if let Err(error) = map.click(&self.data, table, &mut self.rng, viewport) {
+                if let Err(error) = map.click(table, &mut self.rng, viewport) {
                     tracing::error!(%error, "cannot handle the click");
                 }
             }
@@ -154,4 +161,17 @@ impl Demo {
         let text_pos = center + vec2(-84.0, 100.0);
         list.text(self.font, "LOADING...", text_pos, 3.0, WHITE, UI_LAYER);
     }
+}
+
+/// The day of the year it is, which decides who goes first.
+#[cfg(target_arch = "wasm32")]
+fn today() -> u32 {
+    let now = js_sys::Date::new_0();
+    rules::turns::day_of_year(now.get_month() + 1, now.get_date()).unwrap_or(1)
+}
+
+/// Off the web there is no clock to ask.
+#[cfg(not(target_arch = "wasm32"))]
+fn today() -> u32 {
+    1
 }

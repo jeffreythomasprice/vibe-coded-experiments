@@ -12,7 +12,7 @@ use crate::card_view::{target_context, target_prompt};
 use crate::colors::lighten;
 use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
-use crate::map::{Map, Member, Opening, Reveal, Spot};
+use crate::map::{Look, Map, Spot};
 use crate::minimap::MINIMAP_PAD;
 use crate::panel_view::{STAT_NAMES, STAT_ROW, STATS_HEADER, STATS_PAD, TRACK_STEP};
 use crate::room_view::{THING_LAYER, XRAY_LAYER};
@@ -20,6 +20,7 @@ use crate::ui::layout::rect;
 use crate::ui::theme::{self, BACKING, DIMMED};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, PANEL_LAYER, TOOLTIP_LAYER, UI_LAYER, label, ui_scale, wrap};
+use ::rules::game::{Explorer, Opening, Reveal};
 
 /// Over what hangs on the walls, and under the floor things.
 const EXIT_LAYER: i32 = THING_LAYER - 1;
@@ -178,22 +179,22 @@ fn door(list: &mut DrawList, origin: Vec2, side: Side, color: Color, layer: i32)
 
 impl Map {
     pub(crate) fn draw(&self, world: &mut DrawList, ui: &mut DrawList, screen: &Screen) {
-        let layout = Layout::new(&self.house);
+        let layout = Layout::new(&self.game.house);
         self.draw_boards(world, ui, screen, &layout);
-        for (index, member) in self.party.iter().enumerate() {
+        for (index, (member, look)) in self.game.party.iter().zip(&self.looks).enumerate() {
             if !member.dead {
                 let hovered = self.hovered_portrait(screen.viewport) == Some(index);
                 self.draw_member(
                     world,
                     screen,
                     &layout,
-                    member,
-                    index == self.active,
+                    (member, look),
+                    index == self.game.active,
                     hovered,
                 );
             }
         }
-        let mut hover = if self.card.is_none() {
+        let mut hover = if self.game.card.is_none() {
             self.draw_current(world, screen, &layout)
         } else {
             self.draw_targets(world, screen, &layout);
@@ -201,6 +202,7 @@ impl Map {
         };
         // Under the bars, which stay on top of whatever the view is over.
         let tip = self.draw_markers(ui, screen);
+        self.draw_tokens(ui, screen, &layout);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
         self.draw_buttons(ui, screen);
@@ -225,8 +227,9 @@ impl Map {
     /// The open card with its dice, or what it wants picked.
     fn draw_card(&self, ui: &mut DrawList, screen: &Screen) {
         let size = screen.viewport / screen.scale;
-        if let Some(target) = self.targeting() {
+        if let Some(target) = self.game.targeting() {
             let room = self
+                .game
                 .falling
                 .as_ref()
                 .map(|falling| falling.tile.name.as_str());
@@ -245,13 +248,13 @@ impl Map {
             return;
         };
         // Once resolved, the card keeps the color of whoever it was last about.
-        let member = self.card.as_ref().and_then(|card| {
+        let member = self.game.card.as_ref().and_then(|card| {
             let resolution = &card.resolution;
             resolution
                 .member()
                 .or_else(|| resolution.rolled().map(|rolled| rolled.member))
         });
-        let member = self.party.get(member.unwrap_or(self.active));
+        let member = self.looks.get(member.unwrap_or(self.game.active));
         let edge = member.map_or(theme::EDGE, |member| member.color);
         let pointer = self.cursor.map(|at| at / screen.scale);
         layout.draw(ui, self.font, edge, pointer);
@@ -264,12 +267,12 @@ impl Map {
     /// Above the prompt for a pick, the dice that led to it and what they came to, since
     /// the card itself is out of the way while picking.
     fn draw_roll_for_target(&self, ui: &mut DrawList, size: Vec2, prompt_top: f32) {
-        let Some(resolution) = self.card.as_ref().map(|card| &card.resolution) else {
+        let Some(resolution) = self.game.card.as_ref().map(|card| &card.resolution) else {
             return;
         };
         let roller = resolution
             .rolled()
-            .and_then(|rolled| self.party.get(rolled.member))
+            .and_then(|rolled| self.looks.get(rolled.member))
             .map(|member| member.character.name.as_str());
         let mut top = prompt_top;
         if self.settled()
@@ -297,11 +300,15 @@ impl Map {
 
     /// Highlights what can be picked for the open card.
     fn draw_targets(&self, world: &mut DrawList, screen: &Screen, layout: &Layout) {
-        let Some(target) = self.targeting() else {
+        let Some(target) = self.game.targeting() else {
             return;
         };
-        let member = self.card.as_ref().and_then(|card| card.resolution.member());
-        let Some(here) = member.and_then(|index| self.room_of(index)) else {
+        let member = self
+            .game
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.member());
+        let Some(here) = member.and_then(|index| self.game.room_of(index)) else {
             return;
         };
         let pointer = self
@@ -317,8 +324,8 @@ impl Map {
                 }
             }
             Target::Spot(areas) => {
-                let from = self.spot_source(here);
-                for (area, pos, _) in self.house.spots_for(from, &areas) {
+                let from = self.game.spot_source(here);
+                for (area, pos, _) in self.game.house.spots_for(from, &areas) {
                     let Some(column) = layout.column(area) else {
                         continue;
                     };
@@ -329,14 +336,15 @@ impl Map {
                 }
             }
             Target::NewRoom(area) => {
-                let Some((column, board)) = layout.column(area).zip(self.house.board(area)) else {
+                let Some((column, board)) = layout.column(area).zip(self.game.house.board(area))
+                else {
                     return;
                 };
-                let Some(falling) = &self.falling else {
+                let Some(falling) = &self.game.falling else {
                     return;
                 };
                 for pos in board.openings() {
-                    let Some(turns) = self.falling_turns_at(area, pos) else {
+                    let Some(turns) = self.game.falling_turns_at(area, pos) else {
                         continue;
                     };
                     let origin = column.origin(pos);
@@ -350,9 +358,27 @@ impl Map {
                     }
                 }
             }
+            Target::AnyRoom => {
+                for area in [
+                    data::Area::Basement,
+                    data::Area::GroundFloor,
+                    data::Area::SecondFloor,
+                ] {
+                    let Some((column, board)) =
+                        layout.column(area).zip(self.game.house.board(area))
+                    else {
+                        continue;
+                    };
+                    for (pos, _) in board.rooms() {
+                        let room = rect(column.origin(pos), Vec2::splat(ROOM));
+                        let fill = if over(room) { PREVIEW_FILL } else { REACH_FILL };
+                        world.rect(room.min, room.max - room.min, fill, PREVIEW_LAYER);
+                    }
+                }
+            }
             Target::Room { area: on, .. } => {
                 let on = on.unwrap_or(here.0);
-                let Some((column, board)) = layout.column(on).zip(self.house.board(on)) else {
+                let Some((column, board)) = layout.column(on).zip(self.game.house.board(on)) else {
                     return;
                 };
                 for (pos, _) in board.rooms() {
@@ -371,7 +397,7 @@ impl Map {
         screen: &Screen,
         layout: &Layout,
     ) {
-        for board in self.house.boards() {
+        for board in self.game.house.boards() {
             let area = board.area();
             let Some(column) = layout.column(area) else {
                 continue;
@@ -424,14 +450,14 @@ impl Map {
         world: &mut DrawList,
         screen: &Screen,
         layout: &Layout,
-        member: &Member,
+        (member, look): (&Explorer, &Look),
         active: bool,
         hovered: bool,
     ) {
         let Some(spot) = Spot::of(layout, &member.mob) else {
             return;
         };
-        let Some(id) = member.character.frame(member.mob.pose()) else {
+        let Some(id) = look.character.frame(member.mob.pose()) else {
             return;
         };
         let Some(size) = world.sprite_size(id) else {
@@ -458,7 +484,7 @@ impl Map {
         }
         let mut shade = sprite;
         shade.layer = XRAY_LAYER;
-        shade.tint = member.color;
+        shade.tint = look.color;
         // Some device pixels wide, and never thinner than the art's own.
         let (pixels, least) = if active { (3.0, 2.0) } else { (2.0, 1.0) };
         let width = (pixels / screen.camera.zoom).max(least);
@@ -478,11 +504,13 @@ impl Map {
     fn rule_lines(&self, area: data::Area, pos: Pos) -> Vec<String> {
         const WIDTH: usize = 32;
         let id = self
+            .game
             .house
             .board(area)
             .and_then(|board| board.room(pos))
             .map(|room| room.tile.room.as_str());
         let text = self
+            .game
             .data
             .rooms
             .iter()
@@ -511,14 +539,14 @@ impl Map {
         let under = cursor.map(|at| screen.camera.screen_to_world(at, screen.viewport));
         // Over a placed room a click moves the active character, so leave the room in view.
         let placed = under
-            .filter(|_| self.reveal.is_none())
+            .filter(|_| self.game.reveal.is_none())
             .and_then(|under| layout.pick(under))
             .filter(|&(area, pos)| {
-                let board = self.house.board(area);
+                let board = self.game.house.board(area);
                 board.is_some_and(|board| board.room(pos).is_some())
             });
         let hover = placed.and_then(|(area, pos)| {
-            let cost = self.move_cost(area, pos)?;
+            let cost = self.game.move_cost(area, pos)?;
             let origin = layout.column(area)?.origin(pos);
             world.rect(origin, Vec2::splat(ROOM), REACH_FILL, PREVIEW_LAYER);
             let mut lines = self.cost_lines(cost);
@@ -531,10 +559,10 @@ impl Map {
 
         // A room is being discovered: its position is settled, and once a room has been
         // drawn for it, so are its doors.
-        if let Some((opening, tile)) = self.reveal.as_ref().and_then(Reveal::shown) {
+        if let Some((opening, tile)) = self.game.reveal.as_ref().and_then(Reveal::shown) {
             let (column, board) = layout
                 .column(opening.area)
-                .zip(self.house.board(opening.area))?;
+                .zip(self.game.house.board(opening.area))?;
             let origin = column.origin(opening.pos);
             let lines = match tile {
                 None => {
@@ -542,7 +570,7 @@ impl Map {
                     return hover;
                 }
                 Some(tile) => {
-                    let doors = door_colors(board, opening.pos, &tile.turned(self.turns));
+                    let doors = door_colors(board, opening.pos, &tile.turned(self.game.turns));
                     placeholder(world, origin, PREVIEW_FILL, &doors);
                     vec![tile.name.clone()]
                 }
@@ -555,7 +583,7 @@ impl Map {
 
         // At least two device pixels wide.
         let width = (2.0 / screen.camera.zoom).max(TILE / 8.0);
-        for (area, pos) in self.reachable_rooms() {
+        for (area, pos) in self.game.reachable_rooms() {
             if let Some(column) = layout.column(area) {
                 let inset = Vec2::splat(width / 2.0);
                 outline(
@@ -568,7 +596,7 @@ impl Map {
                 );
             }
         }
-        for Opening { area, pos, .. } in self.openings() {
+        for Opening { area, pos, .. } in self.game.openings() {
             if let Some(column) = layout.column(area) {
                 let inset = Vec2::splat(width / 2.0);
                 outline(
@@ -586,7 +614,7 @@ impl Map {
         let (area, pos) = under
             .filter(|_| placed.is_none())
             .and_then(|under| self.hovered(layout, under))?;
-        let opening = self.opening_at(area, pos)?;
+        let opening = self.game.opening_at(area, pos)?;
         let origin = layout.column(area)?.origin(pos);
         placeholder(world, origin, PREVIEW_FILL, &[]);
         let mut lines = vec!["Unexplored".to_owned()];
@@ -601,7 +629,7 @@ impl Map {
     fn cost_lines(&self, cost: u32) -> Vec<String> {
         vec![
             format!("Distance: {cost}"),
-            format!("Remaining speed: {}", self.moves_left),
+            format!("Remaining speed: {}", self.game.moves_left),
         ]
     }
 
@@ -616,10 +644,74 @@ impl Map {
         self.fixture_tip(screen.viewport)
     }
 
+    /// The monsters as numbered markers in their rooms (dimmed and marked `S` while
+    /// stunned), and a marker with the number of items for each pile of them on the floor.
+    fn draw_tokens(&self, ui: &mut DrawList, screen: &Screen, layout: &Layout) {
+        let camera = self.camera();
+        let scale = screen.scale;
+        let size = Vec2::splat(TILE * camera.zoom / scale * 0.8)
+            .clamp(Vec2::splat(10.0), Vec2::splat(40.0));
+        let at = |area, pos: Pos, col: f32, row: f32| {
+            let origin = layout.column(area)?.origin(pos);
+            let world = origin + vec2(col + 0.5, row + 0.5) * TILE;
+            Some(camera.world_to_screen(world, screen.viewport) / scale)
+        };
+        let mut crowd: std::collections::HashMap<(data::Area, Pos), u32> =
+            std::collections::HashMap::new();
+        for each in &self.game.monsters {
+            if each.monster.dead {
+                continue;
+            }
+            let (area, pos) = each.at;
+            let slot = crowd.entry(each.at).or_default();
+            let Some(middle) = at(area, pos, 2.0 + *slot as f32, 2.0) else {
+                continue;
+            };
+            *slot += 1;
+            let color: Color = if each.monster.stunned {
+                [90, 40, 40, 200]
+            } else {
+                [200, 40, 40, 255]
+            };
+            let min = middle - size / 2.0;
+            ui.rect(min, size, color, UI_LAYER);
+            let text = if each.monster.stunned {
+                format!("{}S", each.monster.token)
+            } else {
+                each.monster.token.to_string()
+            };
+            ui.text(self.font, &text, min + vec2(2.0, 2.0), 1.0, WHITE, UI_LAYER);
+        }
+        let mut rooms: Vec<(data::Area, Pos)> = self
+            .game
+            .house
+            .boards()
+            .iter()
+            .flat_map(|board| board.rooms().map(|(pos, _)| (board.area(), pos)))
+            .collect();
+        rooms.retain(|&(area, pos)| !self.game.pile_at(area, pos).is_empty());
+        for (area, pos) in rooms {
+            let Some(middle) = at(area, pos, 5.0, 5.0) else {
+                continue;
+            };
+            let min = middle - size / 2.0;
+            ui.rect(min, size, [60, 90, 160, 255], UI_LAYER);
+            let count = self.game.pile_at(area, pos).len();
+            ui.text(
+                self.font,
+                &format!("P{count}"),
+                min + vec2(2.0, 2.0),
+                1.0,
+                WHITE,
+                UI_LAYER,
+            );
+        }
+    }
+
     /// End turn, and whatever can be used in the room.
     fn draw_buttons(&self, ui: &mut DrawList, screen: &Screen) {
         let pointer = self.cursor.map(|at| at / screen.scale);
-        let style = if self.idle() && !self.everyone_dead() {
+        let style = if self.game.idle() && !self.game.everyone_dead() {
             Style::Plain
         } else {
             Style::Disabled
@@ -630,20 +722,25 @@ impl Map {
             let button = Button::new(rect, text, Style::Go);
             button.draw(ui, self.font, pointer, 1.0, UI_LAYER);
         }
+        for (_, text, rect) in self.action_buttons(screen.viewport) {
+            let button = Button::new(rect, text, Style::Go);
+            button.draw(ui, self.font, pointer, 1.0, UI_LAYER);
+        }
     }
 
     fn draw_stats(&self, ui: &mut DrawList, screen: &Screen, index: usize) {
         let panel = self.stat_panel(index, screen.viewport);
-        let Some((panel, member)) = panel.zip(self.party.get(index)) else {
+        let member = self.game.party.get(index).zip(self.looks.get(index));
+        let Some((panel, (member, look))) = panel.zip(member) else {
             return;
         };
         let area = panel.rect;
-        widgets::panel(ui, area, member.color, PANEL_LAYER);
+        widgets::panel(ui, area, look.color, PANEL_LAYER);
         if self.pinned == Some(index) {
-            widgets::outline(ui, area, lighten(member.color, 0.4), PANEL_LAYER);
+            widgets::outline(ui, area, lighten(look.color, 0.4), PANEL_LAYER);
         }
         let title = area.min + Vec2::splat(STATS_PAD);
-        let mut name = member.character.name.clone();
+        let mut name = look.character.name.clone();
         if member.dead {
             name.push_str(" (dead)");
         }
@@ -654,7 +751,7 @@ impl Map {
             ui.text(self.font, stat.name(), at, 1.0, WHITE, PANEL_LAYER);
             // The middle of the death end.
             let start = top + vec2(STAT_NAMES + TRACK_STEP / 2.0, 18.0);
-            self.draw_track(ui, start, member.stats.get(stat), member.color);
+            self.draw_track(ui, start, member.stats.get(stat), look.color);
         }
         if let Some(mut at) = panel.conditions {
             for condition in &member.conditions {
@@ -676,7 +773,7 @@ impl Map {
                 continue;
             };
             let over = pointer.is_some_and(|at| ui::contains(slot.rect, at));
-            let usable = index == self.active && self.can_use(item);
+            let usable = index == self.game.active && self.game.can_use(item);
             let edge = if usable && over {
                 WHITE
             } else if usable {
@@ -691,6 +788,12 @@ impl Map {
                 Button::new(drop, "x", Style::Plain).draw(ui, self.font, pointer, 1.0, PANEL_LAYER);
                 if pointer.is_some_and(|at| ui::contains(drop, at)) {
                     hovered = Some((format!("Drop the {}", item.name), slot.rect));
+                }
+            }
+            if let Some(give) = slot.give {
+                Button::new(give, ">", Style::Plain).draw(ui, self.font, pointer, 1.0, PANEL_LAYER);
+                if pointer.is_some_and(|at| ui::contains(give, at)) {
+                    hovered = Some((format!("Give the {} to someone here", item.name), slot.rect));
                 }
             }
             if over {
@@ -754,7 +857,7 @@ impl Map {
         }
         // A little smaller than the room, so that neighbours stay distinct.
         let inset = Vec2::splat(ROOM / 16.0);
-        for board in self.house.boards() {
+        for board in self.game.house.boards() {
             let Some(column) = layout.column(board.area()) else {
                 continue;
             };
@@ -764,14 +867,14 @@ impl Map {
                 fill(ui, origin + inset, far, MINI_ROOM);
             }
         }
-        for (area, pos) in self.reachable_rooms() {
+        for (area, pos) in self.game.reachable_rooms() {
             if let Some(column) = layout.column(area) {
                 let min = minimap.to_map(column.origin(pos) + inset);
                 let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
                 outline(ui, min, side, 1.0, REACH_OUTLINE, UI_LAYER);
             }
         }
-        for Opening { area, pos, .. } in self.openings() {
+        for Opening { area, pos, .. } in self.game.openings() {
             if let Some(column) = layout.column(area) {
                 let min = minimap.to_map(column.origin(pos) + inset);
                 let side = minimap.to_map(column.origin(pos) + ROOM - inset).x - min.x;
@@ -779,12 +882,17 @@ impl Map {
             }
         }
         // The active one last, so their mark is on top.
-        let order = self.party.iter().cycle().skip(self.active + 1);
-        for (turn, member) in order.take(self.party.len()).enumerate() {
+        let order = (0..self.game.party.len())
+            .cycle()
+            .skip(self.game.active + 1);
+        for (turn, index) in order.take(self.game.party.len()).enumerate() {
+            let Some((member, look)) = self.game.party.get(index).zip(self.looks.get(index)) else {
+                continue;
+            };
             let Some(spot) = Spot::of(layout, &member.mob).filter(|_| !member.dead) else {
                 continue;
             };
-            let side = if turn + 1 == self.party.len() {
+            let side = if turn + 1 == self.game.party.len() {
                 5.0
             } else {
                 3.0
@@ -793,7 +901,7 @@ impl Map {
             let edge = Vec2::ONE;
             let framed = Vec2::splat(side) + 2.0 * edge;
             ui.rect(min - edge, framed, MARK_EDGE, UI_LAYER);
-            ui.rect(min, Vec2::splat(side), member.color, UI_LAYER);
+            ui.rect(min, Vec2::splat(side), look.color, UI_LAYER);
         }
         let view = minimap.view(screen.camera, screen.viewport);
         let [a, b] = [view.min, view.max];
@@ -815,9 +923,9 @@ impl Map {
         let small = PORTRAIT * WAITING;
         let start = 8.0 + PORTRAIT + 10.0;
         let mut at = vec2(start, 8.0);
-        let order = (0..self.party.len()).cycle().skip(self.active);
+        let order = (0..self.game.party.len()).cycle().skip(self.game.active);
         order
-            .take(self.party.len())
+            .take(self.game.party.len())
             .enumerate()
             .map(|(turn, index)| {
                 if turn == 0 {
@@ -833,26 +941,41 @@ impl Map {
             .collect()
     }
 
-    fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
-        let size = screen.viewport / screen.scale;
-        let drawn = self.reveal.as_ref().and_then(Reveal::shown);
-        let status = match drawn {
-            _ if self.everyone_dead() => "Everyone is dead".to_owned(),
+    /// What the status line says: how the haunt ended, what is being asked or told, the
+    /// room being placed, or the haunt's banner.
+    pub(crate) fn status_text(&self) -> String {
+        let drawn = self.game.reveal.as_ref().and_then(Reveal::shown);
+        match drawn {
+            _ if self.game.outcome().is_some() => self
+                .game
+                .outcome()
+                .map(rules::game::Outcome::text)
+                .unwrap_or_default(),
+            _ if self.game.everyone_dead() => "Everyone is dead".to_owned(),
             _ if self.notice().is_some() => self.notice().unwrap_or_default().to_owned(),
+            _ if self.question().is_some() => self.question().unwrap_or_default(),
             Some((_, Some(tile))) => {
                 let areas: Vec<&str> = tile.areas.iter().map(|area| area.title()).collect();
                 let turn = "Q/E turns it, click the spot to place it";
                 format!("{} ({}): {turn}", tile.name, areas.join(", "))
             }
             Some((_, None)) => "Drawing a room".to_owned(),
-            None if self.house.ended() => "No rooms are left to discover".to_owned(),
-            None => String::new(),
-        };
-        let counts = format!(
+            None if self.game.house.ended() => "No rooms are left to discover".to_owned(),
+            None => self.game.haunt_banner().unwrap_or_default(),
+        }
+    }
+
+    fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
+        let size = screen.viewport / screen.scale;
+        let status = self.status_text();
+        let mut counts = format!(
             "Deck: {}  Discard: {}",
-            self.house.deck_len(),
-            self.house.discard_len()
+            self.game.house.deck_len(),
+            self.game.house.discard_len()
         );
+        if let Some(hud) = self.game.haunt_hud() {
+            counts = format!("{hud}  {counts}");
+        }
         // Everything up here stays to the left of the minimap and its panel. The portraits
         // come first, in turn order, with the text under them.
         let room = self.status_width(screen.viewport);
@@ -877,16 +1000,19 @@ impl Map {
             .skip(1)
             .map(|&(_, min, size)| min.y + size + 8.0)
             .fold(8.0, f32::max);
-        let mut name = self.party.get(self.active).map_or_else(Vec::new, |member| {
-            wrap(
-                ui.table(),
-                self.font,
-                &member.character.name,
-                1.0,
-                room - left - 8.0,
-            )
-        });
-        name.push(format!("Speed: {} left", self.moves_left));
+        let mut name = self
+            .looks
+            .get(self.game.active)
+            .map_or_else(Vec::new, |member| {
+                wrap(
+                    ui.table(),
+                    self.font,
+                    &member.character.name,
+                    1.0,
+                    room - left - 8.0,
+                )
+            });
+        name.push(format!("Speed: {} left", self.game.moves_left));
         let below = (name_top + 10.0 * name.len() as f32)
             // Room for "Active" under the first portrait.
             .max(8.0 + PORTRAIT + 14.0)
@@ -897,18 +1023,18 @@ impl Map {
 
         let hovered = self.hovered_portrait(screen.viewport);
         for &(index, min, size) in &portraits {
-            let Some(member) = self.party.get(index) else {
+            let Some((member, look)) = self.game.party.get(index).zip(self.looks.get(index)) else {
                 continue;
             };
             // Whose turn it is, and who the pointer is on, stand out in their color.
-            let marked = index == self.active || hovered == Some(index);
+            let marked = index == self.game.active || hovered == Some(index);
             let (edge, color) = if marked {
-                (Vec2::splat(4.0), lighten(member.color, 0.3))
+                (Vec2::splat(4.0), lighten(look.color, 0.3))
             } else {
-                (Vec2::splat(2.0), member.color)
+                (Vec2::splat(2.0), look.color)
             };
             ui.rect(min - edge, Vec2::splat(size) + 2.0 * edge, color, UI_LAYER);
-            let mut portrait = Sprite::new(member.character.portrait, min);
+            let mut portrait = Sprite::new(look.character.portrait, min);
             portrait.scale = Vec2::splat(size / PORTRAIT);
             portrait.layer = UI_LAYER;
             ui.sprite(portrait);
@@ -933,8 +1059,8 @@ impl Map {
             UI_LAYER,
         );
         let name_color = self
-            .party
-            .get(self.active)
+            .looks
+            .get(self.game.active)
             .map_or(WHITE, |member| lighten(member.color, 0.3));
         for (row, line) in name.iter().enumerate() {
             let at = vec2(left, name_top + 10.0 * row as f32);

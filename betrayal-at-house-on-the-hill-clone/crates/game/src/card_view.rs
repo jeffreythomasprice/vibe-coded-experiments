@@ -175,7 +175,7 @@ fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
             Some(stat) => format!("{who}: {} check, {dice} dice", stat.name()),
             None => format!("{who}: roll {dice} dice"),
         }),
-        Step::Reroll { .. } => {}
+        Step::Choose { prompt, .. } => status.push(format!("{who}: {}", prompt.to_lowercase())),
         Step::PickStat { amount, .. } => {
             status.push(format!("{who}: choose a stat for {amount:+}"))
         }
@@ -208,10 +208,11 @@ fn controls(resolution: &Resolution, split: u32) -> Vec<(String, Style, Control)
         ],
         Step::ChooseStat(options) | Step::PickStat { options, .. } => stats(options),
         Step::Roll { dice, .. } => vec![go(format!("Roll {dice} dice"), Answer::Roll)],
-        Step::Reroll { with } => vec![
-            go("Keep".to_owned(), Answer::Keep),
-            plain(format!("Reroll ({with})"), Answer::Reroll),
-        ],
+        Step::Choose { options, .. } => options
+            .iter()
+            .enumerate()
+            .map(|(place, label)| plain(label.clone(), Answer::Option(place)))
+            .collect(),
         Step::Split { .. } => vec![go("Confirm".to_owned(), Answer::Split(split))],
         Step::Target(_) => Vec::new(),
         Step::Done => vec![("Continue".to_owned(), Style::Go, Control::Continue)],
@@ -305,16 +306,39 @@ impl CardLayout {
             .iter()
             .map(|(text, ..)| (table.text_width(font, text, 1.0) + 20.0).max(70.0))
             .collect();
-        let total = widths.iter().map(|w| w + 6.0).sum::<f32>() - 6.0;
-        let mut x = (window.x / 2.0 - total / 2.0).round();
-        for ((text, style, control), width) in controls.into_iter().zip(widths) {
-            let rect = layout::rect(vec2(x, height + 8.0), vec2(width, BUTTON_HEIGHT));
-            buttons.push((Button::new(rect, text, style), control));
-            x += width + 6.0;
+        // Buttons that do not fit across go on lines of their own.
+        let room = window.x - 40.0;
+        let mut lines: Vec<Vec<usize>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for (place, width) in widths.iter().enumerate() {
+            if used + width > room && used > 0.0 {
+                lines.push(Vec::new());
+                used = 0.0;
+            }
+            used += width + 6.0;
+            if let Some(line) = lines.last_mut() {
+                line.push(place);
+            }
         }
+        let mut controls: Vec<Option<(String, Style, Control)>> =
+            controls.into_iter().map(Some).collect();
+        for (row, line) in lines.iter().enumerate() {
+            let total = line.iter().map(|&i| widths[i] + 6.0).sum::<f32>() - 6.0;
+            let mut x = (window.x / 2.0 - total / 2.0).round();
+            let y = height + 8.0 + row as f32 * (BUTTON_HEIGHT + 4.0);
+            for &place in line {
+                let Some((text, style, control)) = controls[place].take() else {
+                    continue;
+                };
+                let rect = layout::rect(vec2(x, y), vec2(widths[place], BUTTON_HEIGHT));
+                buttons.push((Button::new(rect, text, style), control));
+                x += widths[place] + 6.0;
+            }
+        }
+        let extra_lines = lines.len().saturating_sub(1) as f32 * (BUTTON_HEIGHT + 4.0);
 
         // Room is kept for the dice before they are thrown, so that nothing jumps.
-        let under = 8.0 + BUTTON_HEIGHT + 8.0 + dice::ROW_HEIGHT;
+        let under = 8.0 + BUTTON_HEIGHT + extra_lines + 8.0 + dice::ROW_HEIGHT;
         let top = ((window.y - height - under) / 2.0).max(4.0).round();
         let down = vec2(0.0, top);
         let moved = |rect: Rect| Rect {
@@ -430,6 +454,7 @@ pub(crate) fn target_prompt(target: &Target, room: Option<&str>) -> String {
             let cancel = if *optional { " (Esc: cancel)" } else { "" };
             format!("Click a room on {} to go there{cancel}", area(*on))
         }
+        Target::AnyRoom => "Click any room in the house to go there".to_owned(),
         Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)".to_owned(),
         // Once the dice have said it moves, it has to.
         Target::Spot(_) => "Click a lit place for the room to move to".to_owned(),

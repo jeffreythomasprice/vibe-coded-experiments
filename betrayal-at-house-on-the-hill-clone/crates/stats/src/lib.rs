@@ -15,6 +15,14 @@ pub fn damaged(kind: DamageKind) -> [Stat; 2] {
     }
 }
 
+/// Whether a stat is a physical or a mental one (Might and Speed, or Sanity and Knowledge).
+pub fn kind_of(stat: Stat) -> DamageKind {
+    match stat {
+        Stat::Might | Stat::Speed => DamageKind::Physical,
+        Stat::Sanity | Stat::Knowledge => DamageKind::Mental,
+    }
+}
+
 /// The values a stat can take, and where on them it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
@@ -82,6 +90,19 @@ impl Track {
     pub fn adjust(&mut self, delta: i32) {
         let level = self.level.saturating_add_signed(delta as isize);
         self.level = level.min(self.values.len());
+    }
+
+    /// Drops to the lowest value above death, if it is alive; "to its lowest value" on a card
+    /// never means the skull.
+    pub fn to_lowest(&mut self) {
+        if self.level > 0 {
+            self.level = 1;
+        }
+    }
+
+    /// Whether it is on the lowest value above death.
+    pub fn at_lowest(&self) -> bool {
+        self.level == 1
     }
 
     /// How far below where it started this is.

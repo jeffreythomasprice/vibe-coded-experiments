@@ -247,6 +247,7 @@ text = "Leads to the Upper Landing."
 tags = ["indoor", "living", "decay", "entry", "formal"]
 signature = "grandfather_clock"
 doors = ["south"]
+windows = ["west"]
 start = [0, -2]
 stairs = { thing = "grand_staircase", to = "upper_landing" }
 layout = { style = "open" }
@@ -270,6 +271,7 @@ description = "A cold hall of black and white marble, lit by one window that fac
 tags = ["indoor", "living", "decay", "entry", "formal"]
 signature = "coat_stand"
 doors = ["north", "east", "south", "west"]
+outside = true
 start = [0, 0]
 front_door = "south"
 layout = { style = "open" }
@@ -283,6 +285,7 @@ description = "The lord and lady's chamber, preserved exactly as it was on their
 tags = ["indoor", "living", "decay", "sleeping", "dressing", "master"]
 signature = "four_poster_bed"
 doors = ["north", "west"]
+windows = ["south"]
 layout = { style = "open" }
 
 [[rooms]]
@@ -322,6 +325,7 @@ description = "A narrow stone balcony over the dark garden, with nothing between
 tags = ["outdoor", "balcony"]
 signature = "stone_balustrade"
 doors = ["north", "south"]
+outside = true
 layout = { style = "open", things = [1, 3] }
 
 [[rooms]]
@@ -344,6 +348,7 @@ text = "One-way slide to Basement Landing"
 tags = ["indoor", "decay", "machinery"]
 signature = "coal_pile"
 doors = ["north"]
+no_end_turn = true
 stairs = { thing = "coal_chute", to = "basement_landing", one_way = true }
 layout = { style = "open" }
 
@@ -359,7 +364,7 @@ signature = "unlabeled_jars"
 doors = ["north", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [
+  { beneficial = true, trigger = "end_turn", limit = "once_per_character", effects = [
     { do = "gain", stat = "might", amount = 1 },
   ] },
 ]
@@ -376,7 +381,7 @@ signature = "furnace"
 doors = ["north", "west", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", effects = [
+  { harmful = true, trigger = "end_turn", effects = [
     { do = "damage", kind = "physical", amount = 1 },
   ] },
 ]
@@ -390,6 +395,7 @@ description = "A feast was laid here and abandoned mid-course."
 tags = ["indoor", "living", "decay", "dining", "formal"]
 signature = "banquet_table"
 doors = ["north", "east"]
+windows = ["west"]
 layout = { style = "grid", pitch = [
   6,
   4,
@@ -492,6 +498,7 @@ description = "A flagged terrace with a table laid for tea, the cups still steam
 tags = ["outdoor", "social"]
 signature = "tea_set"
 doors = ["north", "west", "south"]
+outside = true
 layout = { style = "open" }
 
 [[rooms]]
@@ -530,7 +537,7 @@ signature = "ancestor_portrait"
 doors = ["north", "south"]
 layout = { style = "hallway", widths = [4, 6], fill = "wall" }
 rules = [
-  { trigger = "use", requires = "ballroom", prompt = "Jump down to the Ballroom", effects = [
+  { harmful = true, trigger = "use", requires = "ballroom", prompt = "Jump down to the Ballroom", effects = [
     { do = "move_to_room", room = "ballroom" },
     { do = "damage", kind = "physical", dice = 1 },
   ] },
@@ -562,7 +569,7 @@ layout = { style = "grid", pitch = [
   3,
 ] }
 rules = [
-  { trigger = "end_turn", effects = [
+  { harmful = true, trigger = "end_turn", effects = [
     { do = "damage", kind = "mental", amount = 1 },
   ] },
 ]
@@ -590,7 +597,7 @@ signature = "junk_pile"
 doors = ["north", "west", "east", "south"]
 layout = { style = "open", things = [4, 7] }
 rules = [
-  { trigger = "exit", check = "might", outcomes = [
+  { harmful = true, trigger = "exit", check = "might", outcomes = [
     { at_least = 3 },
     { at_least = 0, effects = [
       { do = "lose", stat = "speed", amount = 1 },
@@ -607,6 +614,7 @@ description = "A glass room full of plants that have kept growing long after the
 tags = ["indoor", "garden", "greenhouse"]
 signature = "carnivorous_plant"
 doors = ["north"]
+outside = true
 layout = { style = "grid", pitch = [
   2,
   2,
@@ -644,9 +652,10 @@ text = "Once per game, if you end your turn here, gain 1 Sanity."
 tags = ["indoor", "decay", "formal", "occult"]
 signature = "altar"
 doors = ["north"]
+windows = ["south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [
+  { beneficial = true, trigger = "end_turn", limit = "once_per_character", effects = [
     { do = "gain", stat = "sanity", amount = 1 },
   ] },
 ]
@@ -671,16 +680,9 @@ text = "You can attempt a Speed roll of 3+ to cross. If you fail, you stop movin
 tags = ["decay", "underground", "bridge"]
 signature = "bridge_post"
 doors = ["west", "east"]
+barrier = { check = "speed", at_least = 3 }
 floor = ["bridge_planks"]
 layout = { style = "hallway", widths = [2], fill = "chasm", things = [0, 1] }
-rules = [
-  { trigger = "cross", check = "speed", outcomes = [
-    { at_least = 3 },
-    { at_least = 0, effects = [
-      { do = "stop_moving" },
-    ] },
-  ] },
-]
 
 [[rooms]]
 id = "kitchen"
@@ -703,15 +705,9 @@ text = "You can attempt a Might roll of 3+ to cross. If you fail, you stop movin
 tags = ["indoor", "decay", "astronomy", "study"]
 signature = "telescope"
 doors = ["west", "east"]
+barrier = { check = "might", at_least = 3 }
+outside = true
 layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 1] }
-rules = [
-  { trigger = "cross", check = "might", outcomes = [
-    { at_least = 3 },
-    { at_least = 0, effects = [
-      { do = "stop_moving" },
-    ] },
-  ] },
-]
 
 [[rooms]]
 id = "attic"
@@ -725,7 +721,7 @@ signature = "rocking_horse"
 doors = ["south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "exit", check = "speed", outcomes = [
+  { harmful = true, trigger = "exit", check = "speed", outcomes = [
     { at_least = 3 },
     { at_least = 0, effects = [
       { do = "lose", stat = "might", amount = 1 },
@@ -756,7 +752,7 @@ signature = "summoning_circle"
 doors = ["east"]
 layout = { style = "open" }
 rules = [
-  { trigger = "exit", check = "knowledge", outcomes = [
+  { harmful = true, trigger = "exit", check = "knowledge", outcomes = [
     { at_least = 4 },
     { at_least = 0, effects = [
       { do = "lose", stat = "sanity", amount = 1 },
@@ -773,6 +769,7 @@ description = "Formal flower beds gone wild, choked with thorns around a fountai
 tags = ["outdoor", "garden"]
 signature = "dry_fountain"
 doors = ["north", "south"]
+outside = true
 layout = { style = "grid", pitch = [
   2,
   2,
@@ -811,6 +808,7 @@ text = "When exiting, you must attempt a Sanity roll of 4+. If you fail, lose 1 
 tags = ["outdoor", "graveyard", "death"]
 signature = "headstone"
 doors = ["south"]
+outside = true
 layout = { style = "grid", pitch = [
   2,
   2,
@@ -828,7 +826,7 @@ layout = { style = "grid", pitch = [
   3,
 ] }
 rules = [
-  { trigger = "exit", check = "sanity", outcomes = [
+  { harmful = true, trigger = "exit", check = "sanity", outcomes = [
     { at_least = 4 },
     { at_least = 0, effects = [
       { do = "lose", stat = "knowledge", amount = 1 },
@@ -912,6 +910,7 @@ text = "You can attempt a Knowledge roll of 6+ to open and empty the vault."
 tags = ["indoor", "decay", "storage", "machinery"]
 signature = "vault_door"
 doors = ["north"]
+lands_outside = true
 layout = { style = "open" }
 rules = [
   { trigger = "use", check = "knowledge", prompt = "Open the vault", outcomes = [
@@ -933,6 +932,7 @@ description = "A modest room for a guest or a lesser relative, with the bed stil
 tags = ["indoor", "living", "decay", "sleeping", "dressing"]
 signature = "narrow_bed"
 doors = ["west", "east"]
+windows = ["south"]
 layout = { style = "open" }
 
 [[rooms]]
@@ -968,7 +968,7 @@ signature = "pommel_horse"
 doors = ["east", "south"]
 layout = { style = "open" }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [
+  { beneficial = true, trigger = "end_turn", limit = "once_per_character", effects = [
     { do = "gain", stat = "speed", amount = 1 },
   ] },
 ]
@@ -1021,7 +1021,7 @@ layout = { style = "grid", pitch = [
   3,
 ] }
 rules = [
-  { trigger = "end_turn", limit = "once_per_character", effects = [
+  { beneficial = true, trigger = "end_turn", limit = "once_per_character", effects = [
     { do = "gain", stat = "knowledge", amount = 1 },
   ] },
 ]
@@ -1057,9 +1057,10 @@ text = "You must attempt a Speed roll of 5+ to avoid falling. If you fail the ro
 tags = ["indoor", "living", "decay"]
 signature = "sinkhole"
 doors = ["north", "west", "east", "south"]
+first_discoverer_only = true
 layout = { style = "open" }
 rules = [
-  { trigger = "enter", check = "speed", outcomes = [
+  { harmful = true, trigger = "enter", check = "speed", outcomes = [
     { at_least = 5 },
     { at_least = 0, effects = [
       { do = "fall", area = "basement" },
@@ -1089,15 +1090,8 @@ text = "You can attempt a Sanity roll of 6+ to cross. If you fail, you stop movi
 tags = ["indoor", "decay", "underground", "death", "tomb"]
 signature = "skeleton"
 doors = ["north", "south"]
+barrier = { check = "sanity", at_least = 6 }
 layout = { style = "hallway", widths = [2, 4], fill = "wall", things = [0, 2] }
-rules = [
-  { trigger = "cross", check = "sanity", outcomes = [
-    { at_least = 6 },
-    { at_least = 0, effects = [
-      { do = "stop_moving" },
-    ] },
-  ] },
-]
 
 # What each field means, `placement`, `size` and `footprint` included, is described in
 # schemas/data.schema.json.
@@ -3392,1007 +3386,1850 @@ surface = "fill"
 description = "Still, black-green water with a few dull ripples."
 tags = []
 
-# Cards. A newly placed room draws one from the deck its `card` names. A check rolls as
-# many dice as the stat, each showing 0, 1 or 2; `outcomes` are read from the top, the
-# first whose `at_least` the total reaches.
+# Tokens that cards (and haunts) put in rooms.
 
-# Events: one stat check.
+[[tokens]]
+id = "blessing_token"
+name = "Blessing"
+icon = "A glowing white feather-light halo of golden sparkles."
+text = "Each hero rolls 1 additional die (maximum of 8) on all trait rolls while in this room."
+roll_modifier = { dice = 1, kinds = ["trait"], who = "heroes" }
+
+[[tokens]]
+id = "drip_token"
+name = "Drip"
+icon = "A single black drip falling into a spreading ring on the floor."
+text = "Each explorer rolls 1 fewer die (minimum of 1) on all trait rolls while in this room."
+roll_modifier = { dice = -1, kinds = ["trait"], who = "everyone", min = 1 }
+
+[[tokens]]
+id = "smoke_token"
+name = "Smoke"
+icon = "A thick grey cloud of smoke."
+text = "Blocks line of sight from adjacent rooms. An explorer rolls 2 fewer dice (minimum of 1) on all trait rolls while in this room."
+roll_modifier = { dice = -2, kinds = ["trait"], who = "everyone", min = 1 }
+blocks_sight = true
+
+[[tokens]]
+id = "skeletons_token"
+name = "Skeletons"
+icon = "A little heap of yellowed bones."
+text = "Once during an explorer's turn, that explorer can attempt a Sanity roll to search the Skeletons."
+use = { trigger = "use", check = "sanity", prompt = "Search the Skeletons", outcomes = [
+  { at_least = 5, effects = [
+    { do = "draw", card = "item" },
+    { do = "remove_token", token = "skeletons_token" },
+  ] },
+  { at_least = 0, text = "You dig around, but find nothing. Take 1 die of mental damage.", effects = [
+    { do = "damage", kind = "mental", dice = 1 },
+  ] },
+] }
+
+[[tokens]]
+id = "closet_token"
+name = "Closet"
+icon = "A narrow wooden closet door."
+text = "Once during an explorer's turn, that explorer can roll 2 dice to open the Closet."
+use = { trigger = "use", roll = 2, prompt = "Open the Closet", outcomes = [
+  { at_least = 4, effects = [
+    { do = "draw", card = "item" },
+  ] },
+  { at_least = 2, effects = [
+    { do = "draw", card = "event" },
+  ] },
+  { at_least = 0, effects = [
+    { do = "draw", card = "event" },
+    { do = "remove_token", token = "closet_token" },
+  ] },
+] }
+
+[[tokens]]
+id = "safe_token"
+name = "Safe"
+icon = "A small black iron safe with a combination dial."
+text = "Once during an explorer's turn, that explorer can attempt a Knowledge roll to open the Safe."
+use = { trigger = "use", check = "knowledge", prompt = "Open the Safe", outcomes = [
+  { at_least = 5, effects = [
+    { do = "draw", card = "item" },
+    { do = "draw", card = "item" },
+    { do = "remove_token", token = "safe_token" },
+  ] },
+  { at_least = 2, text = "The Safe won't open. Take 1 die of physical damage.", effects = [
+    { do = "damage", kind = "physical", dice = 1 },
+  ] },
+  { at_least = 0, text = "The Safe won't open. Take 2 dice of physical damage.", effects = [
+    { do = "damage", kind = "physical", dice = 2 },
+  ] },
+] }
+
+[[tokens]]
+id = "wall_switch_token"
+name = "Wall Switch"
+icon = "A hidden brass lever half covered by peeling wallpaper."
+text = "Once during an explorer's turn, if that explorer is in either room, he or she can attempt a Knowledge roll to use the Wall Switch. Going through does not count as moving a space."
+paired = true
+use = { trigger = "use", check = "knowledge", prompt = "Find the hidden switch", outcomes = [
+  { at_least = 3, effects = [
+    { do = "cross_link", kind = "wall_switch" },
+  ] },
+  { at_least = 0, text = "You can't find the hidden switch and can't go through." },
+] }
+
+[[tokens]]
+id = "slide_token"
+name = "Slide"
+icon = "A dark spiral chute sloping down into a hole."
+text = "Any explorer can attempt a Might roll to use the Slide."
+use = { trigger = "use", check = "might", prompt = "Use the Slide", outcomes = [
+  { at_least = 5, text = "You control the Slide. Put yourself in any explored room on any floor below the Slide.", effects = [
+    { do = "move", to = "below" },
+  ] },
+  { at_least = 0, text = "You fall to a basement room and take 1 die of physical damage.", effects = [
+    { do = "fall", area = "basement" },
+    { do = "damage", kind = "physical", dice = 1 },
+  ] },
+] }
+
+[[tokens]]
+id = "secret_stairs_token"
+name = "Secret Stairs"
+icon = "A narrow hidden stair, a few steps showing."
+text = "Moving from one Secret Stairs token to the other counts as moving one space."
+paired = true
+
+[[tokens]]
+id = "secret_passage_token"
+name = "Secret Passage"
+icon = "A low dark opening in a wall."
+text = "Moving from one Secret Passage token to the other counts as moving one space. An explorer can't end his or her turn in the passage."
+paired = true
+
+[[tokens]]
+id = "below_collapsed_room_token"
+name = "Below Collapsed Room"
+icon = "A pile of rubble and broken beams."
+text = "Marks the room that the Collapsed Room's hole opens into."
+
+[[tokens]]
+id = "vault_empty_token"
+name = "Vault Empty"
+icon = "An open empty steel vault door."
+text = "Put on the Vault once it has been opened."
+
+[[tokens]]
+id = "item_pile_token"
+name = "Item Pile"
+icon = "A little heap of dropped odds and ends."
+text = "Items dropped in a room. Anyone in the room can pick them up."
+
+
+# Cards: the real decks, transcribed in assets/scans/ocr/cards-*.toml. A newly placed room
+# draws one from the deck its `card` names. A check rolls as many dice as the stat, each
+# showing 0, 1 or 2; `outcomes` are read from the top, the first whose `at_least` the
+# total reaches. Where a card needs more than data can say, `script` names a hook.
+
+# ---------- Events
 
 [[cards]]
 kind = "event"
-id = "breath_on_the_neck"
-name = "Breath on the Neck"
-text = "Something exhales just behind your ear. The air smells of old pennies."
-icon = "A pale puff of cold breath curling beside a human ear."
+id = "what_the"
+name = "What the ...?"
+text = '''Pick up the tile for the room you are in (after setting everything on it aside). Put it somewhere else on the same floor of the house so its door is attached to a different unexplored doorway (and put back everything you set aside). If there isn't an unexplored doorway on this floor, move the room to a different floor.'''
+icon = "A square room tile pulled out of fog, leaving an empty hole of swirling mist."
+effects = [
+  { do = "relocate_room" },
+]
+
+[[cards]]
+kind = "event"
+id = "rotten"
+name = "Rotten"
+text = '''You must attempt a Sanity roll:
+5+ Troubling odors, nothing more. Gain 1 Sanity.
+2-4 Lose 1 Might.
+1 Lose 1 Might and 1 Speed.
+0 You double over with nausea. Lose 1 Might, 1 Speed, 1 Knowledge, and 1 Sanity.'''
+icon = "A butcher-shop hook hung with something dark, in a green-tinged sickly light."
 check = ["sanity"]
 outcomes = [
   { at_least = 5, effects = [
-    { do = "gain", stat = "sanity", amount = 1 },
-  ] },
-  { at_least = 2 },
+      { do = "gain", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "lose", stat = "might", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "might", amount = 1 },
+      { do = "lose", stat = "speed", amount = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 2 },
-  ] },
+      { do = "lose", stat = "might", amount = 1 },
+      { do = "lose", stat = "speed", amount = 1 },
+      { do = "lose", stat = "sanity", amount = 1 },
+      { do = "lose", stat = "knowledge", amount = 1 },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "weeping_wallpaper"
-name = "Weeping Wallpaper"
-text = "The pattern is running. Beneath it, someone has written the same sum over and over."
-icon = "A strip of old striped green wallpaper peeling and dripping dark water."
-check = ["knowledge"]
+id = "possession"
+name = "Possession"
+text = '''You must choose any one trait and attempt a roll for that trait:
+4+ You resist the shadow's corruption. Gain 1 in a trait of your choice.
+0-3 The shadow drains your energy. The chosen trait drops to its lowest value. (It doesn't drop to the skull.) If that trait is already at its lowest value, lower a different trait to its lowest value.'''
+icon = "A dark shadow-shape pressing into a human silhouette from behind."
+check = ["might", "speed", "sanity", "knowledge"]
 outcomes = [
   { at_least = 4, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 1, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
+      { do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 2 },
-  ] },
+      { do = "lowest_chosen" },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "swinging_chandelier"
-name = "Swinging Chandelier"
-text = "The chain groans. Every candle leans your way at once."
-icon = "A brass chandelier with lit candles, tilted on a broken chain."
-check = ["speed"]
+id = "a_moment_of_hope"
+name = "A Moment of Hope"
+text = '''Place the Blessing token in this room.
+
+Each hero rolls 1 additional die (maximum of 8 dice) on all trait rolls while in this room.'''
+icon = "A single shaft of warm golden light falling through gloom onto old floorboards."
+effects = [
+  { do = "place_token", token = "blessing_token" },
+]
+
+[[cards]]
+kind = "event"
+id = "whoops"
+name = "Whoops!"
+text = '''Turn over all your item cards (not your omen cards) and shuffle them. The player to your right randomly discards one of them. Then turn your item cards face up again.'''
+icon = "A spilled pile of old items tumbling from a toppled shelf."
+effects = [
+  { do = "discard_random_item_by_right" },
+]
+
+[[cards]]
+kind = "event"
+id = "mists_from_the_walls"
+name = "Mists from the Walls"
+text = '''Each explorer in the basement must attempt a Sanity roll:
+4+ The faces are tricks of light and shadow. All is well.
+1-3 Take 1 die of mental damage (and 1 additional die of damage if that explorer is in a room with an event symbol).
+0 Take 1 die of mental damage (and 2 additional dice of damage if that explorer is in a room with an event symbol).
+
+Each result affects only the explorer making that roll.'''
+icon = "Pale faces pressing out of a cold damp stone wall in drifting mist."
+who = "basement"
+check = ["sanity"]
 outcomes = [
   { at_least = 4 },
-  { at_least = 2, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ] },
+  { at_least = 1, effects = [
+      { do = "if", test = { is = "room_symbol", symbol = "event" }, then = [{ do = "damage", kind = "mental", dice = 2 }], else = [{ do = "damage", kind = "mental", dice = 1 }] },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "physical", dice = 2 },
-  ] },
+      { do = "if", test = { is = "room_symbol", symbol = "event" }, then = [{ do = "damage", kind = "mental", dice = 3 }], else = [{ do = "damage", kind = "mental", dice = 1 }] },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "rats_in_the_walls"
-name = "Rats in the Walls"
-text = "The plaster bulges, then splits, and they pour out around your ankles."
-icon = "A grey rat with red eyes poking out of a ragged hole in plaster."
+id = "debris"
+name = "Debris"
+text = '''You must attempt a Speed roll:
+3+ You dodge the plaster. Gain 1 Speed.
+1-2 You're buried in debris. Take 1 die of physical damage.
+0 You're buried in debris. Take 2 dice of physical damage.
+
+If you're buried, keep this card. You can't do anything until you're freed. Once during an explorer's turn, that explorer can attempt a Might roll to free you. (You can also attempt this roll.) A 4+ succeeds. After 3 unsuccessful attempts, you break free automatically on your next turn and take your turn normally.
+
+Discard this card when you're free.'''
+icon = "Chunks of plaster and a splintered beam crashing down in a cloud of dust."
+check = ["speed"]
+outcomes = [
+  { at_least = 3, effects = [
+      { do = "gain", stat = "speed", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "physical", dice = 1 },
+      { do = "keep_condition" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "damage", kind = "physical", dice = 2 },
+      { do = "keep_condition" },
+    ] },
+]
+condition = { freeable_by_others = { check = "might", at_least = 4, max_attempts = 3 }, prevents = ["act", "move"], movement = "stuck" }
+
+[[cards]]
+kind = "event"
+id = "burning_man"
+name = "Burning Man"
+text = '''You must attempt a Sanity roll:
+4+ You feel a little hot under the collar, but otherwise fine. Gain 1 Sanity.
+2-3 Out, out, you must get out. Put your explorer in the Entrance Hall.
+0-1 You burst into flames! Take 1 die of physical damage. Then take 1 die of mental damage as you put out the flames.'''
+icon = "A figure wreathed in orange flames running through a dark hallway."
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "move_to_room", room = "entrance_hall" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "damage", kind = "physical", dice = 1 },
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
+]
+
+[[cards]]
+kind = "event"
+id = "creepy_crawlies"
+name = "Creepy Crawlies"
+text = '''You must attempt a Sanity roll:
+5+ You blink, and they're gone.
+1-4 Lose 1 Sanity.
+0 Lose 2 Sanity.'''
+icon = "A swarm of insects and spiders crawling over a grimy floor."
+check = ["sanity"]
+outcomes = [
+  { at_least = 5 },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "lose", stat = "sanity", amount = 2 },
+    ] },
+]
+
+[[cards]]
+kind = "event"
+id = "grave_dirt"
+name = "Grave Dirt"
+text = '''You must attempt a Might roll:
+4+ You shake it off. Gain 1 Might.
+0-3 Something is wrong. Keep this card. Take 1 point of physical damage at the start of each of your turns. Discard this card if an item card increases one of your traits or if you end your turn in the Balcony, Gardens, Graveyard, Gymnasium, Larder, Patio, or Tower.'''
+icon = "A handful of dark graveyard soil with a tiny bone in it."
 check = ["might"]
 outcomes = [
   { at_least = 4, effects = [
-    { do = "gain", stat = "might", amount = 1 },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 2 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "slick_tiles"
-name = "Slick Tiles"
-text = "Your heel finds something wet. It is warmer than water should be."
-icon = "A cracked floor tile with a glossy dark red puddle and a skid mark."
-check = ["speed"]
-outcomes = [
-  { at_least = 3 },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "might", amount = 1 },
-    { do = "end_turn" },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "mirror_self"
-name = "Mirror Self"
-text = "Your reflection is a moment late, and then it smiles first."
-icon = "A tall oval wooden mirror showing a shadowy face with a wide white smile."
-check = ["sanity"]
-outcomes = [
-  { at_least = 6, effects = [
-    { do = "draw", card = "item" },
-  ], text = "It slides something under the glass to you: draw an item." },
-  { at_least = 3 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 2 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "ledger_of_debts"
-name = "Ledger of Debts"
-text = "A ledger lies open. Your own name is there, with a figure beside it."
-icon = "A thick open ledger book with red lines of writing and a quill."
-check = ["knowledge"]
-outcomes = [
-  { at_least = 5, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "lose_item" },
-  ], text = "Something collects. Lose an item." },
-]
-
-[[cards]]
-kind = "event"
-id = "whispering_choir"
-name = "Whispering Choir"
-text = "A dozen voices practise a hymn, just too quietly to make out the words."
-icon = "Three pale ghostly heads singing with open mouths."
-check = ["sanity"]
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "gain", stat = "sanity", amount = 1 },
-  ] },
-  { at_least = 2, effects = [
-    { do = "lose", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-    { do = "lose", stat = "knowledge", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "cold_spot"
-name = "Cold Spot"
-text = "You walk into a column of winter the shape of a person."
-icon = "A pale blue icy human silhouette."
-check = ["sanity"]
-outcomes = [
-  { at_least = 4 },
-  { at_least = 1, effects = [
-    { do = "lose", stat = "speed", amount = 1 },
-  ] },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "speed", amount = 1 },
-    { do = "lose", stat = "might", amount = 1 },
-  ] },
-]
-
-# Events: a choice of stats.
-
-[[cards]]
-kind = "event"
-id = "collapsing_shelf"
-name = "Collapsing Shelf"
-text = "A tall shelf tips out from the wall. Hold it up, or get clear."
-icon = "A tall wooden shelf tipping over with jars and books falling off."
-check = ["might", "speed"]
-outcomes = [
-  { at_least = 4 },
-  { at_least = 2, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ] },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 3 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "clasped_diary"
-name = "Locked Diary"
-text = "A small diary with a brass clasp. Pick it, or break it."
-icon = "A small brown leather diary held shut by a brass clasp."
-check = ["knowledge", "might"]
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "snarling_hound"
-name = "Snarling Hound"
-text = "A gaunt hound blocks the way, lips drawn back. Stare it down, or slip past."
-icon = "The head of a gaunt black hound baring white teeth."
-check = ["might", "speed"]
-outcomes = [
-  { at_least = 5, effects = [
-    { do = "gain", stat = "might", amount = 1 },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 2 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "riddle_on_the_lintel"
-name = "Riddle on the Lintel"
-text = "Words are carved over the door. They seem to expect an answer."
-icon = "A grey stone lintel carved with a large question mark."
-check = ["knowledge", "sanity"]
-outcomes = [
-  { at_least = 5, effects = [
-    { do = "draw", card = "item" },
-  ], text = "A panel clicks open: draw an item." },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "falling_plaster"
-name = "Falling Plaster"
-text = "The ceiling sags like a wet sack. Dive, or shoulder through it."
-icon = "Broken chunks of white ceiling plaster falling with dust."
-check = ["speed", "might"]
-outcomes = [
-  { at_least = 3 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", dice = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "voice_in_the_pipes"
-name = "Voice in the Pipes"
-text = "The pipes knock out a message. Ignore it, or work out what it says."
-icon = "A bent rusty iron pipe with small sound lines coming from its open end."
-check = ["sanity", "knowledge"]
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "moves", amount = 2 },
-  ], text = "It tells you a shortcut: 2 more moves this turn." },
-  { at_least = 1 },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 2 },
-  ] },
-]
-
-# Events: a flat roll.
-
-[[cards]]
-kind = "event"
-id = "bell_pull_rings"
-name = "Bell Pull Rings"
-text = "A bell pull jerks by itself. Somewhere below, something comes to answer it."
-icon = "A red tasselled bell pull cord beside a ringing brass bell."
-roll = 2
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "draw", card = "item" },
-  ], text = "It brings you something: draw an item." },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "thirteen_strikes"
-name = "The Clock Strikes Thirteen"
-text = "You count twice to be sure."
-icon = "A round clock face with thirteen marks and black hands."
-roll = 3
-outcomes = [
-  { at_least = 5, effects = [
-    { do = "gain", stat = "speed", amount = 1 },
-  ] },
-  { at_least = 3 },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "knowledge", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "spilled_tarot"
-name = "Spilled Tarot"
-text = "Cards lie fanned across the floor, all face down but one."
-icon = "Scattered tarot cards, one face up showing a yellow sun."
-roll = 2
-outcomes = [
-  { at_least = 3, effects = [
-    { do = "choose", options = [
-      "might",
-      "speed",
-      "sanity",
-      "knowledge",
-    ], amount = 1 },
-  ] },
-  { at_least = 1 },
-  { at_least = 0, effects = [
-    { do = "choose", options = [
-      "might",
-      "speed",
-      "sanity",
-      "knowledge",
-    ], amount = -1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "sudden_draft"
-name = "Sudden Draft"
-text = "Every door in the house breathes in."
-icon = "Curling white gusts of wind blowing through an open wooden door."
-roll = 2
-outcomes = [
-  { at_least = 3 },
-  { at_least = 1, effects = [
-    { do = "end_turn" },
-  ] },
-  { at_least = 0, effects = [
-    { do = "move", to = "random_room" },
-  ], text = "It carries you to another room on this floor." },
-]
-
-[[cards]]
-kind = "event"
-id = "coins_in_the_cushions"
-name = "Coins in the Cushions"
-text = "Your hand goes down the back of a chair further than it ought to."
-icon = "A red armchair cushion with gold coins spilling from a fold."
-roll = 2
-outcomes = [
-  { at_least = 3, effects = [
-    { do = "draw", card = "item" },
-  ] },
-  { at_least = 1 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ], text = "Something in there bites: 1 physical damage." },
-]
-
-[[cards]]
-kind = "event"
-id = "visitors_book"
-name = "Guest Book"
-text = "The pages hold a century of visitors. Few signed out."
-icon = "An open guest book with rows of signatures and a red ribbon marker."
-roll = 2
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "gain", stat = "knowledge", amount = 2 },
-  ] },
-  { at_least = 2, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
-]
-
-# Events: no roll.
-
-[[cards]]
-kind = "event"
-id = "family_likeness"
-name = "Family Likeness"
-text = "Three generations of portraits share one chin. It explains a great deal."
-icon = "A small gold framed portrait of a stern man with a large chin."
-effects = [{ do = "gain", stat = "knowledge", amount = 1 }]
-
-[[cards]]
-kind = "event"
-id = "children_laughing"
-name = "Children Laughing"
-text = "Small feet run past the door. There are no children here."
-icon = "A red and white child's rubber ball with a small shadowy footprint."
-effects = [{ do = "lose", stat = "sanity", amount = 1 }]
-
-[[cards]]
-kind = "event"
-id = "warm_hearth"
-name = "Warm Hearth"
-text = "A fire is burning, freshly laid. You decide not to ask by whom."
-icon = "A stone fireplace with a bright orange fire."
-effects = [{ do = "heal", stats = ["might"] }]
-
-[[cards]]
-kind = "event"
-id = "scrawled_note"
-name = "Scrawled Note"
-text = "\"It only counts the ones it can hear.\" The ink is still wet."
-icon = "A torn yellow note pinned with a nail, with scrawled black writing."
-effects = [
-  { do = "gain", stat = "knowledge", amount = 1 },
-  { do = "lose", stat = "sanity", amount = 1 },
-]
-
-[[cards]]
-kind = "event"
-id = "moments_calm"
-name = "A Moment's Calm"
-text = "For once, nothing creaks. You catch your breath."
-icon = "A lit white candle with a tall steady flame in a brass holder."
-effects = [{ do = "heal_lowest" }]
-
-# Events: take it or leave it.
-
-[[cards]]
-kind = "event"
-id = "lidded_jar"
-name = "Lidded Jar"
-text = "Something shifts inside a clay jar sealed with wax."
-icon = "A brown clay jar with a lid sealed with red wax."
-prompt = "Break the seal?"
-roll = 2
-outcomes = [
-  { at_least = 3, effects = [
-    { do = "draw", card = "item" },
-  ] },
-  { at_least = 1 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", dice = 2 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "unlabeled_tonic"
-name = "Unlabeled Tonic"
-text = "A blue bottle, half full, its label scraped away."
-icon = "A half full blue glass bottle with a cork."
-prompt = "Drink it?"
-roll = 3
-outcomes = [
-  { at_least = 5, effects = [
-    { do = "gain", stat = "might", amount = 1 },
-    { do = "gain", stat = "speed", amount = 1 },
-  ] },
-  { at_least = 3, effects = [
-    { do = "heal", stats = [
-      "might",
-      "speed",
+      { do = "gain", stat = "might", amount = 1 },
     ] },
-  ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 3 },
+      { do = "keep_condition" },
+    ] },
+]
+condition = { each_turn = [
+  { do = "damage", kind = "physical", amount = 1 },
+], cured_by = { rooms = ["balcony", "gardens", "graveyard", "gymnasium", "larder", "patio", "tower"], item_raises_trait = true } }
+
+[[cards]]
+kind = "event"
+id = "it_is_meant_to_be"
+name = "It Is Meant to Be"
+text = '''Choose one of these 2 options:
+- You can look at the top 3 tiles or cards of any one stack. If you do, rearrange those 3 tiles or cards in any order and put them back on top. Do not tell anyone the results.
+- You can choose instead to roll 4 dice and write down the result. For one future die roll of your choice that you attempt, you can use that number instead of rolling. If that number is higher than the maximum possible result, use the maximum possible result instead.'''
+icon = "A crystal-clear hand of tarot cards fanned over a dark table, one glowing."
+effects = [
+  { do = "either", options = [
+    { label = "Look at the top 3 of a stack", effects = [{ do = "arrange_stack", stack = "any", count = 3 }] },
+    { label = "Roll 4 dice and keep the number", effects = [{ do = "store_roll", dice = 4 }] },
   ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "velvet_curtain"
-name = "Velvet Curtain"
-text = "The hem of a heavy curtain stirs where there is no window."
-icon = "A heavy dark red velvet curtain pulled slightly aside, black behind."
-prompt = "Pull it aside?"
-check = ["sanity"]
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "draw", card = "item" },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 2 },
-  ] },
+id = "secret_stairs"
+name = "Secret Stairs"
+text = '''Put one Secret Stairs token in this room and a second Secret Stairs token in an existing room on another floor. Moving from one Secret Stairs token to the other counts as moving one space. (The stairs don't count as a space.)
+
+You can follow the stairs right now, even if you don't have any movement left. If you do follow them this turn, draw an event card in the new room.'''
+icon = "A narrow stair spiralling down behind a swung-open bookcase."
+effects = [
+  { do = "add_link", kind = "secret_stairs", to = "other_floor" },
 ]
 
 [[cards]]
 kind = "event"
-id = "hole_in_the_wall"
-name = "Hole in the Wall"
-text = "A ragged hole, just wide enough for an arm. Something glints."
-icon = "A ragged black hole in a brick wall with a small gold glint inside."
-prompt = "Reach in?"
-check = ["speed"]
-outcomes = [
-  { at_least = 4, effects = [
-    { do = "draw", card = "item" },
-  ] },
-  { at_least = 2 },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "might", amount = 2 },
-  ] },
+id = "drip"
+name = "Drip ... Drip ... Drip ..."
+text = '''Put the Drip token in this room.
+
+Each explorer rolls 1 fewer die (minimum of 1) on all trait rolls while in this room.'''
+icon = "A single heavy drop falling from a stained ceiling into a puddle."
+effects = [
+  { do = "place_token", token = "drip_token" },
 ]
 
 [[cards]]
 kind = "event"
-id = "sealed_envelope"
-name = "Sealed Envelope"
-text = "It is addressed to you, in handwriting you half remember."
-icon = "A cream envelope closed with a red wax seal."
-prompt = "Open it?"
-roll = 2
-outcomes = [
-  { at_least = 3, effects = [
-    { do = "gain", stat = "sanity", amount = 1 },
-  ] },
-  { at_least = 1, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 2 },
-  ] },
+id = "jonahs_turn"
+name = "Jonah's Turn"
+text = '''If an explorer has the Puzzle Box, that explorer discards that item and draws a replacement item for it. If this happens, you gain 1 Sanity; otherwise, you take 1 die of mental damage.'''
+icon = "A wooden spinning top on a dusty floor beside a small shoe."
+effects = [
+  { do = "if", test = { is = "anyone_holds", item = "puzzle_box" }, then = [{ do = "replace_item", item = "puzzle_box" }, { do = "gain", stat = "sanity", amount = 1 }], else = [{ do = "damage", kind = "mental", dice = 1 }] },
 ]
-
-# Events: they reach others.
 
 [[cards]]
 kind = "event"
-id = "dinner_gong"
-name = "Dinner Gong"
-text = "A gong booms through every floor. Nobody struck it."
-icon = "A round bronze gong on a wooden stand with a mallet."
+id = "hideous_shriek"
+name = "Hideous Shriek"
+text = '''Each explorer must attempt a Sanity roll:
+4+ You resist the sound.
+1-3 Take 1 die of mental damage.
+0 Take 2 dice of mental damage.
+
+Each result affects only the explorer making that roll.'''
+icon = "A pale open mouth screaming, sound rings rippling around it."
 who = "house"
 check = ["sanity"]
 outcomes = [
-  { at_least = 3 },
+  { at_least = 4 },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
+      { do = "damage", kind = "mental", dice = 2 },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "tremor"
-name = "Tremor"
-text = "The whole floor lurches sideways."
-icon = "A jagged crack splitting a wooden floor, with small shake lines."
-who = "floor"
-check = ["speed"]
-outcomes = [
-  { at_least = 3 },
-  { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "event"
-id = "shared_vision"
-name = "Shared Vision"
-text = "For a moment you all see the house as it was, lit and full of guests."
-icon = "A single wide open eye with yellow rays around it."
-who = "room"
-effects = [{ do = "gain", stat = "knowledge", amount = 1 }]
-
-[[cards]]
-kind = "event"
-id = "ghostly_procession"
-name = "Ghostly Procession"
-text = "Mourners file through, carrying something long between them."
-icon = "A line of three hooded grey ghost mourners."
-who = "room"
+id = "funeral"
+name = "Funeral"
+text = '''You must attempt a Sanity roll:
+4+ You blink, and it's gone. Gain 1 Sanity.
+2-3 The vision disturbs you. Lose 1 Sanity.
+0-1 You're really in that coffin. Lose 1 Sanity and 1 Might as you dig yourself out. If the Graveyard or the Crypt has been found, put your explorer in one of those rooms (you choose which one).'''
+icon = "An open coffin with white lilies in a candlelit chapel, seen from inside."
 check = ["sanity"]
 outcomes = [
   { at_least = 4, effects = [
-    { do = "gain", stat = "sanity", amount = 1 },
-  ] },
-  { at_least = 2 },
+      { do = "gain", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 2 },
-  ] },
+      { do = "lose", stat = "sanity", amount = 1 },
+      { do = "lose", stat = "might", amount = 1 },
+      { do = "move_to_any_of", rooms = ["graveyard", "crypt"] },
+    ] },
 ]
-
-# Events: they move people or change the house.
 
 [[cards]]
 kind = "event"
-id = "soft_boards"
-name = "Rotten Floorboards"
-text = "The boards give like wet bread."
-icon = "Splintered broken floorboards around a black hole."
-check = ["speed"]
+id = "the_beckoning"
+name = "The Beckoning"
+text = '''Each explorer in the Gardens, Graveyard, Tower, on the Balcony, or in a room with an outside-facing window must attempt a Sanity roll:
+3+ You back away from the ledge.
+0-2 You jump to the Patio. (If it isn't in the house, search the room stack for it, put it in the house, and shuffle that stack.) Put your explorer there and take 1 die of physical damage.
+
+Each result affects only the explorer making that roll.'''
+icon = "An open window at night with a ghostly hand beckoning from the dark."
+who = "exposed"
+who_rooms = ["gardens", "graveyard", "tower", "balcony"]
+check = ["sanity"]
 outcomes = [
   { at_least = 3 },
   { at_least = 0, effects = [
-    { do = "move", to = "basement" },
-    { do = "damage", kind = "physical", dice = 1 },
-    { do = "end_turn" },
-  ] },
+      { do = "place_room", room = "patio" },
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "laundry_chute"
-name = "Laundry Chute"
-text = "You lean on a panel. It was not a panel."
-icon = "An open square metal laundry chute hatch with a white sheet hanging in."
-effects = [{ do = "move", to = "basement" }]
+id = "bloody_vision"
+name = "Bloody Vision"
+text = '''You must attempt a Sanity roll:
+4+ You steel yourself. Gain 1 Sanity.
+2-3 Lose 1 Sanity.
+0-1 If an explorer or monster is in your room or an adjacent one, you must attack it (if you can). Choose the explorer with the lowest Might, if possible.'''
+icon = "A hand dripping blood over a dark mirror, a knife reflected in it."
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "must_attack" },
+    ] },
+]
 
 [[cards]]
 kind = "event"
-id = "wrong_turn"
-name = "Wrong Turn"
-text = "You go out the way you came in, and come out somewhere else."
-icon = "Two bent yellow arrows looping around each other."
-effects = [{ do = "move", to = "random_room" }]
+id = "image_in_the_mirror_left_of_you"
+name = "Image in the Mirror"
+text = '''If you don't have any item cards, this event affects the next explorer to your left with an item card. Discard this card if no explorer has an item card.
+
+There is an old mirror in this room. Your frightened reflection moves on its own. You realize it is you from another time. You need to help your reflection, so you write on the mirror:
+
+THIS WILL HELP
+
+You then hand an item through the mirror.
+
+Choose one of your item cards (not an omen card) and put it on the item stack. Then shuffle that stack. Gain 1 Knowledge.'''
+icon = "An old mirror with the words THIS WILL HELP written in the dust, a hand reaching through."
+redirect = "next_left_with_item_if_none"
+effects = [
+  { do = "return_item_to_deck" },
+  { do = "gain", stat = "knowledge", amount = 1 },
+]
 
 [[cards]]
 kind = "event"
-id = "garden_mist"
-name = "Garden Mist"
-text = "Fog rolls indoors, smelling of turned earth."
-icon = "Swirling grey fog around a single green leaf."
+id = "the_lost_one"
+name = "The Lost One"
+text = '''You must attempt a Knowledge roll. If the result is 5 or more, you break out of your trance and gain 1 Knowledge; otherwise, roll 3 dice to see where the Lost One leads you:
+6 Put your explorer in the Entrance Hall.
+4-5 Put your explorer in the Upper Landing.
+2-3 Draw room tiles until you find an upper floor room.
+0-1 Draw room tiles until you find a basement room.
+
+If this card requires you to draw a room tile for a specific floor, put that tile in the house, and put your explorer there. If you reach the end of the stack without drawing a room for the floor you rolled, put your explorer in the Entrance Hall instead.'''
+icon = "A small child silhouette holding a lantern at the end of a dark corridor."
 check = ["knowledge"]
 outcomes = [
-  { at_least = 3 },
+  { at_least = 5, effects = [
+      { do = "gain", stat = "knowledge", amount = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "move", to = "random_room" },
-  ], text = "You wander off to somewhere else on this floor." },
+      { do = "roll_chart", dice = 3, outcomes = [
+      { at_least = 6, effects = [{ do = "move_to_room", room = "entrance_hall" }] },
+      { at_least = 4, effects = [{ do = "move_to_room", room = "upper_landing" }] },
+      { at_least = 2, effects = [{ do = "draw_room_until", area = "second_floor" }] },
+      { at_least = 0, effects = [{ do = "draw_room_until", area = "basement" }] },
+    ] },
+    ] },
 ]
 
 [[cards]]
 kind = "event"
-id = "hidden_passage"
-name = "Hidden Passage"
-text = "A bookcase swings wide on a cramped, dusty way between the walls."
-icon = "A wooden bookcase swung open like a door showing a dark gap."
-effects = [{ do = "move", to = "choose" }]
+id = "skeletons"
+name = "Skeletons"
+text = '''Put the Skeletons token in this room. Take 1 die of mental damage.
 
-# Events: they stay in the room.
+Once during an explorer's turn, that explorer can attempt a Sanity roll to search the Skeletons:
+5+ Draw an item card. Remove the Skeletons token.
+0-4 You dig around, but find nothing. Take 1 die of mental damage.
+
+Each result affects only the explorer making that roll.'''
+icon = "A heap of old yellowed bones in a corner under cobwebs."
+effects = [
+  { do = "place_token", token = "skeletons_token" },
+  { do = "damage", kind = "mental", dice = 1 },
+]
 
 [[cards]]
 kind = "event"
-id = "hidden_safe"
-name = "Wall Safe"
-text = "Behind a crooked picture, a dial waits for the right numbers."
-icon = "A small grey steel wall safe with a round brass dial."
-fixture = { trigger = "use", check = "knowledge", outcomes = [
+id = "disquieting_sounds"
+name = "Disquieting Sounds"
+text = '''Roll 6 dice. If you roll equal to or more than the number of omens that have been revealed, you gain 1 Sanity. If not, take 1 die of mental damage.'''
+icon = "A cracked ear trumpet against a wall with faint sound waves leaking out."
+effects = [
+  { do = "if", test = { is = "roll_beats_omens", dice = 6 }, then = [{ do = "gain", stat = "sanity", amount = 1 }], else = [{ do = "damage", kind = "mental", dice = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "something_hidden"
+name = "Something Hidden"
+text = '''If you want to try to figure out what's odd, attempt a Knowledge roll:
+4+ A section of wall slides away, revealing an alcove. Draw an item card.
+0-3 You can't figure it out, and that makes you a bit crazy. Lose 1 Sanity.'''
+icon = "A panel of wall sliding aside to reveal a small dark alcove."
+prompt = "Try to figure out what is odd?"
+check = ["knowledge"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "draw", card = "item" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+]
+
+[[cards]]
+kind = "event"
+id = "closet_door"
+name = "Closet Door"
+text = '''Put the Closet token in this room.
+
+Once during an explorer's turn, that explorer can roll 2 dice to open the Closet:
+4 Draw an item card.
+2-3 Draw an event card.
+0-1 Draw an event card and remove the Closet token.'''
+icon = "A narrow closet door slightly ajar, darkness inside."
+effects = [
+  { do = "place_token", token = "closet_token" },
+]
+
+[[cards]]
+kind = "event"
+id = "angry_being"
+name = "Angry Being"
+text = '''You must attempt a Speed roll:
+5+ You get away. Gain 1 Speed.
+2-4 Take 1 die of mental damage.
+0-1 Take 1 die of mental damage and 1 die of physical damage.'''
+icon = "A furious translucent face with burning eyes looming over the viewer."
+check = ["speed"]
+outcomes = [
   { at_least = 5, effects = [
-    { do = "draw", card = "item" },
-    { do = "remove_fixture" },
-  ] },
-  { at_least = 2 },
+      { do = "gain", stat = "speed", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ], text = "The dial shocks you: 1 physical damage." },
-] }
+      { do = "damage", kind = "mental", dice = 1 },
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
+]
 
 [[cards]]
 kind = "event"
-id = "weeping_statue"
-name = "Weeping Statue"
-text = "A stone figure with its face in its hands. It was not crying a moment ago."
-icon = "A grey stone statue with its face in its hands and blue tears."
-fixture = { trigger = "enter", check = "sanity", outcomes = [
-  { at_least = 3 },
+id = "silence"
+name = "Silence"
+text = '''Each explorer in the basement must attempt a Sanity roll:
+4+ You wait calmly for your hearing to return.
+1-3 You scream a silent scream. Take 1 die of mental damage.
+0 You freak out. Take 2 dice of mental damage.
+
+Each result affects only the explorer making that roll.'''
+icon = "A bell with its clapper missing and a finger pressed to lips."
+who = "basement"
+check = ["sanity"]
+outcomes = [
+  { at_least = 4 },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
-] }
+      { do = "damage", kind = "mental", dice = 2 },
+    ] },
+]
 
 [[cards]]
 kind = "event"
-id = "fallen_beams"
-name = "Fallen Beams"
-text = "Half the ceiling lies across the floor. Getting in here will take climbing."
-icon = "Two thick broken wooden beams lying crossed."
-fixture = { extra_cost = 1 }
+id = "spider"
+name = "Spider"
+text = '''You must attempt a Speed roll to brush it away or a Sanity roll to stand still:
+4+ It's gone. Gain 1 in the trait you used to attempt this roll.
+1-3 It bites you. Take 1 die of physical damage.
+0 It takes a chunk out of you. Take 2 dice of physical damage.'''
+icon = "A huge black spider descending on a thread in front of a face."
+check = ["speed", "sanity"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain_checked", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "damage", kind = "physical", dice = 2 },
+    ] },
+]
 
 [[cards]]
 kind = "event"
-id = "candle_shrine"
-name = "Candle Shrine"
-text = "A ring of candles around a faded photograph. Kneeling here steadies the nerves."
-icon = "Three lit white candles around a small framed photograph."
-fixture = { trigger = "use", effects = [
-  { do = "gain", stat = "sanity", amount = 1 },
-  { do = "end_turn" },
-] }
+id = "locked_safe"
+name = "Locked Safe"
+text = '''Put the Safe token in this room.
 
-# Events: they stay on a character.
-
-[[cards]]
-kind = "event"
-id = "clinging_silk"
-name = "Clinging Silk"
-text = "Webs as thick as sheets fold around you."
-icon = "A thick white spider web with a small black spider."
-condition = { check = "might", at_least = 4, movement = "stuck" }
+Once during an explorer's turn, that explorer can attempt a Knowledge roll to open the Safe:
+5+ Draw 2 item cards and remove the Safe token.
+2-4 Take 1 die of physical damage. The Safe won't open.
+0-1 Take 2 dice of physical damage. The Safe won't open.'''
+icon = "A heavy iron safe with a dial, half buried in a wall."
+effects = [
+  { do = "place_token", token = "safe_token" },
+]
 
 [[cards]]
 kind = "event"
-id = "twisted_ankle"
-name = "Twisted Ankle"
-text = "A loose stair rod rolls under your foot."
-icon = "A bare foot and ankle wrapped in a white bandage with red pain lines."
-condition = { check = "might", at_least = 3, movement = "halved" }
+id = "groundskeeper"
+name = "Groundskeeper"
+text = '''You must attempt a Knowledge roll. (An explorer in the Gardens rolls 2 fewer dice on this roll.)
+4+ You find something in the mud. Draw an item card.
+0-3 The groundskeeper reappears and strikes you in the face with the shovel. The player on your right rolls a Might 4 attack for the Groundskeeper. You defend against this attack as normal, by rolling dice equal to your Might.'''
+icon = "A dirty shovel stuck in the mud beside a rotting garden gate."
+check = ["knowledge"]
+dice_modifiers = [{ room = "gardens", dice = -2 }]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "draw", card = "item" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "attack", strength = 4, stat = "might" },
+    ] },
+]
 
 [[cards]]
 kind = "event"
-id = "haunting_tune"
-name = "Haunting Tune"
-text = "A music box melody lodges behind your eyes."
-icon = "An open wooden music box with black music notes rising from it."
-condition = { check = "knowledge", at_least = 4, each_turn = [
-  { do = "lose", stat = "sanity", amount = 1 },
-] }
+id = "webs"
+name = "Webs"
+text = '''You must attempt a Might roll:
+4+ You break free. Gain 1 Might and discard this card.
+0-3 You're stuck. Keep this card.
+
+If you're stuck, you can't do anything until you're freed. Once during an explorer's turn, any explorer can attempt a Might roll to free you. (You can also attempt this roll.) A 4+ succeeds, but you don't gain the 1 Might. Anyone failing an attempt can't move for the rest of that turn. After 3 unsuccessful attempts, you break free automatically on your next turn and take your turn normally.
+
+When you're free, discard this event.'''
+icon = "Thick grey spider webs stretched across a doorway, a struggling hand caught in them."
+check = ["might"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain", stat = "might", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "keep_condition" },
+    ] },
+]
+condition = { freeable_by_others = { check = "might", at_least = 4, max_attempts = 3 }, prevents = ["act", "move"], movement = "stuck" }
 
 [[cards]]
 kind = "event"
-id = "chill_in_the_bones"
-name = "Chill in the Bones"
-text = "You cannot stop shivering."
-icon = "A blue white bone covered in small icicles."
-condition = { check = "sanity", at_least = 4, movement = "slowed" }
-
-# Items: passive.
-
-[[cards]]
-kind = "item"
-id = "iron_charm"
-name = "Iron Charm"
-text = "A horseshoe nail bent into a knot. Your grandmother would approve."
-icon = "A small dark iron amulet, a nail twisted into a knot, on a leather cord."
-use = "passive"
-bonus = [{ stat = "sanity", amount = 1 }]
-
-[[cards]]
-kind = "item"
-id = "worn_boots"
-name = "Worn Boots"
-text = "Someone ran a long way in these."
-icon = "A pair of scuffed brown leather boots with loose laces."
-use = "passive"
-bonus = [{ stat = "speed", amount = 1 }]
-
-[[cards]]
-kind = "item"
-id = "reading_glasses"
-name = "Reading Glasses"
-text = "The small print in this house is worth reading."
-icon = "A pair of round gold-rimmed spectacles."
-use = "passive"
-bonus = [{ stat = "knowledge", amount = 1 }]
+id = "footsteps"
+name = "Footsteps"
+text = '''Roll 1 die. (An explorer in the Chapel rolls 1 additional die on this roll.)
+4 You and the nearest explorer gain 1 Might.
+3 You gain 1 Might, and the nearest explorer loses 1 Sanity.
+2 Lose 1 Sanity.
+1 Lose 1 Speed.
+0 Each explorer loses 1 point from a trait of his or her choice.'''
+icon = "Dusty footprints appearing one by one on a bare wooden floor."
+roll = 1
+dice_modifiers = [{ room = "chapel", dice = 1 }]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain", stat = "might", amount = 1 },
+      { do = "for", who = "nearest", effects = [{ do = "gain", stat = "might", amount = 1 }] },
+    ] },
+  { at_least = 3, effects = [
+      { do = "gain", stat = "might", amount = 1 },
+      { do = "for", who = "nearest", effects = [{ do = "lose", stat = "sanity", amount = 1 }] },
+    ] },
+  { at_least = 2, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "speed", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "for", who = "everyone", effects = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = -1 }] },
+    ] },
+]
 
 [[cards]]
-kind = "item"
-id = "leather_bracers"
-name = "Leather Bracers"
-text = "Stiff, studded, and only slightly too big."
-icon = "A pair of brown studded leather wrist guards with buckles."
-use = "passive"
-bonus = [{ stat = "might", amount = 1 }]
+kind = "event"
+id = "something_slimy"
+name = "Something Slimy"
+text = '''You must attempt a Speed roll:
+4+ You break free. Gain 1 Speed.
+1-3 Lose 1 Might.
+0 Lose 1 Might and 1 Speed.'''
+icon = "A dripping strand of green slime falling from the ceiling onto a hand."
+check = ["speed"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "gain", stat = "speed", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "might", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "lose", stat = "might", amount = 1 },
+      { do = "lose", stat = "speed", amount = 1 },
+    ] },
+]
 
 [[cards]]
-kind = "item"
-id = "ancestral_locket"
-name = "Ancestral Locket"
-text = "The portrait inside looks a little like you."
-icon = "An open oval gold locket with a tiny painted portrait."
-use = "passive"
-bonus = [{ stat = "sanity", amount = 1 }, { stat = "knowledge", amount = 1 }]
+kind = "event"
+id = "image_in_the_mirror_draw"
+name = "Image in the Mirror"
+text = '''There is an old mirror in this room. Your frightened reflection moves on its own. You realize it is you from another time. Your reflection writes on the mirror:
 
-# Items: used as they are found.
+THIS WILL HELP
+
+Then it hands you an item through the mirror.
+
+Draw an item card.'''
+icon = "An old mirror with the words THIS WILL HELP, a hand holding out a key."
+effects = [
+  { do = "draw", card = "item" },
+]
 
 [[cards]]
-kind = "item"
-id = "strange_cake"
-name = "Strange Cake"
-text = "Iced, fresh, and set for one. You are suddenly very hungry."
-icon = "A small round cake with green icing and a single cherry."
-use = "pickup"
+kind = "event"
+id = "lights_out"
+name = "Lights Out"
+text = '''Keep this card. You can move only 1 space each turn until you end your turn in the same room as another explorer. At the end of that turn, discard this card. Then you can move normally again.
+
+If you have the Candle or end your turn in the Furnace Room, discard this card.'''
+icon = "A candle flame guttering out in the dark, a thin trail of smoke."
+condition = { movement = "one_room", cured_by = { rooms = ["furnace_room"], holds_item = "candle", ends_turn_with_explorer = true } }
+
+[[cards]]
+kind = "event"
+id = "hanged_men"
+name = "Hanged Men"
+text = '''You must attempt a roll for each trait:
+2+ That trait is unaffected.
+0-1 Lose 1 from that trait.
+
+If you roll a 2+ on all 4 rolls, gain 1 additional point in a trait of your choice.'''
+icon = "Three shadowy hanged figures swaying from a beam in the gloom."
+effects = [
+  { do = "roll_each_trait", at_least = 2, fail = [{ do = "lose_checked", amount = 1 }], all_pass = [{ do = "choose", options = ["might", "speed", "sanity", "knowledge"], amount = 1 }] },
+]
+
+[[cards]]
+kind = "event"
+id = "revolving_wall"
+name = "Revolving Wall"
+text = '''Place the Wall Switch token on a wall without an exit in this room or a corner of this room. If there isn't a room on the other side of the Wall Switch, draw room tiles until you find one for this floor, then put it in the house. (If there are no more rooms on this floor, discard this card.) Then put your explorer in that room.
+
+Once during an explorer's turn, if that explorer is in either room, he or she can attempt a Knowledge roll to use the Wall Switch:
+3+ That explorer finds the hidden switch and goes through. This doesn't count as moving a space.
+0-2 That explorer can't find the hidden switch and can't go through.'''
+icon = "A wall panel half turned on a pivot, a hidden room beyond."
+effects = [
+  { do = "add_link", kind = "wall_switch", to = "other_side" },
+]
+
+[[cards]]
+kind = "event"
+id = "mystic_slide"
+name = "Mystic Slide"
+text = '''If you're in the basement, this event affects the next explorer to your left not in the basement. Discard this card if all of the explorers are in the basement.
+
+Place the Slide token in this room, then attempt a Might roll to use the Slide.
+5+ You control the Slide. Put yourself in any explored room on any floor below the Slide.
+0-4 Draw tiles from the room stack until you draw a basement room. Place the room tile. (If no basement rooms are in the stack, choose a basement room in play.) You fall to that room and take 1 die of physical damage. If it's not your turn, don't draw a card for that room.
+
+On later turns, any explorer can attempt this roll to use the Slide.'''
+icon = "A glowing spiral chute dropping into a dark pit."
+redirect = "next_left_out_of_basement_if_in"
+effects = [
+  { do = "place_token", token = "slide_token" },
+  { do = "use_token", token = "slide_token" },
+]
+
+[[cards]]
+kind = "event"
+id = "creepy_puppet"
+name = "Creepy Puppet"
+text = '''The player on your right rolls a Might 4 attack for the Creepy Puppet. You defend against this attack as normal, by rolling dice equal to your Might.
+
+If you take any damage from this attack, the explorer with the Spear gains 2 Might (unless you have the Spear).'''
+icon = "A cracked wooden puppet with a painted grin on dangling strings."
+effects = [
+  { do = "attack", strength = 4, stat = "might" },
+  { do = "script", id = "creepy_puppet_spear" },
+]
+
+[[cards]]
+kind = "event"
+id = "phone_call"
+name = "Phone Call"
+text = '''Roll 2 dice. A sweet little granny voice says:
+4 "Tea and cakes! Tea and cakes! You always were my favorite!" Gain 1 Sanity.
+3 "I'm always here for you, Pattycakes. Watching ... " Gain 1 Knowledge.
+1-2 "I'm here, Sweetums! Give us a kiss!" Take 1 die of mental damage.
+0 "Bad little children must be punished!" Take 2 dice of physical damage.'''
+icon = "An old black rotary telephone ringing on a dusty table."
 roll = 2
 outcomes = [
   { at_least = 4, effects = [
-    { do = "gain", stat = "might", amount = 1 },
-    { do = "gain", stat = "speed", amount = 1 },
-  ] },
-  { at_least = 2, effects = [
-    { do = "heal", stats = [
-      "might",
-      "speed",
+      { do = "gain", stat = "sanity", amount = 1 },
     ] },
-  ] },
-  { at_least = 0, effects = [
-    { do = "lose", stat = "might", amount = 1 },
-  ] },
-]
-
-[[cards]]
-kind = "item"
-id = "honeycomb"
-name = "Honeycomb"
-text = "Dripping gold in a house with no bees."
-icon = "A dripping chunk of golden honeycomb."
-use = "pickup"
-effects = [{ do = "gain", stat = "might", amount = 1 }]
-
-[[cards]]
-kind = "item"
-id = "torn_diary_pages"
-name = "Torn Diary Pages"
-text = "You should not have read them. You read all of them."
-icon = "A few torn yellowed pages covered in scratchy handwriting."
-use = "pickup"
-effects = [
-  { do = "gain", stat = "knowledge", amount = 2 },
-  { do = "lose", stat = "sanity", amount = 1 },
-]
-
-# Items: used when the holder likes.
-
-[[cards]]
-kind = "item"
-id = "field_dressing"
-name = "Field Dressing"
-text = "Clean linen and iodine."
-icon = "A rolled white bandage beside a small brown iodine bottle."
-use = "on_demand"
-effects = [{ do = "heal", stats = ["might", "speed"] }]
-
-[[cards]]
-kind = "item"
-id = "calming_draught"
-name = "Calming Draught"
-text = "Valerian, mostly."
-icon = "A corked glass vial of pale blue liquid."
-use = "on_demand"
-effects = [{ do = "heal", stats = ["sanity", "knowledge"] }]
-
-[[cards]]
-kind = "item"
-id = "stimulant_ampoule"
-name = "Stimulant Ampoule"
-text = "For when you need to be somewhere else."
-icon = "A glass syringe filled with bright orange fluid."
-use = "on_demand"
-effects = [{ do = "moves", amount = 2 }]
-
-[[cards]]
-kind = "item"
-id = "folded_floor_plan"
-name = "Folded Floor Plan"
-text = "It shows ways through that the house would rather you forgot."
-icon = "A folded, stained architectural floor plan."
-use = "on_demand"
-effects = [{ do = "move", to = "choose" }]
-
-[[cards]]
-kind = "item"
-id = "skeleton_key"
-name = "Skeleton Key"
-text = "It fits locks that are not there yet."
-icon = "A long old iron skeleton key with a skull-shaped bow."
-use = "on_demand"
-effects = [{ do = "open_door" }]
-
-# Items: once a turn, at a risk.
-
-[[cards]]
-kind = "item"
-id = "cracked_hand_mirror"
-name = "Cracked Hand Mirror"
-text = "Sometimes it shows what is behind you. Sometimes what will be."
-icon = "A silver hand mirror with a cracked glass."
-use = "reusable"
-roll = 2
-outcomes = [
   { at_least = 3, effects = [
-    { do = "gain", stat = "knowledge", amount = 1 },
-  ] },
-  { at_least = 1 },
+      { do = "gain", stat = "knowledge", amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "lose", stat = "sanity", amount = 1 },
-  ] },
+      { do = "damage", kind = "physical", dice = 2 },
+    ] },
 ]
 
 [[cards]]
-kind = "item"
-id = "planchette"
-name = "Planchette"
-text = "Ask it something. It is eager."
-icon = "A heart-shaped wooden planchette with a round glass window."
-use = "reusable"
-check = ["sanity"]
+kind = "event"
+id = "the_voice"
+name = "The Voice"
+text = '''You must attempt a Knowledge roll:
+4+ You find something under the floor. Draw an item card.
+0-3 You dig and search for the voice, but to no avail.'''
+icon = "A floorboard with a thin whisper curling up from beneath it."
+check = ["knowledge"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "draw", card = "item" },
+    ] },
+  { at_least = 0 },
+]
+
+[[cards]]
+kind = "event"
+id = "secret_passage"
+name = "Secret Passage"
+text = '''Put a Secret Passage token in this room. Roll 3 dice and place the second Secret Passage token in:
+6 Any existing room.
+4-5 Any existing upper floor room.
+2-3 Any existing ground floor room.
+0-1 Any existing basement room.
+
+You can then use the Secret Passage, even if you don't have any movement left.
+
+Moving from one Secret Passage token to the other counts as moving one space. (The passage itself doesn't count as a space.)
+
+On later turns, any explorer can use the Secret Passage. An explorer can't end his or her turn in the passage.'''
+icon = "A hidden door in a wall panelled with portraits, a dark tunnel behind."
+roll = 3
+outcomes = [
+  { at_least = 6, effects = [
+      { do = "add_link", kind = "secret_passage", to = "any" },
+    ] },
+  { at_least = 4, effects = [
+      { do = "add_link", kind = "secret_passage", to = "upper" },
+    ] },
+  { at_least = 2, effects = [
+      { do = "add_link", kind = "secret_passage", to = "ground" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "add_link", kind = "secret_passage", to = "basement" },
+    ] },
+]
+
+[[cards]]
+kind = "event"
+id = "the_walls"
+name = "The Walls"
+text = '''You must draw the next room tile and put it in the house. Put your explorer in that room.'''
+icon = "Blank walls with the faint outline of a door that was not there before."
+effects = [
+  { do = "place_next_room" },
+]
+
+[[cards]]
+kind = "event"
+id = "night_view"
+name = "Night View"
+text = '''You must attempt a Knowledge roll:
+5+ You recognize the ghosts as former inhabitants of the house. You call their names, and they turn to you, whispering dark secrets of the house. Gain 1 Knowledge.
+0-4 You pull back in horror, unable to watch.'''
+icon = "A window at night showing pale ghosts drifting on the lawn."
+check = ["knowledge"]
 outcomes = [
   { at_least = 5, effects = [
-    { do = "moves", amount = 2 },
-  ], text = "The spirits guide you: 2 more moves." },
-  { at_least = 2 },
+      { do = "gain", stat = "knowledge", amount = 1 },
+    ] },
+  { at_least = 0 },
+]
+
+[[cards]]
+kind = "event"
+id = "smoke"
+name = "Smoke"
+text = '''Put the Smoke token in this room. The Smoke blocks line of sight from adjacent rooms. An explorer rolls 2 fewer dice (minimum of 1 die) on all trait rolls while in this room.'''
+icon = "Thick black smoke billowing through a room."
+effects = [
+  { do = "place_token", token = "smoke_token" },
+]
+
+[[cards]]
+kind = "event"
+id = "shrieking_wind"
+name = "Shrieking Wind"
+text = '''Each explorer in the Gardens, Graveyard, Patio, Tower, on the Balcony, or in a room with an outside-facing window, must attempt a Might roll:
+5+ You keep your footing.
+3-4 The wind knocks you down. Take 1 die of physical damage.
+1-2 The wind chills your soul. Take 1 die of mental damage.
+0 The wind knocks you down hard. Take 1 die of physical damage. Put one of your items (if you have one) in the Entrance Hall.
+
+Each result affects only the explorer making that roll.'''
+icon = "A gale tearing at curtains by a window above a stormy garden."
+who = "exposed"
+who_rooms = ["gardens", "graveyard", "patio", "tower", "balcony"]
+check = ["might"]
+outcomes = [
+  { at_least = 5 },
+  { at_least = 3, effects = [
+      { do = "damage", kind = "physical", dice = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "damage", kind = "mental", dice = 1 },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "mental", amount = 1 },
-  ] },
+      { do = "damage", kind = "physical", dice = 1 },
+      { do = "drop_item_in", room = "entrance_hall" },
+    ] },
+]
+
+# ---------- Items
+
+[[cards]]
+kind = "item"
+id = "amulet_of_the_ages"
+name = "Amulet of the Ages"
+text = '''Gain 1 Might, 1 Speed, 1 Knowledge, and 1 Sanity now.
+Lose 3 Might, 3 Speed, 3 Knowledge, and 3 Sanity if you lose the Amulet.'''
+icon = "An ancient golden amulet set with a glowing green stone, on a chain."
+use = "passive"
+on_gain = [
+  { do = "gain", stat = "might", amount = 1 },
+  { do = "gain", stat = "speed", amount = 1 },
+  { do = "gain", stat = "sanity", amount = 1 },
+  { do = "gain", stat = "knowledge", amount = 1 },
+]
+on_lose = [
+  { do = "lose", stat = "might", amount = 3 },
+  { do = "lose", stat = "speed", amount = 3 },
+  { do = "lose", stat = "sanity", amount = 3 },
+  { do = "lose", stat = "knowledge", amount = 3 },
 ]
 
 [[cards]]
 kind = "item"
-id = "dowsing_rod"
-name = "Dowsing Rod"
-text = "A forked twig that pulls toward things people hid."
-icon = "A forked wooden dowsing rod."
+id = "dark_dice"
+name = "Dark Dice"
+text = '''Once per turn, you can roll 3 dice:
+6 Move to the location of any explorer not revealed as a traitor.
+5 Move one other explorer in the same room into an adjacent room.
+4 Gain 1 in a physical trait.
+3 Immediately move into an adjacent room (no movement cost).
+2 Gain 1 in a mental trait.
+1 Draw an event card.
+0 Reduce all of your traits to the lowest value above the skull symbol. Discard the Dark Dice.'''
+icon = "Three black dice with glowing red pips, tumbling."
 use = "reusable"
 roll = 3
 outcomes = [
   { at_least = 6, effects = [
-    { do = "draw", card = "item" },
-  ] },
-  { at_least = 2 },
+      { do = "move_to_explorer" },
+    ] },
+  { at_least = 5, effects = [
+      { do = "move_other_adjacent" },
+    ] },
+  { at_least = 4, effects = [
+      { do = "choose", options = ["might", "speed"], amount = 1 },
+    ] },
+  { at_least = 3, effects = [
+      { do = "move_adjacent" },
+    ] },
+  { at_least = 2, effects = [
+      { do = "choose", options = ["sanity", "knowledge"], amount = 1 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "draw", card = "event" },
+    ] },
   { at_least = 0, effects = [
-    { do = "damage", kind = "physical", amount = 1 },
-  ] },
+      { do = "all_lowest" },
+      { do = "discard_self" },
+    ] },
 ]
 
-# Items: roll helpers.
+[[cards]]
+kind = "item"
+id = "bell"
+name = "Bell"
+text = '''Gain 1 Sanity now.
+Lose 1 Sanity if you lose the Bell.
+Once during your turn after the haunt is revealed, you can attempt a Sanity roll to use the Bell:
+5+ Move any number of unimpeded heroes 1 space closer to you.
+0-4 The traitor can move any number of monsters 1 space closer to you. (If you are the traitor, this result has no effect.) If there is no traitor, all monsters move 1 space closer to you.'''
+icon = "A small brass handbell with a dark wooden handle."
+use = "reusable"
+after_haunt_only = true
+bonus = [{ stat = "sanity", amount = 1 }]
+check = ["sanity"]
+outcomes = [
+  { at_least = 5, effects = [
+      { do = "pull_closer", who = "heroes" },
+    ] },
+  { at_least = 0, effects = [
+      { do = "pull_closer", who = "monsters" },
+    ] },
+]
 
 [[cards]]
 kind = "item"
-id = "bent_horseshoe"
-name = "Bent Horseshoe"
-text = "Lucky for someone."
-icon = "A rusty bent horseshoe."
+id = "sacrificial_dagger"
+name = "Sacrificial Dagger"
+text = '''When making a Might attack with this weapon, you roll 3 extra dice (maximum of 8 dice), but you must make a Knowledge roll first:
+6+ No effect.
+3-5 Lose 1 from a mental trait.
+0-2 The dagger twists in your hand! Take 2 dice of physical damage. You can't attack this turn.
+You can't use another weapon while you're using this one.'''
+icon = "A wicked curved dagger with runes down its blade."
 use = "passive"
-extra_dice = { stats = ["might", "speed"], count = 1 }
+weapon = { stat = "might", extra_dice = 3, roll_first = true }
+check = ["knowledge"]
+outcomes = [
+  { at_least = 6 },
+  { at_least = 3, effects = [
+      { do = "choose", options = ["sanity", "knowledge"], amount = -1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "damage", kind = "physical", dice = 2 },
+      { do = "script", id = "no_attack_this_turn" },
+    ] },
+]
 
 [[cards]]
 kind = "item"
-id = "worry_stone"
-name = "Worry Stone"
-text = "Rubbed smooth by a very nervous thumb."
-icon = "A smooth flat green polished stone with a thumb hollow."
+id = "rabbits_foot"
+name = "Rabbit's Foot"
+text = '''Once during your turn, you can reroll 1 die. You must keep the second roll.'''
+icon = "A worn rabbit foot on a small chain keyring."
 use = "passive"
-extra_dice = { stats = ["sanity"], count = 1 }
+roll_aids = [{ aid = "reroll", dice = "one", once_per_turn = true }]
 
 [[cards]]
 kind = "item"
-id = "lucky_thimble"
-name = "Lucky Thimble"
-text = "Once a turn, things can go differently."
-icon = "A dented silver sewing thimble."
+id = "blood_dagger"
+name = "Blood Dagger"
+text = '''You roll 3 additional dice (maximum of 8 dice) when making a Might attack with this weapon. If you do, lose 1 Speed.
+You can't use another weapon while you're using this one.
+This item can't be traded or dropped. If it's stolen, take 2 dice of physical damage.'''
+icon = "A dagger with a blade that glistens wetly crimson."
 use = "passive"
-reroll = ["might", "speed", "sanity", "knowledge"]
-
-# Items: movement and companions.
+weapon = { stat = "might", extra_dice = 3, cost = [{ do = "lose", stat = "speed", amount = 1 }] }
+tradable = false
+droppable = false
+steal_penalty = [{ do = "damage", kind = "physical", dice = 2 }]
 
 [[cards]]
 kind = "item"
-id = "pocket_watch"
-name = "Pocket Watch"
-text = "It runs fast. So, it turns out, do you."
-icon = "An open brass pocket watch on a chain."
+id = "adrenaline_shot"
+name = "Adrenaline Shot"
+text = '''Before you attempt a trait roll, you can use this item to add 4 to the result of that roll.
+Discard this item after you use it.'''
+icon = "A syringe filled with bright amber liquid."
 use = "passive"
-moves = 1
+roll_aids = [{ aid = "add_to_result", amount = 4, kinds = ["trait"], discard_after_use = true }]
 
 [[cards]]
 kind = "item"
-id = "stray_dog"
-name = "Stray Dog"
-text = "It has decided you are its person."
-icon = "A scruffy little brown dog sitting with its tongue out."
+id = "lucky_stone"
+name = "Lucky Stone"
+text = '''After you attempt a roll of any kind, you can rub the stone once to reroll any number of those dice.
+Discard this item after you use it.'''
+icon = "A smooth white pebble with a swirl, worn by handling."
 use = "passive"
-bonus = [{ stat = "speed", amount = 1 }, { stat = "sanity", amount = 1 }]
+roll_aids = [{ aid = "reroll", dice = "any", discard_after_use = true }]
 
 [[cards]]
 kind = "item"
-id = "familiar_cat"
-name = "Familiar Cat"
-text = "It looks at the empty corners so that you do not have to."
-icon = "A black cat with bright yellow eyes sitting upright."
-use = "passive"
-bonus = [{ stat = "knowledge", amount = 1 }]
-reroll = ["sanity"]
-
-# Items: cursed.
+id = "puzzle_box"
+name = "Puzzle Box"
+text = '''Once during your turn, you can attempt a Knowledge roll to open the box:
+6+ You open the box. Draw 2 item cards and discard the Puzzle Box.
+0-5 You just can't get it open.'''
+icon = "A carved wooden puzzle box with brass sliding panels."
+use = "reusable"
+check = ["knowledge"]
+outcomes = [
+  { at_least = 6, effects = [
+      { do = "draw", card = "item" },
+      { do = "draw", card = "item" },
+      { do = "discard_self" },
+    ] },
+  { at_least = 0 },
+]
 
 [[cards]]
 kind = "item"
-id = "grinning_mask"
-name = "Grinning Mask"
-text = "It comes off eventually, they say."
-icon = "A white carved theatre mask with a wide unsettling grin."
+id = "axe"
+name = "Axe"
+text = '''You roll 1 additional die (maximum of 8 dice) when making a Might attack with this weapon.
+You can't use another weapon while you're using this one.'''
+icon = "A heavy woodsman axe with a worn handle."
 use = "passive"
+weapon = { stat = "might", extra_dice = 1 }
+
+[[cards]]
+kind = "item"
+id = "angel_feather"
+name = "Angel Feather"
+text = '''When you attempt a roll of any kind, you can call out a number from 0 to 8. Use that number instead of rolling the dice.
+Discard this item after you use it.'''
+icon = "A single glowing white feather."
+use = "passive"
+roll_aids = [{ aid = "call_number", discard_after_use = true }]
+
+[[cards]]
+kind = "item"
+id = "idol"
+name = "Idol"
+text = '''Once per turn, you can rub the Idol before making any trait, combat, or event roll to add 2 dice to the roll (to a maximum of 8 dice). Each time you do, lose 1 Sanity.'''
+icon = "A squat carved stone idol with gleaming gemstone eyes."
+use = "passive"
+roll_aids = [{ aid = "add_dice", count = 2, cost = [{ do = "lose", stat = "sanity", amount = 1 }], once_per_turn = true }]
+
+[[cards]]
+kind = "item"
+id = "music_box_card"
+name = "Music Box"
+text = '''Once per turn, you can open or close the Music Box.
+While the Music Box is open, any explorer or monster with a Sanity trait that enters or starts its turn in the same room must make a Sanity roll of 4+. If the roll fails, the explorer or monster ends its turn as it is mesmerized by the music.
+If an explorer or monster carrying the Music Box is mesmerized, it drops the Music Box. If the Music Box is open when it is dropped, it remains open.'''
+icon = "An ornate open music box with a tiny ballerina figure."
+use = "reusable"
+once_per_turn = true
+effects = [{ do = "script", id = "music_box_toggle" }]
+
+[[cards]]
+kind = "item"
+id = "healing_salve"
+name = "Healing Salve"
+text = '''You can apply the Healing Salve to yourself or to another living explorer in the same room. If that explorer's Might or Speed is below its starting value, raise one or both traits to its starting value.
+Discard this item after you use it.'''
+icon = "A small glass jar of green herbal ointment."
+use = "on_demand"
+effects = [{ do = "raise_to_start", stats = ["might", "speed"], target = "self_or_other" }]
+
+[[cards]]
+kind = "item"
+id = "medical_kit"
+name = "Medical Kit"
+text = '''Once during your turn, you can attempt a Knowledge roll to heal yourself or another explorer in the same room:
+8+ Gain up to 3 points of physical traits.
+6-7 Gain up to 2 points of physical traits.
+4-5 Gain 1 point in a physical trait.
+0-3 Nothing happens.
+You can't raise a trait above its starting value with the Medical Kit.'''
+icon = "A battered white first-aid kit with a red cross."
+use = "reusable"
+check = ["knowledge"]
+outcomes = [
+  { at_least = 8, effects = [
+      { do = "raise_to_start", stats = ["might", "speed"], max_points = 3, target = "self_or_other" },
+    ] },
+  { at_least = 6, effects = [
+      { do = "raise_to_start", stats = ["might", "speed"], max_points = 2, target = "self_or_other" },
+    ] },
+  { at_least = 4, effects = [
+      { do = "raise_to_start", stats = ["might", "speed"], max_points = 1, target = "self_or_other" },
+    ] },
+  { at_least = 0 },
+]
+
+[[cards]]
+kind = "item"
+id = "candle"
+name = "Candle"
+text = '''If you draw an event card, roll 1 additional die (maximum of 8 dice) for that event's trait rolls.
+If you have the Bell, Book, and Candle, gain 2 in each trait. The first time you lose one of those 3 items later in the game, lose 2 from each trait.'''
+icon = "A tall tallow candle burning with a steady flame in a brass holder."
+use = "passive"
+extra_dice = { stats = ["might", "speed", "sanity", "knowledge"], count = 1, only = "event" }
+set_bonus = { items = ["bell", "book", "candle"], amount = 2 }
+
+[[cards]]
+kind = "item"
+id = "pickpockets_gloves"
+name = "Pickpocket's Gloves"
+text = '''When you are in the same room as another explorer, you can discard this item to take any item that explorer is carrying.'''
+icon = "A pair of thin black leather gloves."
+use = "on_demand"
+effects = [{ do = "steal_item" }]
+
+[[cards]]
+kind = "item"
+id = "armor"
+name = "Armor"
+text = '''Any time (not just once per turn) you take physical damage, take 1 less point of damage.
+This item can't be stolen.'''
+icon = "A suit of rusted plate armor breastplate."
+use = "passive"
+damage_reduction = { kind = "physical", amount = 1 }
+stealable = false
+
+[[cards]]
+kind = "item"
+id = "revolver"
+name = "Revolver"
+text = '''You can use the Revolver to attack with Speed instead of Might. (Your opponent then defends with Speed and takes physical damage.)
+Roll 1 additional die on your Speed attack roll (maximum of 8 dice).
+With the Revolver, you can attack anyone in the same room or within line of sight (through an uninterrupted straight line of doors). If you attack someone in another room and lose, you don't take damage.
+You can't use another weapon while you're using this one.'''
+icon = "An old six-shot revolver with a worn wooden grip."
+use = "passive"
+weapon = { stat = "speed", extra_dice = 1, ranged = true }
+
+[[cards]]
+kind = "item"
+id = "smelling_salts"
+name = "Smelling Salts"
+text = '''If your or another living explorer's Knowledge is below its starting value, and you're in the same room, you can raise that trait to its starting value by using the Smelling Salts.
+Discard this item after you use it.'''
+icon = "A little glass vial with a cork stopper, vapors curling out."
+use = "on_demand"
+effects = [{ do = "raise_to_start", stats = ["knowledge"], target = "self_or_other" }]
+
+[[cards]]
+kind = "item"
+id = "dynamite"
+name = "Dynamite"
+text = '''Instead of attacking, you can throw the Dynamite through a connecting door into an adjacent room. Each explorer and monster with Might and Speed traits in that room must attempt a Speed roll:
+5+ Take no damage from Dynamite.
+0-4 Take 4 points of physical damage.
+Discard this item after you use it.'''
+icon = "A bundle of red dynamite sticks tied with a lit short fuse."
+use = "on_demand"
+effects = [{ do = "area_roll", stat = "speed", adjacent = true, outcomes = [
+    { at_least = 5 },
+    { at_least = 0, effects = [{ do = "damage", kind = "physical", amount = 4 }] },
+  ] }]
+
+[[cards]]
+kind = "item"
+id = "bottle"
+name = "Bottle"
+text = '''Once during your turn after the haunt is revealed, you can roll 3 dice and drink from the Bottle:
+6 Choose a room and put your explorer there.
+5 Gain 2 Might and 2 Speed.
+4 Gain 2 Knowledge and 2 Sanity.
+3 Gain 1 Knowledge and lose 1 Might.
+2 Lose 2 Knowledge and 2 Sanity.
+1 Lose 2 Might and 2 Speed.
+0 Lose 2 from each trait.
+Discard this item after you use it.'''
+icon = "A dusty dark glass bottle with a cork and a faded label."
+use = "on_demand"
+after_haunt_only = true
+roll = 3
+outcomes = [
+  { at_least = 6, effects = [
+      { do = "move", to = "any_room" },
+    ] },
+  { at_least = 5, effects = [
+      { do = "gain", stat = "might", amount = 2 },
+      { do = "gain", stat = "speed", amount = 2 },
+    ] },
+  { at_least = 4, effects = [
+      { do = "gain", stat = "knowledge", amount = 2 },
+      { do = "gain", stat = "sanity", amount = 2 },
+    ] },
+  { at_least = 3, effects = [
+      { do = "gain", stat = "knowledge", amount = 1 },
+      { do = "lose", stat = "might", amount = 1 },
+    ] },
+  { at_least = 2, effects = [
+      { do = "lose", stat = "knowledge", amount = 2 },
+      { do = "lose", stat = "sanity", amount = 2 },
+    ] },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "might", amount = 2 },
+      { do = "lose", stat = "speed", amount = 2 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "lose", stat = "might", amount = 2 },
+      { do = "lose", stat = "speed", amount = 2 },
+      { do = "lose", stat = "sanity", amount = 2 },
+      { do = "lose", stat = "knowledge", amount = 2 },
+    ] },
+]
+
+# ---------- Omens
+
+[[cards]]
+kind = "omen"
+id = "medallion"
+name = "Medallion"
+text = '''You are immune to the effects of the Pentagram Chamber, Crypt, and Graveyard.
+
+Make a haunt roll now.'''
+icon = "A bronze medallion inscribed with a pentagram on a leather cord."
+use = "passive"
+immune_in = ["pentagram_chamber", "crypt", "graveyard"]
+
+[[cards]]
+kind = "omen"
+id = "dog"
+name = "Dog"
+text = '''Gain 1 Might and 1 Sanity now.
+
+Lose 1 Might and 1 Sanity if you lose custody of the Dog.
+
+Take a small monster token to represent the Dog. Put it in your room. (Use a token of a different color from other monsters, if any.) Once during your turn, the Dog can move to any explored room up to 6 spaces away, using doors and stairs, and then return. It can pick up, carry, and/or drop 1 item before it returns.
+
+The Dog isn't slowed by opponents. It can't use one-way passages or rooms that require a roll. It can't carry items that slow movement.
+
+This omen can't be dropped, traded, or stolen.
+
+Make a haunt roll now.'''
+icon = "A scruffy loyal dog sitting with ears pricked and tail wagging."
+use = "reusable"
+companion = true
+once_per_turn = true
+bonus = [{ stat = "might", amount = 1 }, { stat = "sanity", amount = 1 }]
+tradable = false
+droppable = false
+stealable = false
+effects = [{ do = "script", id = "dog_errand" }]
+
+[[cards]]
+kind = "omen"
+id = "spirit_board_card"
+name = "Spirit Board"
+text = '''Before you move during your turn, you can look at the top tile of the room stack.
+
+If you use the Spirit Board after the haunt has been revealed, the traitor can move any number of monsters 1 space closer to you. (If you are the traitor, you don't have to move those monsters.) If there is no traitor, all monsters move 1 space closer to you.
+
+Make a haunt roll now.'''
+icon = "A wooden spirit board with letters and a planchette."
+use = "reusable"
+once_per_turn = true
+effects = [{ do = "peek_stack", stack = "room", count = 1 }, { do = "if", test = { is = "haunt_started" }, then = [{ do = "pull_closer", who = "monsters" }] }]
+
+[[cards]]
+kind = "omen"
+id = "spear"
+name = "Spear"
+text = '''You roll 2 additional dice (maximum of 8 dice) when making a Might attack with this weapon.
+
+You can't use another weapon while you're using this one.
+
+Make a haunt roll now.'''
+icon = "A long wooden spear with a leaf-shaped iron head."
+use = "passive"
+weapon = { stat = "might", extra_dice = 2 }
+
+[[cards]]
+kind = "omen"
+id = "bite"
+name = "Bite"
+text = '''When you draw this card, something bites you. The player on your right rolls a Might 4 attack against you for the mysterious something (before it runs away into the darkness). You defend against this attack as normal, by rolling dice equal to your Might.
+
+This omen can't be dropped, traded, or stolen.
+
+Make a haunt roll now.'''
+icon = "A set of sharp teeth marks bleeding on a forearm."
+use = "passive"
+tradable = false
+droppable = false
+stealable = false
+on_gain = [{ do = "attack", strength = 4, stat = "might" }]
+
+[[cards]]
+kind = "omen"
+id = "madman"
+name = "Madman"
+text = '''Gain 2 Might and lose 1 Sanity now.
+
+Lose 2 Might and gain 1 Sanity if you lose custody of the Madman.
+
+This omen can't be dropped, traded, or stolen.
+
+Make a haunt roll now.'''
+icon = "A wild-eyed man in a torn shirt grinning in the dark."
+use = "passive"
+companion = true
 bonus = [{ stat = "might", amount = 2 }, { stat = "sanity", amount = -1 }]
-cursed = true
+tradable = false
+droppable = false
+stealable = false
 
 [[cards]]
-kind = "item"
-id = "black_ring"
-name = "Black Ring"
-text = "You only meant to try it on."
-icon = "A heavy black ring set with a dark red gem."
+kind = "omen"
+id = "holy_symbol"
+name = "Holy Symbol"
+text = '''Gain 2 Sanity now.
+
+Lose 2 Sanity if you lose the Holy Symbol.
+
+Make a haunt roll now.'''
+icon = "A silver holy symbol on a chain shining in a candle glow."
 use = "passive"
-bonus = [{ stat = "knowledge", amount = 1 }, { stat = "sanity", amount = -1 }]
-cursed = true
+bonus = [{ stat = "sanity", amount = 2 }]
+
+[[cards]]
+kind = "omen"
+id = "skull_card"
+name = "Skull"
+text = '''If you take mental damage, you can take all of it as physical damage instead.
+
+Make a haunt roll now.'''
+icon = "A bleached human skull with a black crack above one eye."
+use = "passive"
+mental_as_physical = true
+
+[[cards]]
+kind = "omen"
+id = "mask"
+name = "Mask"
+text = '''Once during your turn, you can attempt a Sanity roll to use the Mask:
+
+4+   You can put on or take off the Mask.
+     If you put on the Mask, gain 2 Knowledge and lose 2 Sanity.
+     If you take off the Mask, gain 2 Sanity and lose 2 Knowledge.
+0-3  You can't use the Mask this turn.
+
+Make a haunt roll now.'''
+icon = "A pale carved wooden mask with empty eyeholes."
+use = "reusable"
+once_per_turn = true
+check = ["sanity"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "script", id = "mask_toggle" },
+    ] },
+  { at_least = 0 },
+]
+
+[[cards]]
+kind = "omen"
+id = "girl"
+name = "Girl"
+text = '''Gain 1 Sanity and 1 Knowledge now.
+
+Lose 1 Sanity and 1 Knowledge if you lose custody of the Girl.
+
+This omen can't be dropped, traded, or stolen.
+
+Make a haunt roll now.'''
+icon = "A little girl in an old-fashioned white dress holding a doll."
+use = "passive"
+companion = true
+bonus = [{ stat = "sanity", amount = 1 }, { stat = "knowledge", amount = 1 }]
+tradable = false
+droppable = false
+stealable = false
+
+[[cards]]
+kind = "omen"
+id = "crystal_ball"
+name = "Crystal Ball"
+text = '''Once during your turn after the haunt is revealed, you can attempt a Knowledge roll to peer into the Crystal Ball:
+
+4+   You see the truth. Search the item or event stack for a card of your choice. Shuffle that stack. Then place that card on top.
+1-3  You avert your eyes. Lose 1 Sanity.
+0    You stare into Hell. Lose 2 Sanity.
+
+Make a haunt roll now.'''
+icon = "A glowing crystal ball on a dark carved stand, swirling mist in it."
+use = "reusable"
+once_per_turn = true
+after_haunt_only = true
+check = ["knowledge"]
+outcomes = [
+  { at_least = 4, effects = [
+      { do = "search_stack", stack = "any" },
+    ] },
+  { at_least = 1, effects = [
+      { do = "lose", stat = "sanity", amount = 1 },
+    ] },
+  { at_least = 0, effects = [
+      { do = "lose", stat = "sanity", amount = 2 },
+    ] },
+]
+
+[[cards]]
+kind = "omen"
+id = "book"
+name = "Book"
+text = '''Gain 2 Knowledge now.
+
+Lose 2 Knowledge if you lose the Book.
+
+Make a haunt roll now.'''
+icon = "A thick old leather-bound book with a clasp and strange gilt symbols."
+use = "passive"
+bonus = [{ stat = "knowledge", amount = 2 }]
+
+[[cards]]
+kind = "omen"
+id = "ring"
+name = "Ring"
+text = '''If you attack an opponent that has a Sanity trait, you can attack with Sanity instead of Might. (Your opponent then defends with Sanity, and damage is mental instead of physical.)
+
+Make a haunt roll now.'''
+icon = "A heavy gold ring set with a dark red stone."
+use = "passive"
+weapon = { stat = "sanity", extra_dice = 0, exclusive = false }
+
+
+# The haunt chart and the haunts' traitor rules, from the Traitor's Tome.
+[haunt_chart]
+omens = ["bite", "book", "crystal_ball", "dog", "girl", "holy_symbol", "madman", "mask", "medallion", "ring", "skull_card", "spear", "spirit_board_card"]
+rooms = ["abandoned_room", "balcony", "catacombs", "charred_room", "dining_room", "furnace_room", "gallery", "gymnasium", "junk_room", "kitchen", "master_bedroom", "pentagram_chamber", "servants_quarters"]
+# One row per room, one number per omen, in the order above.
+cells = [
+  [18, 7, 12, 38, 1, 9, 45, 42, 49, 28, 34, 43, 48], # abandoned_room
+  [24, 7, 32, 5, 16, 6, 11, 25, 49, 20, 47, 39, 2], # balcony
+  [4, 7, 23, 46, 1, 13, 10, 25, 49, 41, 37, 43, 48], # catacombs
+  [24, 33, 23, 38, 30, 13, 31, 48, 44, 20, 47, 15, 8], # charred_room
+  [24, 3, 27, 5, 16, 6, 45, 42, 21, 20, 37, 39, 40], # dining_room
+  [4, 33, 32, 38, 30, 13, 10, 42, 36, 28, 34, 15, 2], # furnace_room
+  [18, 3, 19, 19, 19, 22, 10, 25, 36, 41, 37, 15, 8], # gallery
+  [35, 29, 12, 46, 1, 22, 11, 22, 21, 41, 47, 43, 48], # gymnasium
+  [4, 33, 27, 46, 1, 9, 11, 25, 44, 17, 17, 17, 40], # junk_room
+  [18, 3, 23, 46, 16, 22, 31, 32, 36, 41, 37, 39, 2], # kitchen
+  [35, 29, 27, 5, 16, 6, 10, 35, 44, 20, 47, 43, 2], # master_bedroom
+  [26, 50, 32, 50, 26, 26, 45, 14, 14, 26, 14, 50, 40], # pentagram_chamber
+  [35, 29, 12, 5, 30, 9, 31, 42, 21, 28, 34, 15, 8], # servants_quarters
+]
+
+[[haunts]]
+number = 1
+name = "The Mummy Walks"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 2
+name = "The Séance"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 3
+name = "Frog-Leg Stew"
+traitor = { rule = "extreme", stat = "knowledge", highest = false, except_revealer = true }
+
+[[haunts]]
+number = 4
+name = "The Web of Destiny"
+traitor = { rule = "extreme", stat = "might", highest = true, except_revealer = true }
+
+[[haunts]]
+number = 5
+name = "I Was a Teenage Lycanthrope"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 6
+name = "The Floating Eye"
+traitor = { rule = "extreme", stat = "sanity", highest = false, except_revealer = false }
+
+[[haunts]]
+number = 7
+name = "Carnivorous Ivy"
+traitor = { rule = "character", id = "father_rhinehardt", otherwise = { rule = "extreme", stat = "sanity", highest = true, except_revealer = false } }
+
+[[haunts]]
+number = 8
+name = "Wail of the Banshee"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 9
+name = "The Dance of Death"
+traitor = { rule = "later" }
+
+[[haunts]]
+number = 10
+name = "Family Gathering"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 11
+name = "Let Them In"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 12
+name = "Fleshwalkers"
+traitor = { rule = "nobody" }
+
+[[haunts]]
+number = 13
+name = "Perchance to Dream"
+traitor = { rule = "extreme", stat = "sanity", highest = false, except_revealer = true }
+
+[[haunts]]
+number = 14
+name = "The Stars Are Right"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 15
+name = "Here There Be Dragons"
+traitor = { rule = "extreme", stat = "speed", highest = false, except_revealer = true }
+
+[[haunts]]
+number = 16
+name = "The Phantom's Embrace"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 17
+name = "A Breath of Wind"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 18
+name = "United We Stand"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 19
+name = "A Friend for the Ages"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 20
+name = "Ghost Bride"
+traitor = { rule = "character", id = "vivian_lopez", otherwise = { rule = "left_of_revealer" } }
+
+[[haunts]]
+number = 21
+name = "House of the Living Dead"
+traitor = { rule = "oldest", except_revealer = true }
+
+[[haunts]]
+number = 22
+name = "The Abyss Gazes Back"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 23
+name = "Tentacled Horror"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 24
+name = "Fly Away Home"
+traitor = { rule = "character", id = "brandon_jaspers", otherwise = { rule = "extreme", stat = "speed", highest = false, except_revealer = false } }
+
+[[haunts]]
+number = 25
+name = "Voodoo"
+traitor = { rule = "character", id = "zoe_ingstrom", otherwise = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = false } }
+
+[[haunts]]
+number = 26
+name = "Pay the Piper"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 27
+name = "Amok Flesh"
+traitor = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = true }
+
+[[haunts]]
+number = 28
+name = "Ring of King Solomon"
+traitor = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = true }
+
+[[haunts]]
+number = 29
+name = "Frankenstein's Legacy"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 30
+name = "Tomb of Dracula"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 31
+name = "Airborne"
+traitor = { rule = "nobody" }
+
+[[haunts]]
+number = 32
+name = "Lost"
+traitor = { rule = "extreme", stat = "sanity", highest = true, except_revealer = false }
+
+[[haunts]]
+number = 33
+name = "An Invocation of Darkness"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 34
+name = "Guillotines"
+traitor = { rule = "hidden" }
+
+[[haunts]]
+number = 35
+name = "Small Change"
+traitor = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = false }
+
+[[haunts]]
+number = 36
+name = "Better with Friends"
+traitor = { rule = "character", id = "missy_dubourde", otherwise = { rule = "extreme", stat = "speed", highest = true, except_revealer = false } }
+
+[[haunts]]
+number = 37
+name = "Checkmate"
+traitor = { rule = "extreme", stat = "might", highest = false, except_revealer = false }
+
+[[haunts]]
+number = 38
+name = "Hellbeasts"
+traitor = { rule = "extreme", stat = "knowledge", highest = false, except_revealer = true }
+
+[[haunts]]
+number = 39
+name = "The Heir"
+traitor = { rule = "extreme", stat = "speed", highest = true, except_revealer = true }
+
+[[haunts]]
+number = 40
+name = "Buried Alive"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 41
+name = "Invisible Traitor"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 42
+name = "Comes the Hero"
+traitor = { rule = "extreme", stat = "might", highest = true, except_revealer = false }
+
+[[haunts]]
+number = 43
+name = "The Star-Sickness"
+traitor = { rule = "hidden" }
+
+[[haunts]]
+number = 44
+name = "Death Doth Find Us All"
+traitor = { rule = "youngest", except_revealer = true }
+
+[[haunts]]
+number = 45
+name = "Tick, Tick, Tick"
+traitor = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = true }
+
+[[haunts]]
+number = 46
+name = "The Feast"
+traitor = { rule = "character", id = "madame_zostra", otherwise = { rule = "extreme", stat = "speed", highest = false, except_revealer = false } }
+
+[[haunts]]
+number = 47
+name = "Worm Ouroboros"
+traitor = { rule = "revealer" }
+
+[[haunts]]
+number = 48
+name = "Stacked Like Cordwood"
+traitor = { rule = "left_of_revealer" }
+
+[[haunts]]
+number = 49
+name = "You Wear It Well"
+traitor = { rule = "character", id = "heather_granville", otherwise = { rule = "extreme", stat = "knowledge", highest = true, except_revealer = false } }
+
+[[haunts]]
+number = 50
+name = "Treasure Hunt"
+traitor = { rule = "nobody" }

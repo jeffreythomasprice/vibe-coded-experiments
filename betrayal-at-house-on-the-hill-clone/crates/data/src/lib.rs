@@ -12,7 +12,9 @@ mod generated {
 pub use generated::*;
 
 mod cards;
+mod haunts;
 mod pose;
+pub use cards::all_effects;
 pub use pose::{Action, Facing, Frame, Pose};
 
 #[derive(Debug, thiserror::Error)]
@@ -69,6 +71,8 @@ pub enum Invalid {
     Pair { character: String },
     #[error("card {card}: {problem}")]
     Card { card: String, problem: &'static str },
+    #[error("haunts: {0}")]
+    Haunts(String),
 }
 
 impl Fill {
@@ -201,7 +205,8 @@ impl GameData {
             }
         }
         self.validate_rooms()?;
-        self.validate_cards()
+        self.validate_cards()?;
+        self.validate_haunts()
     }
 
     /// Checks how the rooms refer to each other, and the starting layout.
@@ -230,16 +235,8 @@ impl GameData {
                 {
                     return Err(bad(room, format!("a rule needs unknown room {other}")));
                 }
-                let effects = rule
-                    .effects
-                    .iter()
-                    .chain(rule.outcomes.iter().flat_map(|outcome| &outcome.effects));
-                for effect in effects {
-                    if let Effect::MoveToRoom { room: other } = effect
-                        && !known(other)
-                    {
-                        return Err(bad(room, format!("a rule moves to unknown room {other}")));
-                    }
+                if let Err(problem) = self.validate_fixture(rule) {
+                    return Err(bad(room, format!("a rule is wrong: {problem}")));
                 }
             }
             if let Some(side) = room.front_door
@@ -382,7 +379,10 @@ mod tests {
     #[test]
     fn both_decks_have_cards_and_every_card_has_a_picture() -> Result<(), ParseError> {
         let data = real()?;
-        assert_eq!(data.all_icons().len(), data.icons.len() + data.cards.len());
+        assert_eq!(
+            data.all_icons().len(),
+            data.icons.len() + data.cards.len() + data.tokens.len()
+        );
         for (i, card) in data.cards.iter().enumerate() {
             let id = card.id();
             assert!(

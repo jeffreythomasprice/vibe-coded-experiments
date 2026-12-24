@@ -1,7 +1,7 @@
 //! A face is what gets resolved: the chart and effects of a card, or of something a card
 //! left behind.
 
-use data::{Card, Condition, Effect, Fixture, ItemUse, Outcome, Stat, Who};
+use data::{Card, Condition, Effect, Fixture, ItemUse, Outcome, Redirect, Stat, Who};
 
 use crate::Item;
 
@@ -10,10 +10,13 @@ use crate::Item;
 pub enum Banner {
     Event,
     Item,
+    Omen,
     /// Something in the room.
     Fixture,
     /// Something on the character, at the start of their turn.
     Condition,
+    /// What an attack did to the one who lost it.
+    Attack,
 }
 
 impl Banner {
@@ -21,8 +24,10 @@ impl Banner {
         match self {
             Self::Event => "Event",
             Self::Item => "Item",
+            Self::Omen => "Omen",
             Self::Fixture => "In this room",
             Self::Condition => "Your turn",
+            Self::Attack => "Attack",
         }
     }
 }
@@ -39,6 +44,11 @@ pub struct Face {
     pub check: Vec<Stat>,
     pub roll: Option<u32>,
     pub who: Who,
+    /// For `Who::Exposed`: the rooms that count besides those with outside-facing windows.
+    pub who_rooms: Vec<String>,
+    /// Dice added or taken away in these rooms.
+    pub dice_modifiers: Vec<(String, i32)>,
+    pub redirect: Option<Redirect>,
     pub outcomes: Vec<Outcome>,
     pub effects: Vec<Effect>,
     /// Left in the room.
@@ -60,6 +70,9 @@ impl Face {
             check: Vec::new(),
             roll: None,
             who: Who::You,
+            who_rooms: Vec::new(),
+            dice_modifiers: Vec::new(),
+            redirect: None,
             outcomes: Vec::new(),
             effects: Vec::new(),
             fixture: None,
@@ -76,6 +89,9 @@ impl Face {
                 name,
                 text,
                 who,
+                who_rooms,
+                dice_modifiers,
+                redirect,
                 prompt,
                 check,
                 roll,
@@ -90,6 +106,12 @@ impl Face {
                 check: check.clone(),
                 roll: *roll,
                 who: who.unwrap_or(Who::You),
+                who_rooms: who_rooms.clone(),
+                dice_modifiers: dice_modifiers
+                    .iter()
+                    .map(|modifier| (modifier.room.clone(), modifier.dice))
+                    .collect(),
+                redirect: *redirect,
                 outcomes: outcomes.clone(),
                 effects: effects.clone(),
                 fixture: fixture.clone(),
@@ -106,10 +128,26 @@ impl Face {
                 outcomes,
                 effects,
                 ..
+            }
+            | Card::Omen {
+                id,
+                name,
+                text,
+                use_,
+                check,
+                roll,
+                outcomes,
+                effects,
+                ..
             } => {
+                let banner = if matches!(card, Card::Omen { .. }) {
+                    Banner::Omen
+                } else {
+                    Banner::Item
+                };
                 let face = Self {
                     icon: Some(id.clone()),
-                    ..Self::blank(Banner::Item, name, text)
+                    ..Self::blank(banner, name, text)
                 };
                 if *use_ == ItemUse::Pickup {
                     Self {
@@ -137,7 +175,15 @@ impl Face {
             roll: item.roll,
             outcomes: item.outcomes.clone(),
             effects: item.effects.clone(),
-            ..Self::blank(Banner::Item, &item.name, &item.text)
+            ..Self::blank(
+                if item.omen {
+                    Banner::Omen
+                } else {
+                    Banner::Item
+                },
+                &item.name,
+                &item.text,
+            )
         }
     }
 }
@@ -153,23 +199,52 @@ pub fn fixture_face(name: &str, text: &str, fixture: &Fixture) -> Face {
     }
 }
 
+/// What an attack comes to for the one hurt by it: a face that takes `effects`.
+pub fn combat_face(name: &str, text: &str, effects: Vec<Effect>) -> Face {
+    Face {
+        effects,
+        ..Face::blank(Banner::Attack, name, text)
+    }
+}
+
+/// A roll of one stat for the one it is made for, with what each total comes to.
+pub fn check_face(name: &str, text: &str, stat: Stat, outcomes: Vec<Outcome>) -> Face {
+    Face {
+        check: vec![stat],
+        outcomes,
+        ..Face::blank(Banner::Attack, name, text)
+    }
+}
+
 /// The check to shake off a condition.
 pub fn condition_face(name: &str, text: &str, condition: &Condition) -> Face {
-    Face {
-        check: vec![condition.check],
-        outcomes: vec![
-            Outcome {
-                at_least: condition.at_least,
-                effects: vec![Effect::Cure],
-                text: None,
-            },
-            Outcome {
-                at_least: 0,
-                effects: condition.each_turn.clone(),
-                text: None,
-            },
-        ],
-        ..Face::blank(Banner::Condition, name, text)
+    // A condition others can free the holder from is shaken off by the holder's own try
+    // at the same roll.
+    let rolled = condition.check.zip(condition.at_least).or_else(|| {
+        let freeing = condition.freeable_by_others.as_ref()?;
+        Some((freeing.check, freeing.at_least))
+    });
+    match rolled {
+        Some((check, at_least)) => Face {
+            check: vec![check],
+            outcomes: vec![
+                Outcome {
+                    at_least,
+                    effects: vec![Effect::Cure],
+                    text: None,
+                },
+                Outcome {
+                    at_least: 0,
+                    effects: condition.each_turn.clone(),
+                    text: None,
+                },
+            ],
+            ..Face::blank(Banner::Condition, name, text)
+        },
+        None => Face {
+            effects: condition.each_turn.clone(),
+            ..Face::blank(Banner::Condition, name, text)
+        },
     }
 }
 

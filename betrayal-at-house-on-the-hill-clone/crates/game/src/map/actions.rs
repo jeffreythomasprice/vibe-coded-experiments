@@ -1,0 +1,165 @@
+//! The screen's side of what an explorer does besides moving: attacking, declining a card as
+//! the traitor, helping someone free themselves, taking a link between rooms, picking things
+//! up from a pile, and giving an item to someone. Each is a button; what asks a question
+//! (whom to attack, whom to give to) shows its answers as buttons in the same column.
+
+use camera::Rect;
+use glam::{Vec2, vec2};
+
+use super::Map;
+use crate::ui::layout;
+
+/// One thing a button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    Attack,
+    /// The hidden traitor turns their token over.
+    RevealTraitor,
+    /// Exchange secret tokens with this explorer.
+    Exchange(usize),
+    /// The traitor chooses not to be affected by the open card.
+    Decline,
+    /// Try to free this explorer (a place in the party) from this condition.
+    Help(usize, u32),
+    /// Take the link at this place.
+    Link(usize),
+    /// Pick up this place of the pile in the room.
+    Take(usize),
+    /// An answer to the attack being made.
+    Choose(usize),
+    /// Give the item being given to this explorer.
+    GiveTo(usize),
+    /// Back out of the question being asked.
+    Back,
+}
+
+const ROW: f32 = 22.0;
+const WIDTH: f32 = 160.0;
+
+impl Map {
+    /// The question being asked in the button column, if one is.
+    pub(crate) fn question(&self) -> Option<String> {
+        if let Some(attacking) = &self.game.attacking {
+            return Some(attacking.prompt.clone());
+        }
+        let serial = self.giving?;
+        let item = self
+            .game
+            .party
+            .get(self.game.active)?
+            .inventory
+            .get(serial)?;
+        Some(format!("Give the {} to whom?", item.name))
+    }
+
+    /// The buttons for what the active character can do, in UI units, under those for what
+    /// the room lets them do.
+    pub(crate) fn action_buttons(&self, viewport: Vec2) -> Vec<(Action, String, Rect)> {
+        let above = self.end_turn_button(viewport);
+        let used = self.fixture_buttons(viewport).len();
+        let mut wanted: Vec<(Action, String)> = Vec::new();
+        if let Some(attacking) = &self.game.attacking {
+            wanted.extend(
+                attacking
+                    .labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| (Action::Choose(i), label.clone())),
+            );
+        } else if self.giving.is_some() {
+            wanted.extend(
+                self.game
+                    .people_here()
+                    .into_iter()
+                    .map(|index| (Action::GiveTo(index), self.game.party[index].name.clone())),
+            );
+            wanted.push((Action::Back, "Never mind".to_owned()));
+        } else if self.game.can_decline() {
+            wanted.push((Action::Decline, "Ignore it".to_owned()));
+        } else if self.game.card.is_none() {
+            if self.game.can_attack() {
+                wanted.push((Action::Attack, "Attack".to_owned()));
+            }
+            if self.game.can_reveal_traitor(self.game.active) {
+                wanted.push((Action::RevealTraitor, "Reveal yourself".to_owned()));
+            }
+            for index in self.game.exchange_partners() {
+                let name = &self.game.party[index].name;
+                wanted.push((Action::Exchange(index), format!("Trade tokens with {name}")));
+            }
+            if self.game.idle() {
+                for (victim, id, name) in self.game.freeable_here() {
+                    if self.game.can_free() {
+                        let who = &self.game.party[victim].name;
+                        wanted.push((Action::Help(victim, id), format!("Free {who} of {name}")));
+                    }
+                }
+                for (place, there) in self.game.links_here() {
+                    let name = self.game.links[place].name();
+                    let to = self.game.room_name(there.0, there.1);
+                    wanted.push((Action::Link(place), format!("Take the {name} to {to}")));
+                }
+                if self.game.can_pick_up() {
+                    for (place, item) in self.game.pile_here().iter().enumerate() {
+                        wanted.push((Action::Take(place), format!("Take the {}", item.name)));
+                    }
+                }
+            }
+        }
+        wanted
+            .into_iter()
+            .enumerate()
+            .map(|(i, (action, label))| {
+                let min = vec2(
+                    above.max.x - WIDTH,
+                    above.max.y + 6.0 + (used + i) as f32 * ROW,
+                );
+                (action, label, layout::rect(min, vec2(WIDTH, ROW - 4.0)))
+            })
+            .collect()
+    }
+
+    /// Does what a button asks.
+    pub(super) fn do_action(&mut self, action: Action, rng: &mut fastrand::Rng) {
+        match action {
+            Action::Attack => self.game.begin_attack(),
+            Action::Decline => self.game.decline_card(rng),
+            Action::RevealTraitor => {
+                if let Err(refused) = self.game.reveal_traitor(self.game.active) {
+                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
+                }
+            }
+            Action::Exchange(index) => {
+                if let Err(refused) = self.game.exchange_tokens(index, rng) {
+                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
+                }
+            }
+            Action::Help(victim, id) => self.game.free_other(victim, id, rng),
+            Action::Link(place) => self.game.take_link(place, rng),
+            Action::Take(place) => {
+                if let Err(refused) = self.game.pick_up(&[place]) {
+                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
+                }
+            }
+            Action::Choose(place) => self.game.attack_choose(place, rng),
+            Action::GiveTo(index) => {
+                if let Some(serial) = self.giving.take()
+                    && let Err(refused) = self.game.give_item(serial, index)
+                {
+                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
+                }
+            }
+            Action::Back => self.giving = None,
+        }
+        self.apply_events();
+    }
+
+    /// Whether the cursor is on one of the action buttons, and which.
+    pub(super) fn action_at(&self, cursor: Vec2, viewport: Vec2) -> Option<Action> {
+        let at = cursor / crate::ui::ui_scale(viewport);
+        self.action_buttons(viewport)
+            .into_iter()
+            .find(|(_, _, rect)| crate::ui::contains(*rect, at))
+            .map(|(action, ..)| action)
+    }
+}

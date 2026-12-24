@@ -11,3 +11,38 @@ pub fn roll(count: u32, rng: &mut fastrand::Rng) -> Vec<u8> {
 pub fn total(faces: &[u8]) -> u32 {
     faces.iter().map(|&face| u32::from(face)).sum()
 }
+
+/// "(maximum of 8 dice)", printed on every card that adds dice.
+pub const MAX_DICE: u32 = 8;
+
+/// How many dice to roll.
+///
+/// More dice can never go over [`MAX_DICE`], unless the base already does. Fewer dice
+/// never go below one ("minimum of 1"), unless the base already does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pool {
+    pub base: u32,
+    /// The sum of all the additions and subtractions.
+    pub change: i32,
+}
+
+impl Pool {
+    pub fn new(base: u32) -> Self {
+        Self { base, change: 0 }
+    }
+
+    pub fn with(mut self, change: i32) -> Self {
+        self.change += change;
+        self
+    }
+
+    pub fn dice(self) -> u32 {
+        let wanted = i64::from(self.base) + i64::from(self.change);
+        let wanted = u32::try_from(wanted.max(0)).unwrap_or(u32::MAX);
+        if self.change < 0 {
+            wanted.max(self.base.min(1))
+        } else {
+            wanted.min(self.base.max(MAX_DICE))
+        }
+    }
+}

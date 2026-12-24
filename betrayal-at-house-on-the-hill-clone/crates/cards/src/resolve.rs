@@ -2,20 +2,122 @@
 
 use std::collections::VecDeque;
 
-use data::{Area, CardKind, Condition, DamageKind, Destination, Effect, Fixture, ItemUse, Stat};
-use stats::{Stats, damaged};
+use data::{
+    Area, CardKind, Condition, DamageKind, Destination, Effect, Fixture, ItemUse, LinkKind, LinkTo,
+    Other, Outcome, Pulled, RaiseTarget, RollAid, RollAidDice, RollKind, StackKind, Stat, Test,
+};
+use stats::{Stats, damaged, kind_of};
 
+use crate::inventory::{AidOffer, MOST_DICE};
 use crate::{Face, Inventory, Item, describe, dice};
 
 /// One of those a card can act on.
 pub struct Holder<'a> {
     pub stats: &'a mut Stats,
     pub inventory: &'a mut Inventory,
+    /// Whether a stat that runs out kills. Before the haunt, "no trait can go below its
+    /// lowest number" and nobody dies. It also says that the haunt has started.
+    pub lethal: bool,
 }
 
-/// Where the characters are kept, by number.
+impl Holder<'_> {
+    /// Moves a stat up or down its track. Down, it stops at the lowest value unless the
+    /// holder can die.
+    pub fn shift(&mut self, stat: Stat, delta: i32) {
+        let track = self.stats.get_mut(stat);
+        if self.lethal || delta >= 0 {
+            track.adjust(delta);
+        } else {
+            track.adjust_alive(delta);
+        }
+    }
+}
+
+/// Where the characters are kept, by number. Everything but [`Table::holder`] says how the
+/// characters stand to each other, which effects that reach others need; the defaults say
+/// nothing is known, and those effects do nothing.
 pub trait Table {
     fn holder(&mut self, member: usize) -> Option<Holder<'_>>;
+
+    /// How many seats there are.
+    fn len(&self) -> usize {
+        0
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// What the explorer is called.
+    fn label(&self, member: usize) -> String {
+        format!("Explorer {}", member + 1)
+    }
+
+    /// The other living explorers in the same room.
+    fn here(&self, _member: usize) -> Vec<usize> {
+        Vec::new()
+    }
+
+    /// The nearest other living explorer, by rooms to walk.
+    fn nearest(&self, _member: usize) -> Option<usize> {
+        None
+    }
+
+    /// The next living explorer to the left, and to the right, at the table.
+    fn left_of(&self, _member: usize) -> Option<usize> {
+        None
+    }
+
+    fn right_of(&self, _member: usize) -> Option<usize> {
+        None
+    }
+
+    /// The next living explorer to the left who holds an item card (not an omen).
+    fn next_left_with_item(&self, _member: usize) -> Option<usize> {
+        None
+    }
+
+    /// Every living explorer.
+    fn everyone(&self) -> Vec<usize> {
+        Vec::new()
+    }
+
+    /// The id of the room the explorer is in.
+    fn room_id(&self, _member: usize) -> Option<String> {
+        None
+    }
+
+    /// The symbol on the room the explorer is in.
+    fn room_symbol(&self, _member: usize) -> Option<CardKind> {
+        None
+    }
+
+    /// Whether the room has been found.
+    fn room_found(&self, _room: &str) -> bool {
+        false
+    }
+
+    /// How many omens have been revealed.
+    fn omens_revealed(&self) -> u32 {
+        0
+    }
+
+    /// The floor the explorer is on.
+    fn area_of(&self, _member: usize) -> Option<Area> {
+        None
+    }
+
+    /// What the tokens in the member's room do to the dice of their rolls.
+    fn dice_mods(&self, _member: usize) -> Vec<DiceMod> {
+        Vec::new()
+    }
+}
+
+/// What a token in a room does to the dice of the rolls of one who is in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiceMod {
+    pub kinds: Vec<RollKind>,
+    pub dice: i32,
 }
 
 /// Something the players pick on the map.
@@ -24,6 +126,8 @@ pub enum Target {
     /// A placed room to move to, on this board or else the member's own. With `optional`
     /// it can be given up on.
     Room { area: Option<Area>, optional: bool },
+    /// A placed room on any floor.
+    AnyRoom,
     /// A place on this board for a room that has been drawn, to fall into.
     NewRoom(Area),
     /// A blocked doorway to open.
@@ -44,9 +148,11 @@ pub enum Step {
         stat: Option<Stat>,
         dice: u32,
     },
-    /// Whether to keep the roll, or to use `with` to roll again.
-    Reroll {
-        with: String,
+    /// One of several things, each with a label to put on its button. This asks about
+    /// options, explorers, items, aids to a roll and numbers.
+    Choose {
+        prompt: String,
+        options: Vec<String>,
     },
     /// Which stat to move by `amount`.
     PickStat {
@@ -70,8 +176,8 @@ pub enum Answer {
     Decline,
     Stat(Stat),
     Roll,
-    Keep,
-    Reroll,
+    /// The place of one of the options of a [`Step::Choose`].
+    Option(usize),
     /// The share of the first stat.
     Split(u32),
     /// The target was picked and dealt with.
@@ -80,6 +186,16 @@ pub enum Answer {
     Cancel,
     /// There is nothing to pick, so what was to be done with it is skipped.
     Nowhere,
+    /// The traitor chooses not to be affected, after reading the card but before any roll.
+    Ignore,
+}
+
+/// What a stack operation does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackOp {
+    Peek,
+    Arrange,
+    Search,
 }
 
 /// Something a card does that is the caller's to carry out.
@@ -102,6 +218,51 @@ pub enum CommandKind {
     StopMoving,
     /// To the room with this id, if it is in the house.
     MoveToRoom(String),
+    /// The explorer must attack someone near, if they can.
+    MustAttack,
+    /// Into a room next to this one that can be walked to.
+    MoveAdjacent,
+    /// Another explorer in the room into an adjacent room.
+    MoveOtherAdjacent,
+    /// To the room of an explorer who is not the traitor.
+    MoveToExplorer,
+    /// To one of these rooms that is in the house.
+    MoveToAnyOf(Vec<String>),
+    PullCloser(Pulled),
+    /// Put this room in the house, searching the stack for it, and move there.
+    PlaceRoom(String),
+    /// Draw tiles until one is for the floor (the explorer's own if `None`), place it and
+    /// move there.
+    DrawRoomUntil(Option<Area>),
+    PlaceNextRoom,
+    AddLink {
+        kind: LinkKind,
+        to: LinkTo,
+    },
+    CrossLink(LinkKind),
+    Stack {
+        op: StackOp,
+        stack: StackKind,
+        count: u32,
+    },
+    /// An item card goes back on the stack, shuffled in.
+    ReturnToDeck(String),
+    /// An item is left in the room with this id.
+    DropItem {
+        item: String,
+        room: String,
+    },
+    PlaceToken(String),
+    RemoveToken(String),
+    UseToken(String),
+    /// Everyone with this stat in the room or an adjacent one rolls it.
+    AreaRoll {
+        stat: Stat,
+        adjacent: bool,
+        outcomes: Vec<Outcome>,
+    },
+    /// A scripted effect the game looks up by id.
+    Script(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +281,87 @@ pub struct Rolled {
     pub outcome: Option<usize>,
 }
 
+/// What a throw of the dice is for.
+#[derive(Debug, Clone)]
+enum Purpose {
+    /// The face's own chart.
+    Chart,
+    /// A chart inside an effect.
+    Nested(Vec<Outcome>),
+    /// One of the rolls of `roll_each_trait`.
+    Each,
+    /// Defending against an attack of this strength.
+    Defend { strength: u32, stat: Stat },
+    /// A roll against the number of omens revealed.
+    Branch {
+        then: Vec<Effect>,
+        else_: Vec<Effect>,
+    },
+    /// A total to write down.
+    Store,
+}
+
+/// The state of `roll_each_trait`.
+#[derive(Debug, Clone)]
+struct Each {
+    remaining: VecDeque<Stat>,
+    at_least: u32,
+    fail: Vec<Effect>,
+    all_pass: Vec<Effect>,
+    passed: bool,
+}
+
+/// What to do with the answer to a [`Step::Choose`].
+#[derive(Debug, Clone)]
+enum Then {
+    /// Before a roll: use one of these, write-down number or roll.
+    PreRoll {
+        offers: Vec<AidOffer>,
+        stored: bool,
+    },
+    /// After a roll: use one of these or keep it.
+    PostRoll(Vec<AidOffer>),
+    /// A number from 0 to 8 for a roll.
+    Call,
+    Either(Vec<Vec<Effect>>),
+    LowerOther(Vec<Stat>),
+    Raise {
+        members: Vec<usize>,
+        stats: Vec<Stat>,
+        max: Option<u32>,
+    },
+    ReturnItem(Vec<u32>),
+    Give {
+        serials: Vec<u32>,
+        to: usize,
+    },
+    Victim(Vec<usize>),
+    Steal {
+        victim: usize,
+        serials: Vec<u32>,
+    },
+    DropItem {
+        serials: Vec<u32>,
+        room: String,
+    },
+    /// Mental damage of this amount, as it is or as physical (the Skull).
+    Skull(u32),
+}
+
+/// One thing still to do, to one member.
+#[derive(Debug, Clone)]
+struct Todo {
+    who: usize,
+    job: Job,
+}
+
+#[derive(Debug, Clone)]
+enum Job {
+    Do(Effect),
+    /// The next roll of `roll_each_trait`, or its end.
+    Each,
+}
+
 /// One face being carried out for one or more members in turn.
 #[derive(Debug, Clone)]
 pub struct Resolution {
@@ -127,11 +369,22 @@ pub struct Resolution {
     /// The one being resolved for is at the front.
     members: VecDeque<usize>,
     step: Step,
-    /// Still to happen to the one at the front.
-    effects: VecDeque<Effect>,
+    /// Still to happen.
+    effects: VecDeque<Todo>,
+    /// Who the effect being carried out is for: the member at the front, or someone else
+    /// that an effect reaches.
+    acting: usize,
     /// The stat being checked.
     stat: Option<Stat>,
     rolled: Option<Rolled>,
+    purpose: Purpose,
+    each: Option<Each>,
+    then: Option<Then>,
+    /// More dice, and more on the result, from aids used before the roll.
+    dice_bonus: u32,
+    result_bonus: u32,
+    /// The number the dice are to show, written down or called.
+    forced: Option<u32>,
     /// The dice last thrown, and how many throws there have been.
     thrown: (u32, Vec<u8>),
     /// The held item being used.
@@ -143,6 +396,19 @@ pub struct Resolution {
     /// Whether it reached more than one member.
     shared: bool,
     cancelled: bool,
+    /// The item being used has already been thrown away.
+    spent: bool,
+    /// The dice of the present roll when no stat sets them.
+    base_dice: u32,
+}
+
+/// The faces of dice that add up to `total`, as few dice as that takes.
+fn faces_for(total: u32) -> Vec<u8> {
+    let mut faces = vec![dice::MOST; (total / 2) as usize];
+    if total % 2 == 1 {
+        faces.push(1);
+    }
+    faces
 }
 
 impl Resolution {
@@ -157,16 +423,25 @@ impl Resolution {
         let mut this = Self {
             face,
             shared: members.len() > 1,
+            acting: members.front().copied().unwrap_or(0),
             members,
             step: Step::Done,
             effects: VecDeque::new(),
             stat: None,
             rolled: None,
+            purpose: Purpose::Chart,
+            each: None,
+            then: None,
+            dice_bonus: 0,
+            result_bonus: 0,
+            forced: None,
             thrown: (0, Vec::new()),
             using: None,
             notes: Vec::new(),
             log: Vec::new(),
             cancelled: false,
+            spent: false,
+            base_dice: 0,
         };
         let mut commands = Vec::new();
         if this.face.prompt.is_some() {
@@ -185,13 +460,15 @@ impl Resolution {
         rng: &mut fastrand::Rng,
     ) -> Option<(Self, Vec<Command>)> {
         let holder = table.holder(member)?;
+        let lethal = holder.lethal;
         let item = holder
             .inventory
             .get(serial)
-            .filter(|item| item.is_usable())?;
+            .filter(|item| item.can_use_now(lethal))?;
         let face = Face::using(item);
         let (mut this, mut commands) = Self::new(face, [], table, rng);
         this.members.push_back(member);
+        this.acting = member;
         this.using = Some(serial);
         this.begin(table, rng, &mut commands);
         Some((this, commands))
@@ -217,6 +494,12 @@ impl Resolution {
     /// Whom it is being resolved for; `None` once done.
     pub fn member(&self) -> Option<usize> {
         self.members.front().copied()
+    }
+
+    /// Whom the effect now being carried out is for, which is not always the one the card
+    /// is being resolved for.
+    pub fn acting(&self) -> usize {
+        self.acting
     }
 
     pub fn rolled(&self) -> Option<&Rolled> {
@@ -250,49 +533,32 @@ impl Resolution {
         rng: &mut fastrand::Rng,
     ) -> Vec<Command> {
         let mut commands = Vec::new();
-        let Some(member) = self.member() else {
+        if self.member().is_none() {
             return commands;
-        };
+        }
         match (self.step.clone(), answer) {
             (Step::Offer, Answer::Accept) => self.begin(table, rng, &mut commands),
             (Step::Offer, Answer::Decline) => self.finish(table, &mut commands),
             (Step::ChooseStat(options), Answer::Stat(stat)) if options.contains(&stat) => {
                 self.ask_to_roll(Some(stat), table);
             }
-            (Step::Roll { stat, dice }, Answer::Roll) => {
+            (Step::Roll { dice, .. }, Answer::Roll) => {
                 self.throw(dice, rng);
-                let reroller = stat.and_then(|stat| {
-                    let holder = table.holder(member)?;
-                    Some(holder.inventory.reroller(stat)?.name.clone())
-                });
-                match reroller {
-                    Some(with) => self.step = Step::Reroll { with },
-                    None => self.apply_outcome(table, rng, &mut commands),
-                }
+                self.after_throw(table, rng, &mut commands);
             }
-            (Step::Reroll { .. }, Answer::Keep) => self.apply_outcome(table, rng, &mut commands),
-            (Step::Reroll { .. }, Answer::Reroll) => {
-                let again = self.stat.is_some_and(|stat| {
-                    table
-                        .holder(member)
-                        .is_some_and(|holder| holder.inventory.use_reroll(stat))
-                });
-                if again {
-                    let count = self.thrown.1.len() as u32;
-                    self.throw(count, rng);
-                }
-                self.apply_outcome(table, rng, &mut commands);
+            (Step::Choose { options, .. }, Answer::Option(chosen)) if chosen < options.len() => {
+                self.chosen(chosen, table, rng, &mut commands);
             }
             (Step::PickStat { options, amount }, Answer::Stat(stat)) if options.contains(&stat) => {
-                if let Some(holder) = table.holder(member) {
-                    holder.stats.get_mut(stat).adjust(amount);
+                if let Some(mut holder) = table.holder(self.acting) {
+                    holder.shift(stat, amount);
                 }
                 self.run(table, rng, &mut commands);
             }
             (Step::Split { amount, stats, .. }, Answer::Split(first)) if first <= amount => {
-                if let Some(holder) = table.holder(member) {
+                if let Some(mut holder) = table.holder(self.acting) {
                     for (stat, share) in stats.into_iter().zip([first, amount - first]) {
-                        holder.stats.get_mut(stat).adjust(-(share as i32));
+                        holder.shift(stat, -(share as i32));
                     }
                 }
                 self.run(table, rng, &mut commands);
@@ -310,6 +576,11 @@ impl Resolution {
             (Step::Target(_), Answer::Nowhere) => {
                 self.notes.push("Nowhere for it to go".to_owned());
                 self.run(table, rng, &mut commands);
+            }
+            (step, Answer::Ignore) if self.thrown.0 == 0 && step != Step::Done => {
+                self.cancelled = true;
+                self.effects.clear();
+                self.finish(table, &mut commands);
             }
             (Step::Target(_), Answer::Cancel) => {
                 self.cancelled = true;
@@ -332,9 +603,22 @@ impl Resolution {
             self.step = Step::Done;
             return;
         };
+        self.acting = member;
+        self.effects.clear();
+        self.stat = None;
         match self.face.check[..] {
             [] if self.face.roll.is_none() => {
-                self.effects = self.face.effects.clone().into();
+                let gained = self.face.item.as_ref().map(|item| item.on_gain.clone());
+                let all = gained
+                    .into_iter()
+                    .flatten()
+                    .chain(self.face.effects.clone());
+                self.effects = all
+                    .map(|effect| Todo {
+                        who: member,
+                        job: Job::Do(effect),
+                    })
+                    .collect();
                 self.leave_behind(member, table, commands);
                 self.run(table, rng, commands);
             }
@@ -350,7 +634,9 @@ impl Resolution {
             let kind = CommandKind::AddFixture(fixture.clone());
             commands.push(Command { member, kind });
         }
-        if let Some(condition) = &self.face.condition {
+        if let Some(condition) = &self.face.condition
+            && self.face.outcomes.is_empty()
+        {
             let kind = CommandKind::AddCondition(condition.clone());
             commands.push(Command { member, kind });
         }
@@ -361,40 +647,585 @@ impl Resolution {
         }
     }
 
-    fn ask_to_roll(&mut self, stat: Option<Stat>, table: &mut impl Table) {
-        self.stat = stat;
-        let holder = self.member().and_then(|member| table.holder(member));
-        let dice = match (stat, holder) {
-            (Some(stat), Some(holder)) => {
-                let value = holder.stats.get(stat).value().unwrap_or(0);
-                value + holder.inventory.extra_dice(stat)
-            }
-            _ => self.face.roll.unwrap_or(0),
-        };
-        self.step = Step::Roll { stat, dice };
+    /// What kinds of roll the present one is.
+    fn kinds(&self) -> Vec<RollKind> {
+        let mut kinds = Vec::new();
+        if self.stat.is_some() {
+            kinds.push(RollKind::Trait);
+        }
+        if matches!(self.purpose, Purpose::Defend { .. }) {
+            kinds.push(RollKind::Combat);
+        }
+        if self.face.banner == crate::Banner::Event {
+            kinds.push(RollKind::Event);
+        }
+        kinds
     }
 
-    fn throw(&mut self, count: u32, rng: &mut fastrand::Rng) {
-        self.thrown = (self.thrown.0 + 1, dice::roll(count, rng));
-        let total = dice::total(&self.thrown.1);
-        let outcomes = &self.face.outcomes;
-        self.rolled = self.member().map(|member| Rolled {
-            member,
-            faces: self.thrown.1.clone(),
-            outcome: outcomes.iter().position(|row| total >= row.at_least),
+    /// How many dice the present roll is, counting everything that adds to or takes from
+    /// them. `base` is the number rolled when no stat is.
+    fn dice_now(&self, base: u32, table: &mut impl Table) -> u32 {
+        let member = self.acting;
+        let kinds = self.kinds();
+        let kind = if kinds.contains(&RollKind::Event) {
+            RollKind::Event
+        } else {
+            RollKind::Trait
+        };
+        let room = table.room_id(member);
+        let modifier: i32 = self
+            .face
+            .dice_modifiers
+            .iter()
+            .filter(|(id, _)| room.as_deref() == Some(id.as_str()))
+            .map(|(_, dice)| dice)
+            .sum();
+        let holder = table.holder(member);
+        let (value, extra) = match (self.stat, holder) {
+            (Some(stat), Some(holder)) => (
+                holder.stats.get(stat).value().unwrap_or(0),
+                holder.inventory.extra_dice(stat, kind),
+            ),
+            _ => (base, 0),
+        };
+        let tokens: i32 = table
+            .dice_mods(member)
+            .iter()
+            .filter(|each| each.kinds.iter().any(|wanted| kinds.contains(wanted)))
+            .map(|each| each.dice)
+            .sum();
+        let change = modifier + tokens + extra as i32 + self.dice_bonus as i32;
+        crate::dice::Pool::new(value).with(change).dice()
+    }
+
+    fn ask_to_roll(&mut self, stat: Option<Stat>, table: &mut impl Table) {
+        self.stat = stat;
+        self.purpose = Purpose::Chart;
+        let base = self.face.roll.unwrap_or(0);
+        self.offer_roll(base, table);
+    }
+
+    /// Asks for the roll, after offering what can be used before it.
+    fn offer_roll(&mut self, base: u32, table: &mut impl Table) {
+        self.dice_bonus = 0;
+        self.result_bonus = 0;
+        self.forced = None;
+        self.base_dice = base;
+        self.reoffer(table);
+    }
+
+    /// The step before a roll: the aids that can be used first, or else the roll itself.
+    fn reoffer(&mut self, table: &mut impl Table) {
+        let dice = self.dice_now(self.base_dice, table);
+        let kinds = self.kinds();
+        let member = self.acting;
+        let (offers, stored) = match table.holder(member) {
+            Some(holder) => (
+                holder.inventory.aids(&kinds, true),
+                holder.inventory.stored().filter(|_| self.forced.is_none()),
+            ),
+            None => (Vec::new(), None),
+        };
+        if offers.is_empty() && stored.is_none() {
+            self.step = Step::Roll {
+                stat: self.stat,
+                dice,
+            };
+            return;
+        }
+        let mut options: Vec<String> = offers.iter().map(AidOffer::label).collect();
+        if let Some(total) = stored {
+            options.push(format!("Use the number you wrote down ({total})"));
+        }
+        options.push(format!("Roll {dice} dice"));
+        self.step = Step::Choose {
+            prompt: "Use something before you roll?".to_owned(),
+            options,
+        };
+        self.then = Some(Then::PreRoll {
+            offers,
+            stored: stored.is_some(),
         });
     }
 
+    fn throw(&mut self, count: u32, rng: &mut fastrand::Rng) {
+        let faces = match self.forced.take() {
+            Some(total) => faces_for(total.min(2 * count)),
+            None => dice::roll(count, rng),
+        };
+        self.set_faces(faces);
+    }
+
+    fn set_faces(&mut self, faces: Vec<u8>) {
+        self.thrown = (self.thrown.0 + 1, faces);
+        self.refresh_rolled();
+    }
+
+    /// The total of the roll, counting what was added to the result.
+    fn total(&self) -> u32 {
+        dice::total(&self.thrown.1) + self.result_bonus
+    }
+
+    fn refresh_rolled(&mut self) {
+        let total = self.total();
+        let outcomes = match &self.purpose {
+            Purpose::Chart => &self.face.outcomes,
+            Purpose::Nested(outcomes) => outcomes,
+            _ => &Vec::new(),
+        };
+        let outcome = outcomes.iter().position(|row| total >= row.at_least);
+        self.rolled = Some(Rolled {
+            member: self.acting,
+            faces: self.thrown.1.clone(),
+            outcome,
+        });
+    }
+
+    /// After dice are thrown: offers what can be used on the result, or goes on.
+    fn after_throw(
+        &mut self,
+        table: &mut impl Table,
+        rng: &mut fastrand::Rng,
+        commands: &mut Vec<Command>,
+    ) {
+        let kinds = self.kinds();
+        let offers = table
+            .holder(self.acting)
+            .map(|holder| holder.inventory.aids(&kinds, false))
+            .unwrap_or_default();
+        if offers.is_empty() {
+            self.apply_outcome(table, rng, commands);
+            return;
+        }
+        let mut options: Vec<String> = offers.iter().map(AidOffer::label).collect();
+        options.push("Keep the roll".to_owned());
+        self.step = Step::Choose {
+            prompt: "Use something on the roll?".to_owned(),
+            options,
+        };
+        self.then = Some(Then::PostRoll(offers));
+    }
+
+    /// Takes the choice made at a [`Step::Choose`].
+    fn chosen(
+        &mut self,
+        chosen: usize,
+        table: &mut impl Table,
+        rng: &mut fastrand::Rng,
+        commands: &mut Vec<Command>,
+    ) {
+        let member = self.acting;
+        let Some(then) = self.then.take() else {
+            return;
+        };
+        match then {
+            Then::PreRoll { offers, stored } => {
+                if let Some(offer) = offers.get(chosen) {
+                    self.use_aid(offer.clone(), table, commands);
+                    self.reoffer(table);
+                } else if stored && chosen == offers.len() {
+                    let total = table
+                        .holder(member)
+                        .and_then(|holder| holder.inventory.take_stored());
+                    self.forced = total;
+                    self.reoffer(table);
+                } else {
+                    let dice = self.dice_now(self.base_dice, table);
+                    self.step = Step::Roll {
+                        stat: self.stat,
+                        dice,
+                    };
+                }
+            }
+            Then::PostRoll(offers) => match offers.get(chosen) {
+                None => self.apply_outcome(table, rng, commands),
+                Some(offer) => {
+                    self.use_aid(offer.clone(), table, commands);
+                    match &offer.aid {
+                        RollAid::Reroll { dice, .. } => {
+                            let mut faces = self.thrown.1.clone();
+                            let rerolled: Vec<usize> = match dice {
+                                RollAidDice::One => faces
+                                    .iter()
+                                    .enumerate()
+                                    .min_by_key(|&(_, &face)| face)
+                                    .map(|(place, _)| place)
+                                    .into_iter()
+                                    .collect(),
+                                RollAidDice::Any => faces
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|&(_, &face)| face == 0)
+                                    .map(|(place, _)| place)
+                                    .collect(),
+                            };
+                            for place in rerolled {
+                                if let Some(face) = faces.get_mut(place) {
+                                    *face = rng.u8(0..=dice::MOST);
+                                }
+                            }
+                            self.set_faces(faces);
+                            self.after_throw(table, rng, commands);
+                        }
+                        RollAid::CallNumber { .. } => {
+                            self.step = Step::Choose {
+                                prompt: "Call a number".to_owned(),
+                                options: (0..=MOST_DICE).map(|n| n.to_string()).collect(),
+                            };
+                            self.then = Some(Then::Call);
+                        }
+                        _ => self.after_throw(table, rng, commands),
+                    }
+                }
+            },
+            Then::Call => {
+                self.result_bonus = 0;
+                self.set_faces(faces_for(chosen as u32));
+                self.apply_outcome(table, rng, commands);
+            }
+            Then::Either(branches) => {
+                if let Some(effects) = branches.into_iter().nth(chosen) {
+                    self.push_effects(member, effects);
+                }
+                self.run(table, rng, commands);
+            }
+            Then::LowerOther(stats) => {
+                if let (Some(stat), Some(holder)) =
+                    (stats.get(chosen).copied(), table.holder(member))
+                {
+                    holder.stats.get_mut(stat).to_lowest();
+                }
+                self.run(table, rng, commands);
+            }
+            Then::Raise {
+                members,
+                stats,
+                max,
+            } => {
+                if let Some(&target) = members.get(chosen) {
+                    self.raise(target, &stats, max, table);
+                }
+                self.run(table, rng, commands);
+            }
+            Then::ReturnItem(serials) => {
+                if let (Some(&serial), Some(holder)) = (serials.get(chosen), table.holder(member))
+                    && let Some(item) = holder.inventory.remove(serial, holder.stats)
+                {
+                    self.notes.push(format!("Put back: {}", item.name));
+                    commands.push(Command {
+                        member,
+                        kind: CommandKind::ReturnToDeck(item.id),
+                    });
+                }
+                self.run(table, rng, commands);
+            }
+            Then::Give { serials, to } => {
+                if let Some(&serial) = serials.get(chosen) {
+                    self.transfer(member, to, serial, table);
+                }
+                self.run(table, rng, commands);
+            }
+            Then::Victim(victims) => {
+                if let Some(&victim) = victims.get(chosen) {
+                    let items: Vec<(u32, String)> = table
+                        .holder(victim)
+                        .map(|holder| {
+                            holder
+                                .inventory
+                                .items()
+                                .iter()
+                                .filter(|item| item.stealable)
+                                .map(|item| (item.serial(), item.name.clone()))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    self.step = Step::Choose {
+                        prompt: format!("Take which of {}'s items?", table.label(victim)),
+                        options: items.iter().map(|(_, name)| name.clone()).collect(),
+                    };
+                    self.then = Some(Then::Steal {
+                        victim,
+                        serials: items.into_iter().map(|(serial, _)| serial).collect(),
+                    });
+                } else {
+                    self.run(table, rng, commands);
+                }
+            }
+            Then::Steal { victim, serials } => {
+                if let Some(&serial) = serials.get(chosen) {
+                    let penalty = table
+                        .holder(victim)
+                        .and_then(|holder| holder.inventory.get(serial))
+                        .map(|item| item.steal_penalty.clone())
+                        .unwrap_or_default();
+                    self.transfer(victim, member, serial, table);
+                    self.push_effects(victim, penalty);
+                }
+                self.run(table, rng, commands);
+            }
+            Then::DropItem { serials, room } => {
+                if let (Some(&serial), Some(holder)) = (serials.get(chosen), table.holder(member))
+                    && let Some(item) = holder.inventory.lose(serial, holder.stats)
+                {
+                    self.notes.push(format!("Dropped: {}", item.name));
+                    commands.push(Command {
+                        member,
+                        kind: CommandKind::DropItem {
+                            item: item.id,
+                            room,
+                        },
+                    });
+                }
+                self.run(table, rng, commands);
+            }
+            Then::Skull(amount) => {
+                let kind = if chosen == 0 {
+                    DamageKind::Mental
+                } else {
+                    DamageKind::Physical
+                };
+                if !self.deal(kind, amount, table, false) {
+                    self.run(table, rng, commands);
+                }
+            }
+        }
+    }
+
+    /// Uses up an aid: what it costs, its once a turn, its discard.
+    fn use_aid(&mut self, offer: AidOffer, table: &mut impl Table, commands: &mut Vec<Command>) {
+        let member = self.acting;
+        let discard = table
+            .holder(member)
+            .map(|holder| holder.inventory.use_aid(offer.serial, offer.index))
+            .unwrap_or(false);
+        match &offer.aid {
+            RollAid::AddToResult { amount, .. } => self.result_bonus += amount,
+            RollAid::AddDice { count, cost, .. } => {
+                self.dice_bonus += count;
+                for effect in cost {
+                    match effect {
+                        Effect::Gain { stat, amount } => {
+                            if let Some(mut holder) = table.holder(member) {
+                                holder.shift(*stat, *amount as i32);
+                            }
+                        }
+                        Effect::Lose { stat, amount } => {
+                            if let Some(mut holder) = table.holder(member) {
+                                holder.shift(*stat, -(*amount as i32));
+                            }
+                        }
+                        _ => tracing::warn!(?effect, "a roll aid cost that is not a stat change"),
+                    }
+                }
+            }
+            RollAid::CallNumber { .. } | RollAid::Reroll { .. } => {}
+        }
+        self.notes.push(format!("Used {}", offer.name));
+        if discard
+            && let Some(holder) = table.holder(member)
+            && let Some(item) = holder.inventory.remove(offer.serial, holder.stats)
+        {
+            if self.using == Some(offer.serial) {
+                self.spent = true;
+            }
+            commands.push(Command {
+                member,
+                kind: CommandKind::Discard(item.id),
+            });
+        }
+    }
+
+    /// Moves an item from one explorer to another.
+    fn transfer(&mut self, from: usize, to: usize, serial: u32, table: &mut impl Table) {
+        let item = table
+            .holder(from)
+            .and_then(|holder| holder.inventory.remove(serial, holder.stats));
+        if let Some(item) = item {
+            self.notes.push(format!(
+                "{} goes from {} to {}",
+                item.name,
+                table.label(from),
+                table.label(to)
+            ));
+            if let Some(holder) = table.holder(to) {
+                holder.inventory.add(item, holder.stats);
+            }
+        }
+    }
+
+    /// Reads the roll that was thrown for what it was for.
     fn apply_outcome(
         &mut self,
         table: &mut impl Table,
         rng: &mut fastrand::Rng,
         commands: &mut Vec<Command>,
     ) {
-        let row = self.rolled.as_ref().and_then(|rolled| rolled.outcome);
-        let row = row.and_then(|row| self.face.outcomes.get(row));
-        self.effects = row.map_or_else(VecDeque::new, |row| row.effects.clone().into());
+        let member = self.acting;
+        let total = self.total();
+        match std::mem::replace(&mut self.purpose, Purpose::Chart) {
+            Purpose::Chart => {
+                let row = self.rolled.as_ref().and_then(|rolled| rolled.outcome);
+                let row = row.and_then(|row| self.face.outcomes.get(row));
+                let effects = row.map(|row| row.effects.clone()).unwrap_or_default();
+                self.effects.clear();
+                self.push_effects(member, effects);
+            }
+            Purpose::Nested(outcomes) => {
+                let row = outcomes.iter().find(|row| total >= row.at_least);
+                let effects = row.map(|row| row.effects.clone()).unwrap_or_default();
+                self.push_effects(member, effects);
+            }
+            Purpose::Each => {
+                if let Some(each) = &mut self.each {
+                    let mut jobs: Vec<Job> = Vec::new();
+                    if total < each.at_least {
+                        each.passed = false;
+                        jobs.extend(each.fail.iter().cloned().map(Job::Do));
+                    }
+                    jobs.push(Job::Each);
+                    for job in jobs.into_iter().rev() {
+                        self.effects.push_front(Todo { who: member, job });
+                    }
+                }
+            }
+            Purpose::Defend { strength, stat } => {
+                let attack = dice::roll(strength, rng);
+                let attack_total = dice::total(&attack);
+                self.notes
+                    .push(format!("Attack rolled {attack_total}; you rolled {total}"));
+                if attack_total > total {
+                    let kind = kind_of(stat);
+                    let effect = Effect::Damage {
+                        kind,
+                        amount: Some(attack_total - total),
+                        dice: None,
+                    };
+                    self.push_effects(member, vec![effect]);
+                }
+            }
+            Purpose::Branch { then, else_ } => {
+                let omens = table.omens_revealed();
+                let effects = if total >= omens { then } else { else_ };
+                self.notes
+                    .push(format!("Rolled {total} against {omens} omens"));
+                self.push_effects(member, effects);
+            }
+            Purpose::Store => {
+                if let Some(holder) = table.holder(member) {
+                    holder.inventory.store(total);
+                }
+                self.notes
+                    .push(format!("You write down {total} to use on a later roll"));
+            }
+        }
         self.run(table, rng, commands);
+    }
+
+    /// Puts effects for `who` ahead of whatever else is to be done.
+    fn push_effects(&mut self, who: usize, effects: Vec<Effect>) {
+        for effect in effects.into_iter().rev() {
+            self.effects.push_front(Todo {
+                who,
+                job: Job::Do(effect),
+            });
+        }
+    }
+
+    /// Raises stats of `target` that are below where they started, by at most `max`
+    /// steps in all, the most hurt first.
+    fn raise(&mut self, target: usize, stats: &[Stat], max: Option<u32>, table: &mut impl Table) {
+        let Some(holder) = table.holder(target) else {
+            return;
+        };
+        let mut left = max.unwrap_or(u32::MAX);
+        while left > 0 {
+            let worst = stats
+                .iter()
+                .copied()
+                .max_by_key(|&stat| holder.stats.get(stat).hurt());
+            match worst {
+                Some(stat) if holder.stats.get(stat).hurt() > 0 => {
+                    holder.stats.get_mut(stat).adjust(1);
+                    left -= 1;
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// Takes damage: the card's armor off it, and the Skull's choice of kind. Returns whether
+    /// there is something to wait for.
+    fn deal(
+        &mut self,
+        kind: DamageKind,
+        amount: u32,
+        table: &mut impl Table,
+        offer_skull: bool,
+    ) -> bool {
+        let member = self.acting;
+        let Some(holder) = table.holder(member) else {
+            return false;
+        };
+        let skull = kind == DamageKind::Mental && holder.inventory.mental_as_physical();
+        if skull && offer_skull {
+            self.step = Step::Choose {
+                prompt: format!("Take {amount} points of mental damage how?"),
+                options: vec![
+                    "Take it as mental damage".to_owned(),
+                    "Take it as physical damage (Skull)".to_owned(),
+                ],
+            };
+            self.then = Some(Then::Skull(amount));
+            return true;
+        }
+        let reduced = amount.saturating_sub(holder.inventory.damage_reduction(kind));
+        if reduced < amount {
+            self.notes
+                .push(format!("Armor takes {} off the damage", amount - reduced));
+        }
+        if reduced > 0 {
+            self.step = Step::Split {
+                kind,
+                amount: reduced,
+                stats: damaged(kind),
+            };
+            return true;
+        }
+        false
+    }
+
+    /// The explorers an `Other` means, for `member`.
+    fn others(table: &impl Table, member: usize, who: Other) -> Vec<usize> {
+        match who {
+            Other::Nearest => table.nearest(member).into_iter().collect(),
+            Other::LeftOf => table.left_of(member).into_iter().collect(),
+            Other::RightOf => table.right_of(member).into_iter().collect(),
+            Other::NextLeftWithItem => table.next_left_with_item(member).into_iter().collect(),
+            Other::Everyone => table.everyone(),
+            Other::OthersHere => table.here(member),
+        }
+    }
+
+    /// Whether a test holds for `member`. `None` if it needs a roll first.
+    fn test(&self, test: &Test, member: usize, table: &mut impl Table) -> Option<bool> {
+        Some(match test {
+            Test::RoomSymbol { symbol } => table.room_symbol(member) == Some(*symbol),
+            Test::RoomInHouse { room } => table.room_found(room),
+            Test::HoldsItem { item } => table
+                .holder(member)
+                .is_some_and(|holder| holder.inventory.holds(item)),
+            Test::AnyoneHolds { item } => (0..table.len().max(self.acting + 1)).any(|other| {
+                table
+                    .holder(other)
+                    .is_some_and(|holder| holder.inventory.holds(item))
+            }),
+            Test::InRooms { rooms } => table.room_id(member).is_some_and(|id| rooms.contains(&id)),
+            Test::HasCompanion => table
+                .holder(member)
+                .is_some_and(|holder| holder.inventory.has_companion()),
+            Test::HauntStarted => table.holder(member).is_some_and(|holder| holder.lethal),
+            Test::RollBeatsOmens { .. } => return None,
+        })
     }
 
     /// Carries out effects until one needs a decision, then moves to the next member.
@@ -409,101 +1240,51 @@ impl Resolution {
             return;
         };
         loop {
-            let dead = table
+            let front_dead = table
                 .holder(member)
                 .is_none_or(|holder| holder.stats.is_dead());
-            let Some(effect) = self.effects.pop_front().filter(|_| !dead) else {
+            let Some(todo) = self.effects.pop_front().filter(|_| !front_dead) else {
                 break;
             };
-            let Some(holder) = table.holder(member) else {
-                break;
+            let who = todo.who;
+            self.acting = who;
+            if table
+                .holder(who)
+                .is_none_or(|holder| holder.stats.is_dead())
+            {
+                continue;
+            }
+            let effect = match todo.job {
+                Job::Do(effect) => effect,
+                Job::Each => {
+                    let next = self
+                        .each
+                        .as_mut()
+                        .and_then(|each| each.remaining.pop_front());
+                    match next {
+                        Some(stat) => {
+                            self.stat = Some(stat);
+                            self.purpose = Purpose::Each;
+                            self.offer_roll(0, table);
+                            return;
+                        }
+                        None => {
+                            if let Some(each) = self.each.take()
+                                && each.passed
+                            {
+                                self.push_effects(who, each.all_pass);
+                            }
+                            continue;
+                        }
+                    }
+                }
             };
-            let mut command = |kind| commands.push(Command { member, kind });
-            match effect {
-                Effect::Gain { stat, amount } => holder.stats.get_mut(stat).adjust(amount as i32),
-                Effect::Lose { stat, amount } => {
-                    holder.stats.get_mut(stat).adjust(-(amount as i32));
-                }
-                Effect::Damage { kind, amount, dice } => {
-                    let amount = amount.unwrap_or_else(|| {
-                        self.thrown = (self.thrown.0 + 1, dice::roll(dice.unwrap_or(0), rng));
-                        dice::total(&self.thrown.1)
-                    });
-                    if amount > 0 {
-                        let stats = damaged(kind);
-                        self.step = Step::Split {
-                            kind,
-                            amount,
-                            stats,
-                        };
-                        return;
-                    }
-                }
-                Effect::Heal { stats } => {
-                    for stat in stats {
-                        holder.stats.get_mut(stat).heal();
-                    }
-                }
-                Effect::HealLowest => {
-                    let hurt = |stat: &Stat| holder.stats.get(*stat).hurt();
-                    // The first of equals, in the order they are shown.
-                    let worst = Stat::ALL.into_iter().rev().max_by_key(hurt);
-                    if let Some(stat) = worst {
-                        holder.stats.get_mut(stat).heal();
-                    }
-                }
-                Effect::Draw { card } => command(CommandKind::Draw(card)),
-                Effect::LoseItem => match holder.inventory.lose_random(holder.stats, rng) {
-                    Some(item) => {
-                        self.notes.push(format!("Lost: {}", item.name));
-                        command(CommandKind::Discard(item.id));
-                    }
-                    None => self.notes.push("Nothing to lose".to_owned()),
-                },
-                Effect::Move {
-                    to: Destination::Choose,
-                } => {
-                    self.step = Step::Target(Target::Room {
-                        area: None,
-                        optional: true,
-                    });
-                    return;
-                }
-                Effect::Move {
-                    to: Destination::Basement,
-                } => {
-                    self.step = Step::Target(Target::Room {
-                        area: Some(Area::Basement),
-                        optional: false,
-                    });
-                    return;
-                }
-                Effect::Move { to } => command(CommandKind::Move(to)),
-                Effect::EndTurn => command(CommandKind::EndTurn),
-                Effect::Choose { options, amount } => {
-                    self.step = Step::PickStat { options, amount };
-                    return;
-                }
-                Effect::Moves { amount } => command(CommandKind::Moves(amount)),
-                Effect::OpenDoor => {
-                    self.step = Step::Target(Target::Doorway);
-                    return;
-                }
-                Effect::StopMoving => command(CommandKind::StopMoving),
-                Effect::MoveToRoom { room } => command(CommandKind::MoveToRoom(room)),
-                Effect::Fall { area } => {
-                    self.step = Step::Target(Target::NewRoom(area));
-                    return;
-                }
-                Effect::MoveRoom { areas } => {
-                    self.step = Step::Target(Target::Spot(areas));
-                    return;
-                }
-                Effect::RemoveFixture => command(CommandKind::RemoveFixture),
-                Effect::Cure => command(CommandKind::Cure),
+            if self.effect(effect, who, table, rng, commands) {
+                return;
             }
         }
         self.effects.clear();
+        self.acting = member;
         if self.shared {
             let summary = self.summary(member);
             self.log.push((member, summary));
@@ -520,6 +1301,495 @@ impl Resolution {
         }
     }
 
+    /// Carries out one effect for `who`. Returns whether the resolution has to wait now.
+    fn effect(
+        &mut self,
+        effect: Effect,
+        who: usize,
+        table: &mut impl Table,
+        rng: &mut fastrand::Rng,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        macro_rules! command {
+            ($kind:expr) => {
+                commands.push(Command {
+                    member: who,
+                    kind: $kind,
+                })
+            };
+        }
+        match effect {
+            Effect::Gain { stat, amount } => {
+                if let Some(mut holder) = table.holder(who) {
+                    holder.shift(stat, amount as i32);
+                }
+            }
+            Effect::Lose { stat, amount } => {
+                if let Some(mut holder) = table.holder(who) {
+                    holder.shift(stat, -(amount as i32));
+                }
+            }
+            Effect::Damage { kind, amount, dice } => {
+                let amount = amount.unwrap_or_else(|| {
+                    self.thrown = (self.thrown.0 + 1, dice::roll(dice.unwrap_or(0), rng));
+                    dice::total(&self.thrown.1)
+                });
+                if amount > 0 {
+                    return self.deal(kind, amount, table, true);
+                }
+            }
+            Effect::Heal { stats } => {
+                if let Some(holder) = table.holder(who) {
+                    for stat in stats {
+                        holder.stats.get_mut(stat).heal();
+                    }
+                }
+            }
+            Effect::HealLowest => {
+                if let Some(holder) = table.holder(who) {
+                    let hurt = |stat: &Stat| holder.stats.get(*stat).hurt();
+                    // The first of equals, in the order they are shown.
+                    let worst = Stat::ALL.into_iter().rev().max_by_key(hurt);
+                    if let Some(stat) = worst {
+                        holder.stats.get_mut(stat).heal();
+                    }
+                }
+            }
+            Effect::Draw { card } => command!(CommandKind::Draw(card)),
+            Effect::LoseItem => {
+                let lost = table
+                    .holder(who)
+                    .and_then(|holder| holder.inventory.lose_random(holder.stats, rng));
+                match lost {
+                    Some(item) => {
+                        self.notes.push(format!("Lost: {}", item.name));
+                        command!(CommandKind::Discard(item.id));
+                    }
+                    None => self.notes.push("Nothing to lose".to_owned()),
+                }
+            }
+            Effect::Move {
+                to: Destination::Choose,
+            } => {
+                self.step = Step::Target(Target::Room {
+                    area: None,
+                    optional: true,
+                });
+                return true;
+            }
+            Effect::Move {
+                to: Destination::Basement | Destination::Below,
+            } => {
+                self.step = Step::Target(Target::Room {
+                    area: Some(Area::Basement),
+                    optional: false,
+                });
+                return true;
+            }
+            Effect::Move {
+                to: Destination::AnyRoom,
+            } => {
+                self.step = Step::Target(Target::AnyRoom);
+                return true;
+            }
+            Effect::Move { to } => command!(CommandKind::Move(to)),
+            Effect::EndTurn => command!(CommandKind::EndTurn),
+            Effect::Choose { options, amount } => {
+                self.step = Step::PickStat { options, amount };
+                return true;
+            }
+            Effect::Moves { amount } => command!(CommandKind::Moves(amount)),
+            Effect::OpenDoor => {
+                self.step = Step::Target(Target::Doorway);
+                return true;
+            }
+            Effect::StopMoving => command!(CommandKind::StopMoving),
+            Effect::MoveToRoom { room } => command!(CommandKind::MoveToRoom(room)),
+            Effect::Fall { area } => {
+                self.step = Step::Target(Target::NewRoom(area));
+                return true;
+            }
+            Effect::MoveRoom { areas } => {
+                self.step = Step::Target(Target::Spot(areas));
+                return true;
+            }
+            Effect::RemoveFixture => command!(CommandKind::RemoveFixture),
+            Effect::Cure => command!(CommandKind::Cure),
+            Effect::Attack { strength, stat } => {
+                self.stat = Some(stat);
+                self.purpose = Purpose::Defend { strength, stat };
+                self.notes.push(format!(
+                    "Attacked with {strength} dice; you defend with {}",
+                    stat.name()
+                ));
+                self.offer_roll(0, table);
+                return true;
+            }
+            Effect::MustAttack => command!(CommandKind::MustAttack),
+            Effect::SetLowest { stat } => {
+                if let Some(holder) = table.holder(who) {
+                    holder.stats.get_mut(stat).to_lowest();
+                }
+            }
+            Effect::AllLowest => {
+                if let Some(holder) = table.holder(who) {
+                    for stat in Stat::ALL {
+                        holder.stats.get_mut(stat).to_lowest();
+                    }
+                }
+            }
+            Effect::LowestChosen => {
+                let Some(chosen) = self.stat else {
+                    self.notes.push("No trait was chosen".to_owned());
+                    return false;
+                };
+                let Some(holder) = table.holder(who) else {
+                    return false;
+                };
+                if holder.stats.get(chosen).at_lowest() {
+                    let others: Vec<Stat> = Stat::ALL
+                        .into_iter()
+                        .filter(|&stat| {
+                            let track = holder.stats.get(stat);
+                            stat != chosen && !track.at_lowest() && !track.is_dead()
+                        })
+                        .collect();
+                    match others[..] {
+                        [] => {}
+                        [only] => holder.stats.get_mut(only).to_lowest(),
+                        _ => {
+                            self.step = Step::Choose {
+                                prompt: "That trait is already at its lowest: lower which other?"
+                                    .to_owned(),
+                                options: others.iter().map(|stat| stat.name().to_owned()).collect(),
+                            };
+                            self.then = Some(Then::LowerOther(others));
+                            return true;
+                        }
+                    }
+                } else {
+                    holder.stats.get_mut(chosen).to_lowest();
+                }
+            }
+            Effect::RaiseToStart {
+                stats,
+                max_points,
+                target,
+            } => {
+                let target = target.unwrap_or(RaiseTarget::Self_);
+                let mut members = Vec::new();
+                if matches!(target, RaiseTarget::Self_ | RaiseTarget::SelfOrOther) {
+                    members.push(who);
+                }
+                if matches!(target, RaiseTarget::OtherInRoom | RaiseTarget::SelfOrOther) {
+                    members.extend(table.here(who));
+                }
+                match members[..] {
+                    [] => self.notes.push("Nobody here to help".to_owned()),
+                    [only] => self.raise(only, &stats, max_points, table),
+                    _ => {
+                        let options = members
+                            .iter()
+                            .map(|&member| {
+                                if member == who {
+                                    "Yourself".to_owned()
+                                } else {
+                                    table.label(member)
+                                }
+                            })
+                            .collect();
+                        self.step = Step::Choose {
+                            prompt: "Who is helped?".to_owned(),
+                            options,
+                        };
+                        self.then = Some(Then::Raise {
+                            members,
+                            stats,
+                            max: max_points,
+                        });
+                        return true;
+                    }
+                }
+            }
+            Effect::RollEachTrait {
+                at_least,
+                fail,
+                all_pass,
+            } => {
+                self.each = Some(Each {
+                    remaining: Stat::ALL.into_iter().collect(),
+                    at_least,
+                    fail,
+                    all_pass,
+                    passed: true,
+                });
+                self.effects.push_front(Todo {
+                    who,
+                    job: Job::Each,
+                });
+            }
+            Effect::GainChecked { amount } => {
+                if let (Some(stat), Some(mut holder)) = (self.stat, table.holder(who)) {
+                    holder.shift(stat, amount as i32);
+                }
+            }
+            Effect::LoseChecked { amount } => {
+                if let (Some(stat), Some(mut holder)) = (self.stat, table.holder(who)) {
+                    holder.shift(stat, -(amount as i32));
+                }
+            }
+            Effect::RollChart { dice, outcomes } => {
+                self.purpose = Purpose::Nested(outcomes);
+                // Plain dice, not those of the trait the card first asked about.
+                self.stat = None;
+                self.offer_roll(dice, table);
+                return true;
+            }
+            Effect::MoveAdjacent => command!(CommandKind::MoveAdjacent),
+            Effect::MoveOtherAdjacent => command!(CommandKind::MoveOtherAdjacent),
+            Effect::MoveToExplorer => command!(CommandKind::MoveToExplorer),
+            Effect::MoveToAnyOf { rooms } => command!(CommandKind::MoveToAnyOf(rooms)),
+            Effect::PullCloser { who: pulled } => command!(CommandKind::PullCloser(pulled)),
+            Effect::PlaceRoom { room } => command!(CommandKind::PlaceRoom(room)),
+            Effect::DrawRoomUntil { area } => command!(CommandKind::DrawRoomUntil(area)),
+            Effect::PlaceNextRoom => command!(CommandKind::PlaceNextRoom),
+            Effect::RelocateRoom => {
+                // The room being left is moved to another place on the same floor, or
+                // else another floor: no floors named says so.
+                let area = table.area_of(self.acting);
+                self.step = Step::Target(Target::Spot(area.into_iter().collect()));
+                return true;
+            }
+            Effect::AddLink { kind, to } => command!(CommandKind::AddLink { kind, to }),
+            Effect::CrossLink { kind } => command!(CommandKind::CrossLink(kind)),
+            Effect::PeekStack { stack, count } => command!(CommandKind::Stack {
+                op: StackOp::Peek,
+                stack,
+                count,
+            }),
+            Effect::ArrangeStack { stack, count } => command!(CommandKind::Stack {
+                op: StackOp::Arrange,
+                stack,
+                count,
+            }),
+            Effect::SearchStack { stack } => command!(CommandKind::Stack {
+                op: StackOp::Search,
+                stack,
+                count: 0,
+            }),
+            Effect::ReturnItemToDeck => {
+                let items = Self::item_choices(table, who, |item| !item.omen);
+                if items.is_empty() {
+                    self.notes.push("No item to put back".to_owned());
+                } else {
+                    self.ask_items("Put which item back on the stack?", items, |serials| {
+                        Then::ReturnItem(serials)
+                    });
+                    return true;
+                }
+            }
+            Effect::DiscardRandomItemByRight => {
+                let discarded = table
+                    .holder(who)
+                    .and_then(|holder| holder.inventory.discard_random_item(holder.stats, rng));
+                match discarded {
+                    Some(item) => {
+                        self.notes.push(format!("Discarded: {}", item.name));
+                        command!(CommandKind::Discard(item.id));
+                    }
+                    None => self.notes.push("No item to discard".to_owned()),
+                }
+            }
+            Effect::GiveItem { to } => {
+                let items = Self::item_choices(table, who, |item| item.tradable);
+                let to = Self::others(table, who, to).first().copied();
+                match to {
+                    Some(to) if !items.is_empty() => {
+                        self.ask_items("Give which item?", items, |serials| Then::Give {
+                            serials,
+                            to,
+                        });
+                        return true;
+                    }
+                    _ => self
+                        .notes
+                        .push("Nothing to give, or nobody to give it to".to_owned()),
+                }
+            }
+            Effect::StealItem => {
+                let victims: Vec<usize> = table
+                    .here(who)
+                    .into_iter()
+                    .filter(|&other| {
+                        table.holder(other).is_some_and(|holder| {
+                            holder.inventory.items().iter().any(|item| item.stealable)
+                        })
+                    })
+                    .collect();
+                if victims.is_empty() {
+                    self.notes
+                        .push("Nobody here has anything to take".to_owned());
+                } else {
+                    self.step = Step::Choose {
+                        prompt: "Take from whom?".to_owned(),
+                        options: victims.iter().map(|&victim| table.label(victim)).collect(),
+                    };
+                    self.then = Some(Then::Victim(victims));
+                    return true;
+                }
+            }
+            Effect::DiscardSelf => {
+                if let Some(serial) = self.using
+                    && let Some(holder) = table.holder(who)
+                    && let Some(item) = holder.inventory.remove(serial, holder.stats)
+                {
+                    self.spent = true;
+                    command!(CommandKind::Discard(item.id));
+                }
+            }
+            Effect::DropItemIn { room } => {
+                let items = Self::item_choices(table, who, |item| item.droppable);
+                if items.is_empty() {
+                    self.notes.push("No item to drop".to_owned());
+                } else {
+                    self.ask_items("Drop which item?", items, |serials| Then::DropItem {
+                        serials,
+                        room,
+                    });
+                    return true;
+                }
+            }
+            Effect::ReplaceItem { item } => {
+                let seats = table.len().max(who + 1);
+                let holder = (0..seats).find(|&seat| {
+                    table
+                        .holder(seat)
+                        .is_some_and(|holder| holder.inventory.holds(&item))
+                });
+                match holder {
+                    Some(seat) => {
+                        let removed = table.holder(seat).and_then(|holder| {
+                            let serial = holder
+                                .inventory
+                                .items()
+                                .iter()
+                                .find(|held| held.id == item)?
+                                .serial();
+                            holder.inventory.remove(serial, holder.stats)
+                        });
+                        if let Some(removed) = removed {
+                            self.notes.push(format!(
+                                "{} discards the {} and draws another item",
+                                table.label(seat),
+                                removed.name
+                            ));
+                            commands.push(Command {
+                                member: seat,
+                                kind: CommandKind::Discard(removed.id),
+                            });
+                            commands.push(Command {
+                                member: seat,
+                                kind: CommandKind::Draw(CardKind::Item),
+                            });
+                        }
+                    }
+                    None => self.notes.push("Nobody has it".to_owned()),
+                }
+            }
+            Effect::PlaceToken { token } => command!(CommandKind::PlaceToken(token)),
+            Effect::RemoveToken { token } => command!(CommandKind::RemoveToken(token)),
+            Effect::UseToken { token } => command!(CommandKind::UseToken(token)),
+            Effect::For {
+                who: other,
+                effects,
+            } => {
+                let targets = Self::others(table, who, other);
+                if targets.is_empty() {
+                    self.notes.push("There is nobody to reach".to_owned());
+                }
+                for target in targets.into_iter().rev() {
+                    self.push_effects(target, effects.clone());
+                }
+            }
+            Effect::Either { options } => {
+                self.step = Step::Choose {
+                    prompt: "Choose one".to_owned(),
+                    options: options.iter().map(|option| option.label.clone()).collect(),
+                };
+                self.then = Some(Then::Either(
+                    options.into_iter().map(|option| option.effects).collect(),
+                ));
+                return true;
+            }
+            Effect::If { test, then, else_ } => {
+                if let Test::RollBeatsOmens { dice } = test {
+                    self.purpose = Purpose::Branch { then, else_ };
+                    self.stat = None;
+                    self.offer_roll(dice, table);
+                    return true;
+                }
+                let holds = self.test(&test, who, table).unwrap_or(false);
+                self.push_effects(who, if holds { then } else { else_ });
+            }
+            Effect::StoreRoll { dice } => {
+                self.purpose = Purpose::Store;
+                self.stat = None;
+                self.offer_roll(dice, table);
+                return true;
+            }
+            Effect::Script { id } => command!(CommandKind::Script(id)),
+            Effect::KeepCondition => {
+                if let Some(condition) = &self.face.condition {
+                    command!(CommandKind::AddCondition(condition.clone()));
+                }
+            }
+            Effect::AreaRoll {
+                stat,
+                adjacent,
+                outcomes,
+            } => command!(CommandKind::AreaRoll {
+                stat,
+                adjacent,
+                outcomes,
+            }),
+        }
+        false
+    }
+
+    /// The items of a member that `keep` accepts, as serials and names.
+    fn item_choices(
+        table: &mut impl Table,
+        member: usize,
+        keep: impl Fn(&Item) -> bool,
+    ) -> Vec<(u32, String)> {
+        table
+            .holder(member)
+            .map(|holder| {
+                holder
+                    .inventory
+                    .items()
+                    .iter()
+                    .filter(|item| keep(item))
+                    .map(|item| (item.serial(), item.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Asks which of some items.
+    fn ask_items(
+        &mut self,
+        prompt: &str,
+        items: Vec<(u32, String)>,
+        then: impl FnOnce(Vec<u32>) -> Then,
+    ) {
+        self.step = Step::Choose {
+            prompt: prompt.to_owned(),
+            options: items.iter().map(|(_, name)| name.clone()).collect(),
+        };
+        self.then = Some(then(items.into_iter().map(|(serial, _)| serial).collect()));
+    }
+
     /// What came of the card for `member`, in a few words.
     fn summary(&self, member: usize) -> String {
         let mut parts = Vec::new();
@@ -529,7 +1799,7 @@ impl Resolution {
             .filter(|rolled| rolled.member == member)
         {
             Some(rolled) => {
-                let total = dice::total(&rolled.faces);
+                let total = dice::total(&rolled.faces) + self.result_bonus;
                 let row = rolled.outcome.and_then(|row| self.face.outcomes.get(row));
                 let said = row.map_or_else(|| "nothing happens".to_owned(), describe::outcome_text);
                 parts.push(format!("rolled {total}: {said}"));
@@ -545,7 +1815,7 @@ impl Resolution {
 
     /// Ends the resolution, using up the item that set it off.
     fn finish(&mut self, table: &mut impl Table, commands: &mut Vec<Command>) {
-        let used = self.using.take().filter(|_| !self.cancelled);
+        let used = self.using.take().filter(|_| !self.cancelled && !self.spent);
         if let Some((serial, member)) = used.zip(self.member())
             && let Some(holder) = table.holder(member)
         {
