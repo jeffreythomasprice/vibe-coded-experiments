@@ -33,6 +33,8 @@ fn game_with(
     let def = def(text)?;
     data.validate_haunt_def(&def)?;
     let number = def.number;
+    // In place of the haunt that is written for the number.
+    data.haunt_defs.retain(|other| other.number != number);
     data.haunt_defs.push(def);
     let mut rng = fastrand::Rng::with_seed(7);
     let chosen: Vec<usize> = (0..players).collect();
@@ -880,6 +882,8 @@ impl HauntScript for Spy {
     fn attack_modifiers(&mut self, _game: &Game, _attack: &AttackInfo) -> AttackMods {
         self.say("attack_modifiers");
         AttackMods {
+            attacker_total: 0,
+            defender_total: 0,
             attacker_dice: 8,
             defender_dice: 0,
         }

@@ -41,10 +41,12 @@ fn choose_target(
     let mut cells: Vec<(Location, u32)> = house.room_distances(from).into_iter().collect();
     // So that a seeded generator always picks the same.
     cells.sort_unstable();
+    // Asked once for the room: working it out for each cell is slow.
+    let standable: HashSet<Location> = house.standable_cells(from.area, from.pos).collect();
     let weighted: Vec<(Location, f32)> = cells
         .into_iter()
         .filter(|&(at, _)| {
-            at != from && !taken.contains(&at) && !house.is_door(at) && house.is_standable(at)
+            at != from && !taken.contains(&at) && !house.is_door(at) && standable.contains(&at)
         })
         .map(|(at, steps)| {
             let near = if near_thing(plan, at.col, at.row) {

@@ -14,12 +14,13 @@ impl Game {
     /// Whether something on the member keeps them from acting: using items, fixtures or
     /// attacking.
     pub fn prevented_from_acting(&self, member: usize) -> bool {
-        self.party.get(member).is_some_and(|member| {
-            member
-                .conditions
-                .iter()
-                .any(|condition| condition.rule.prevents.contains(&Prevents::Act))
-        })
+        self.effects_of(member).no_act
+            || self.party.get(member).is_some_and(|member| {
+                member
+                    .conditions
+                    .iter()
+                    .any(|condition| condition.rule.prevents.contains(&Prevents::Act))
+            })
     }
 
     /// Whom the active character could help free, with the condition's id and name.

@@ -13,6 +13,8 @@ use mobs::{Mob, MobError, MobKind};
 use rooms::Side;
 use stats::Stats;
 
+mod actions;
+mod asks;
 mod combat;
 mod commands;
 mod errand;
@@ -22,6 +24,7 @@ mod haunt_play;
 mod help;
 mod history;
 mod items;
+mod monster_turn;
 mod moves;
 mod parts;
 mod play;
@@ -30,6 +33,7 @@ mod reveal;
 mod script;
 mod scripts;
 mod stacks;
+mod states;
 mod stuck;
 mod turn;
 mod types;
@@ -38,6 +42,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
+pub use asks::Ask;
 pub use combat::{Attacking, Choice, Foe, MonsterToken};
 pub use commands::Link;
 pub use haunt::{HauntState, RevealedOmen};
@@ -45,9 +50,12 @@ pub use haunt_play::{HauntError, HauntRuntime, Waiting};
 pub use help::TASK;
 pub use history::{CardPlace, CardRecord};
 pub use items::Refused;
+pub use monster_turn::MonsterPhase;
 pub use script::{
-    AttackInfo, AttackMods, DataScript, DefeatResult, HauntScript, Hit, NoScript, Outcome,
+    AttackInfo, AttackMods, DataScript, DefeatResult, FightReport, HauntOption, HauntScript, Hit,
+    NoScript, Outcome,
 };
+pub use states::Effects;
 pub use types::{Explorer, Falling, Lasting, OpenCard, Opening, Origin, Reveal, Source};
 pub use walk::{Checkpoint, Walk};
 
@@ -232,6 +240,23 @@ pub struct Game {
     pub scripts: HashMap<u32, Box<dyn HauntScript>>,
     /// What the screen has yet to be told.
     pub events: Vec<Event>,
+    /// Haunt questions waiting to be put, and the one on the table.
+    pub(super) asks: VecDeque<Ask>,
+    pub(super) asking: Option<Ask>,
+    /// The monsters' turn, while a player moves them.
+    pub(super) phase: Option<MonsterPhase>,
+    /// The traitor's player moves the monsters. Otherwise the game does.
+    pub manual_monsters: bool,
+    /// The monsters the traitor may yet bring a room closer to this one, for the Spirit
+    /// Board.
+    pulling: Option<(Vec<u32>, (Area, Pos))>,
+    /// Whose turn the haunt began in: the one after it goes to the first of its order.
+    pub(super) restart_order: Option<usize>,
+    /// Who takes a turn out of order next.
+    pub(super) extra_turn: Option<usize>,
+    /// Rooms that can no longer be entered, such as ones that have collapsed or burned, with
+    /// the word for what happened to them.
+    pub closed: HashMap<(Area, Pos), String>,
 }
 
 impl Game {
@@ -283,6 +308,8 @@ impl Game {
                     dead: false,
                     entered_by: None,
                     part: None,
+                    states: Vec::new(),
+                    guard: cards::Guard::default(),
                 })
             })
             .collect::<Result<Vec<_>, MobError>>()?;
@@ -345,6 +372,14 @@ impl Game {
             rt: None,
             scripts: HashMap::new(),
             events: Vec::new(),
+            asks: VecDeque::new(),
+            asking: None,
+            phase: None,
+            manual_monsters: false,
+            pulling: None,
+            restart_order: None,
+            extra_turn: None,
+            closed: HashMap::new(),
         };
         game.add_all_rules();
         game.begin_turn();
@@ -364,6 +399,72 @@ impl Game {
             member.mob.update(&self.house, dt);
         }
         self.wander(dt, rng);
+        self.tick_monsters(dt, rng);
+    }
+
+    /// Walks the monsters to the rooms they are in, and lets them drift about there.
+    fn tick_monsters(&mut self, dt: f32, rng: &mut fastrand::Rng) {
+        let mut taken: HashSet<Location> = self
+            .party
+            .iter()
+            .filter(|member| !member.dead)
+            .map(|member| member.mob.destination())
+            .chain(
+                self.monsters
+                    .iter()
+                    .filter_map(|each| each.mob.as_ref().map(Mob::destination)),
+            )
+            .collect();
+        for index in 0..self.monsters.len() {
+            if self.monsters[index].monster.dead {
+                self.monsters[index].mob = None;
+                continue;
+            }
+            let at = self.monsters[index].at;
+            let there = self.monsters[index]
+                .mob
+                .as_ref()
+                .map(|mob| (mob.destination().area, mob.destination().pos));
+            if there != Some(at) {
+                let cells: Vec<Location> = self
+                    .house
+                    .standable_cells(at.0, at.1)
+                    .filter(|cell| !taken.contains(cell))
+                    .collect();
+                let cell = rng
+                    .choice(cells)
+                    .or_else(|| self.house.standable_cells(at.0, at.1).next());
+                if let Some(cell) = cell {
+                    taken.insert(cell);
+                    let each = &mut self.monsters[index];
+                    match &mut each.mob {
+                        Some(mob) => {
+                            if !mob.go(&self.house, cell) {
+                                mob.teleport(cell);
+                            }
+                        }
+                        None => each.mob = Some(Mob::new(MobKind::Monster, cell)),
+                    }
+                }
+            }
+            let each = &mut self.monsters[index];
+            if let Some(mob) = &mut each.mob {
+                mob.update(&self.house, dt);
+                if !each.monster.stunned && each.kind.mover != crate::monsters::Mover::Nobody {
+                    mob.wander(&self.house, dt, &taken, rng);
+                }
+            }
+        }
+    }
+
+    /// Something to tell the players for a while.
+    pub fn notice(&mut self, text: impl Into<String>) {
+        self.events.push(Event::Notice(text.into()));
+    }
+
+    /// Whether the room can no longer be entered.
+    pub fn is_closed(&self, room: (Area, Pos)) -> bool {
+        self.closed.contains_key(&room)
     }
 
     /// Lets those left standing drift about their rooms, keeping to cells of their own.
@@ -399,7 +500,12 @@ impl Game {
             let start = member.mob.destination();
             // Opponents in a room slow whoever leaves it, wherever on the way it is.
             let leave = |area, pos| self.leaving_surcharge((area, pos));
-            self.house.room_costs_leaving(start, extra, leave)
+            let mut costs = self.house.room_costs_leaving(start, extra, leave);
+            // Nobody can go into a room that is closed.
+            let active = Some(self.active);
+            costs.retain(|room, _| !self.closed.contains_key(room));
+            costs.retain(|&room, _| self.may_enter(active, room));
+            costs
         });
         self.hops = self
             .party

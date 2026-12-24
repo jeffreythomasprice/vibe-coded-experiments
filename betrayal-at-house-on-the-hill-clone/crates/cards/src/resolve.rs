@@ -18,6 +18,26 @@ pub struct Holder<'a> {
     /// Whether a stat that runs out kills. Before the haunt, "no trait can go below its
     /// lowest number" and nobody dies. It also says that the haunt has started.
     pub lethal: bool,
+    /// What a haunt shields them from.
+    pub guard: Guard,
+}
+
+/// What a haunt shields an explorer from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Guard {
+    pub no_physical: bool,
+    pub no_mental: bool,
+    /// Nothing takes a trait to the skull.
+    pub floor: bool,
+}
+
+impl Guard {
+    pub fn blocks(self, kind: DamageKind) -> bool {
+        match kind {
+            DamageKind::Physical => self.no_physical,
+            DamageKind::Mental => self.no_mental,
+        }
+    }
 }
 
 impl Holder<'_> {
@@ -25,7 +45,7 @@ impl Holder<'_> {
     /// holder can die.
     pub fn shift(&mut self, stat: Stat, delta: i32) {
         let track = self.stats.get_mut(stat);
-        if self.lethal || delta >= 0 {
+        if (self.lethal && !self.guard.floor) || delta >= 0 {
             track.adjust(delta);
         } else {
             track.adjust_alive(delta);
@@ -1238,6 +1258,10 @@ impl Resolution {
             };
             self.then = Some(Then::Skull(amount));
             return true;
+        }
+        if holder.guard.blocks(kind) {
+            self.notes.push("Nothing can hurt them that way".to_owned());
+            return false;
         }
         let reduced = amount.saturating_sub(holder.inventory.damage_reduction(kind));
         if reduced < amount {

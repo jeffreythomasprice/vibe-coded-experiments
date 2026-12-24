@@ -176,6 +176,10 @@ fn every_step_and_goal_has_a_schema_that_accepts_it() -> Result<(), Box<dyn Erro
 fn data_with(def: &str) -> Result<data::GameData, Box<dyn Error>> {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let mut text = std::fs::read_to_string(root.join("data.toml"))?;
+    // Without the haunts that are written, which end the file.
+    if let Some(written) = text.find("\n[[haunt_defs]]") {
+        text.truncate(written);
+    }
     text.push_str("\n[[haunt_defs]]\n");
     text.push_str(def);
     Ok(text.parse()?)

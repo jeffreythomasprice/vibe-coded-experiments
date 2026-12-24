@@ -1,7 +1,7 @@
 //! The map screen's state and how input changes it. The rules of the game are in
 //! `rules::game`, which `Map` holds and shows; drawing is in `map_view`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use ::rules::game::{Game, GameError};
 use camera::{Camera, CameraController, Rect};
@@ -23,6 +23,7 @@ use crate::ui::{self, ui_scale};
 
 mod actions;
 mod flow;
+mod haunt;
 mod reading;
 mod reveal;
 
@@ -87,7 +88,11 @@ pub(crate) struct PlayerCharacter {
 
 impl PlayerCharacter {
     fn new(character: &data::Character, table: &mut SpriteTable) -> Self {
-        let id = &character.id;
+        Self::of(&character.id, character.name.clone(), table)
+    }
+
+    /// The figure drawn under `id`, which may be a character or a monster.
+    fn of(id: &str, name: String, table: &mut SpriteTable) -> Self {
         let frames = Facing::ALL
             .into_iter()
             .flat_map(Pose::facing)
@@ -97,7 +102,7 @@ impl PlayerCharacter {
             })
             .collect();
         Self {
-            name: character.name.clone(),
+            name,
             portrait: table.resolve(&format!("portraits/{id}")),
             frames,
         }
@@ -201,6 +206,14 @@ pub(crate) struct Map {
     look: Option<usize>,
     /// The item (by serial) that is being given, while the player picks whom to.
     pub(crate) giving: Option<u32>,
+    /// What is to be read before the game goes on, the one showing first.
+    pub(crate) sheets: VecDeque<crate::sheet_view::Sheet>,
+    /// The secret question whose player has said the screen is theirs.
+    passed: Option<(usize, String)>,
+    /// The figures of the monsters and of the Evil Twins, by what they are drawn as.
+    pub(crate) monster_looks: HashMap<String, PlayerCharacter>,
+    /// The monster the view last went to.
+    watched_monster: Option<u32>,
 }
 
 impl Map {
@@ -215,7 +228,9 @@ impl Map {
         today: u32,
         rng: &mut fastrand::Rng,
     ) -> Result<Self, MapError> {
-        let game = Game::new(data, chosen, today, rng)?;
+        let mut game = Game::new(data, chosen, today, rng)?;
+        // The traitor's player moves the monsters.
+        game.manual_monsters = true;
         let shades = colors::party_colors(data, chosen);
         let colored: HashMap<&str, Color> = chosen
             .iter()
@@ -276,14 +291,34 @@ impl Map {
             peek: None,
             look: None,
             giving: None,
+            sheets: VecDeque::new(),
+            passed: None,
+            monster_looks: HashMap::new(),
+            watched_monster: None,
         };
         map.add_views(table);
         map.apply_events();
         Ok(map)
     }
 
+    /// Starts haunt `number` at once, for trying it out.
+    pub(crate) fn debug_haunt(
+        &mut self,
+        number: u32,
+        table: &mut SpriteTable,
+        rng: &mut fastrand::Rng,
+    ) {
+        if !self.game.debug_haunt(number, rng) {
+            tracing::warn!(number, "the chart has no such haunt");
+        }
+        self.apply_events();
+        self.add_views(table);
+        self.fitted = false;
+    }
+
     /// Looks up the sprites of any room placed since the last call.
     fn add_views(&mut self, table: &mut SpriteTable) {
+        self.add_monster_looks(table);
         for board in self.game.house.boards() {
             for (pos, room) in board.rooms() {
                 self.views
@@ -314,6 +349,7 @@ impl Map {
         self.camera.pan(direction, dt, viewport);
         self.game.tick(dt, rng);
         self.apply_events();
+        self.watch_monster();
         self.age_notice(dt);
         if let Some(dice) = &mut self.dice {
             dice.update(dt);
@@ -367,6 +403,7 @@ impl Map {
         let carded = self.game.card.is_some() && self.game.targeting().is_none();
         self.cursor.filter(|&cursor| {
             self.reading.is_none()
+                && self.sheet().is_none()
                 && !self.scrubbing
                 && !carded
                 && !minimap.contains(cursor)
@@ -493,6 +530,20 @@ impl Map {
     ) {
         if !pressed {
             self.held.remove(&key);
+            return;
+        }
+        // A sheet takes the keys that would act on the game under it. A cover is not put
+        // away by Space, which is too easily pressed again.
+        if let Some(sheet) = self.sheet()
+            && matches!(
+                key,
+                Key::EndTurn | Key::Cancel | Key::TurnLeft | Key::TurnRight
+            )
+        {
+            let page = matches!(sheet, crate::sheet_view::Sheet::Page { .. });
+            if key == Key::EndTurn && page && !repeat {
+                self.turn_sheet(crate::sheet_view::SheetControl::Done, 1);
+            }
             return;
         }
         match key {
@@ -705,6 +756,10 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
+        if self.sheet().is_some() {
+            self.click_sheet(table, cursor, viewport);
+            return Ok(());
+        }
         if self.reading.is_some() {
             self.click_reading(table, cursor, viewport);
             return Ok(());
@@ -731,6 +786,10 @@ impl Map {
         }
         if self.game.card.is_some() {
             self.click_card(table, cursor, viewport, rng);
+            return Ok(());
+        }
+        if self.game.asking().is_some() {
+            self.pick_asked_room(under, rng);
             return Ok(());
         }
         if self.game.everyone_dead() {
@@ -1602,6 +1661,13 @@ fixture = { trigger = "use", effects = [
     }
 
     /// The button with this action, if there is one.
+    /// Starts a haunt and puts away what it gives to be read.
+    fn haunt_begins(game: &mut Rig, revealer: usize) {
+        game.3.game.force_haunt(revealer);
+        game.3.apply_events();
+        game.3.sheets.clear();
+    }
+
     fn action_rect(game: &Rig, action: actions::Action) -> Result<Rect, &'static str> {
         let buttons = game.3.action_buttons(VIEWPORT);
         let found = buttons.iter().find(|(each, ..)| *each == action);
@@ -1654,7 +1720,7 @@ fixture = { trigger = "use", effects = [
             action_rect(&game, actions::Action::Attack).is_err(),
             "not before the haunt"
         );
-        game.3.game.force_haunt(1);
+        haunt_begins(&mut game, 1);
         click_action(&mut game, actions::Action::Attack)?;
         assert!(
             game.3
@@ -1672,13 +1738,72 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
+    fn each_side_reads_its_page_before_play_goes_on() -> TestResult {
+        use crate::sheet_view::{Sheet, SheetControl};
+        let mut game = three_players()?;
+        game.3.game.force_haunt(0);
+        game.3.apply_events();
+        let mut covers = 0;
+        let mut read = 0;
+        for _ in 0..100 {
+            let Some(sheet) = game.3.sheet() else {
+                break;
+            };
+            match sheet {
+                Sheet::Cover { .. } => covers += 1,
+                Sheet::Page { .. } => read += 1,
+            }
+            // Nothing under a sheet can be pointed at.
+            game.3.cursor_moved(Some(VIEWPORT / 2.0), VIEWPORT);
+            assert_eq!(game.3.pointer_on_map(VIEWPORT), None);
+            let layout = game.3.sheet_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+            let done = layout
+                .buttons
+                .iter()
+                .find(|(_, control)| *control == SheetControl::Done)
+                .ok_or("no way on")?;
+            click_middle(&mut game, done.0.rect)?;
+        }
+        assert!(game.3.sheet().is_none());
+        assert!(read >= 1, "{covers} covers and {read} pages");
+        // The button brings the page back.
+        click_action(&mut game, actions::Action::HauntPage)?;
+        assert!(game.3.sheet().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn each_player_is_shown_their_own_secret_tokens_behind_a_cover() -> TestResult {
+        use crate::sheet_view::Sheet;
+        let mut game = three_players()?;
+        // Haunt 43 deals two tokens to everyone.
+        game.3
+            .game
+            .begin_haunt(43, 0, "bite", "entrance_hall", &mut game.2);
+        game.3.apply_events();
+        let sheets: Vec<&Sheet> = game.3.sheets.iter().collect();
+        let private: Vec<&[&Sheet]> = sheets
+            .windows(2)
+            .filter(|pair| {
+                matches!(pair, [Sheet::Cover { .. }, Sheet::Page { title, .. }]
+                    if title.ends_with("only"))
+            })
+            .collect();
+        assert_eq!(private.len(), 3, "{sheets:?}");
+        game.3.sheets.clear();
+        click_action(&mut game, actions::Action::Tokens)?;
+        assert!(matches!(game.3.sheet(), Some(Sheet::Cover { .. })));
+        Ok(())
+    }
+
+    #[test]
     fn the_haunt_shows_its_banner_on_the_status_line() -> TestResult {
         let mut game = three_players()?;
         game.3.game.force_haunt(0);
         game.3.apply_events();
         let banner = game.3.game.haunt_banner().ok_or("no banner")?;
         assert!(banner.starts_with("Haunt "));
-        assert!(banner.contains("no goal"));
+        assert!(banner.contains("Read the haunt"));
         assert!(
             game.3
                 .notice()
@@ -1698,6 +1823,8 @@ setup = [{ do = "end_haunt", winner = "heroes", reason = "the counter was reache
 counters = [{ id = "task", name = "Task" }]
 "#,
         )?;
+        // In place of the haunt of that number in the data.
+        game.3.game.data.haunt_defs.retain(|each| each.number != 1);
         game.3.game.data.haunt_defs.push(def);
         game.3
             .game
@@ -1709,6 +1836,13 @@ counters = [{ id = "task", name = "Task" }]
         );
         // The counters are on the status area too.
         assert_eq!(game.3.game.haunt_hud().as_deref(), Some("Task 0"));
+        // The end is also a page of its own, with what the book says to the winners.
+        let Some(crate::sheet_view::Sheet::Page { title, body, .. }) = game.3.sheets.back() else {
+            return Err("no end screen".into());
+        };
+        assert_eq!(title, "The counter was reached: the heroes win.");
+        assert!(!body.is_empty(), "no words for the winners");
+        game.3.sheets.clear();
         // A click on the End turn button does nothing now: the play is over.
         let active = game.3.game.active;
         let button = game.3.end_turn_button(VIEWPORT);
@@ -1724,7 +1858,7 @@ counters = [{ id = "task", name = "Task" }]
     #[test]
     fn the_traitor_has_a_button_to_ignore_a_card_before_rolling() -> TestResult {
         let mut game = three_players()?;
-        game.3.game.force_haunt(0);
+        haunt_begins(&mut game, 0);
         reveal(&mut game, "something_slimy")?;
         click_action(&mut game, actions::Action::Decline)?;
         assert!(game.3.game.card.is_none());
@@ -1734,7 +1868,7 @@ counters = [{ id = "task", name = "Task" }]
     #[test]
     fn the_dice_of_a_fight_show_with_who_rolled_and_go_after_a_while() -> TestResult {
         let mut game = three_players()?;
-        game.3.game.force_haunt(1);
+        haunt_begins(&mut game, 1);
         let here = game.3.game.room_of(0).ok_or("nowhere")?;
         let kind = ::rules::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
         game.3.game.spawn_monster(kind, here.0, here.1);

@@ -49,6 +49,10 @@ web-sys = "0.3"
 wgpu = { version = "30", features = ["webgpu", "webgl"] }
 winit = "0.30"
 
+# The random-play tests run thousands of turns, which takes too long unoptimised.
+[profile.test]
+opt-level = 2
+
 [profile.release]
 opt-level = "s"
 lto = true

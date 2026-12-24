@@ -80,6 +80,14 @@
         "$ref": "#/definitions/HauntDef"
       },
       "default": []
+    },
+    "haunt_pages": {
+      "description": "The text of each haunt, as printed in the two books.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/HauntPage"
+      },
+      "default": []
     }
   },
   "definitions": {
@@ -1991,7 +1999,8 @@
         "color",
         "pair",
         "appearance",
-        "stats"
+        "stats",
+        "sex"
       ],
       "properties": {
         "id": {
@@ -2033,6 +2042,14 @@
         },
         "stats": {
           "$ref": "#/definitions/CharacterStats"
+        },
+        "sex": {
+          "description": "For the rules that tell the explorers apart by it.",
+          "type": "string",
+          "enum": [
+            "female",
+            "male"
+          ]
         }
       }
     },
@@ -3514,12 +3531,14 @@
       ]
     },
     "TrackAdvance": {
-      "description": "When the turn track moves on: after each round (every hero, the traitor and then the monsters have had a turn), or at the start of the traitor's or of each hero's turn.",
+      "description": "When the turn track moves on: after each round (every hero, the traitor and then the monsters have had a turn), or at the start of the traitor's or of each hero's turn. The `_end` kinds move it at the end of that turn instead.",
       "type": "string",
       "enum": [
         "round",
         "traitor_turn",
-        "hero_turn"
+        "hero_turn",
+        "traitor_turn_end",
+        "revealer_turn_end"
       ]
     },
     "Amount": {
@@ -3802,6 +3821,87 @@
               "$ref": "#/definitions/Area"
             }
           }
+        },
+        {
+          "description": "One of these rooms, picked at random from those in the house; if none is, the first waits to be discovered.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "rooms"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "any_of"
+            },
+            "rooms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "description": "Every one of these rooms; those not in the house wait to be discovered.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "rooms"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "each_of"
+            },
+            "rooms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "description": "The room of whoever's turn it is.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "active_room"
+            }
+          }
+        },
+        {
+          "description": "This many different random rooms, with a symbol if one is given.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "count"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "random_distinct"
+            },
+            "count": {
+              "$ref": "#/definitions/Amount"
+            },
+            "symbol": {
+              "$ref": "#/definitions/CardKind"
+            },
+            "area": {
+              "$ref": "#/definitions/Area"
+            }
+          }
         }
       ]
     },
@@ -3991,6 +4091,51 @@
           "description": "What the haunt says about it.",
           "type": "string",
           "default": ""
+        },
+        "art": {
+          "description": "The id its sprites are filed under, for monsters that share a look. Its own id when not given.",
+          "type": "string"
+        },
+        "sways": {
+          "description": "It has no legs to step with: its walk is a sway.",
+          "type": "boolean",
+          "default": false
+        },
+        "appearance": {
+          "description": "What it looks like, for its sprites: the body and clothing, seen from the side, front and back.",
+          "type": "string"
+        },
+        "icon": {
+          "description": "A short prompt for its picture when it has no walking sprites (a thing that does not move).",
+          "type": "string"
+        },
+        "moves": {
+          "description": "Who moves it: the traitor (the usual), the game on its own, or nobody (it stays put).",
+          "type": "string",
+          "enum": [
+            "traitor",
+            "auto",
+            "none"
+          ],
+          "default": "traitor"
+        },
+        "attacks": {
+          "description": "It can attack.",
+          "type": "boolean",
+          "default": true
+        },
+        "attackable": {
+          "description": "Explorers can attack it.",
+          "type": "boolean",
+          "default": true
+        },
+        "attacked_with": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Stat"
+          },
+          "description": "The traits it can be attacked with, if fewer than those it has.",
+          "default": []
         }
       }
     },
@@ -4344,6 +4489,235 @@
               "type": "string"
             }
           }
+        },
+        {
+          "description": "Runs a part of the haunt that only its code can do, by name.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "id"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "script"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Explorers leave the house.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "escape"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            }
+          }
+        },
+        {
+          "description": "Puts explorers in one of the haunt's states.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "state"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "add_state"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "state": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Takes explorers out of a state.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "state"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "remove_state"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "state": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Explorers take damage they split as they choose: a fixed amount, or dice.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "kind"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "damage"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "kind": {
+              "$ref": "#/definitions/DamageKind"
+            },
+            "amount": {
+              "$ref": "#/definitions/Amount"
+            },
+            "dice": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "Explorers die.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "kill"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            }
+          }
+        },
+        {
+          "description": "Takes a card or haunt item from explorers, out of the game.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "who",
+            "item"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "remove_item"
+            },
+            "who": {
+              "$ref": "#/definitions/Group"
+            },
+            "item": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Stuns monsters of a kind, or only those where the step says.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "monster"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "stun_monsters"
+            },
+            "monster": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            }
+          }
+        },
+        {
+          "description": "Kills monsters of a kind, or only those where the step says.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "monster"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "kill_monsters"
+            },
+            "monster": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            }
+          }
+        },
+        {
+          "description": "Leaves a haunt item (or card) in rooms, for anyone to pick up.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do",
+            "item",
+            "at"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "drop_item"
+            },
+            "item": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/definitions/Place"
+            },
+            "count": {
+              "$ref": "#/definitions/Amount"
+            }
+          }
+        },
+        {
+          "description": "The front door is open from now on, so heroes in the entrance hall can leave.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "type": "string",
+              "const": "open_exit"
+            }
+          }
         }
       ]
     },
@@ -4562,6 +4936,14 @@
         "traitor": {
           "type": "string",
           "default": ""
+        },
+        "heroes_win": {
+          "type": "string",
+          "default": ""
+        },
+        "traitor_win": {
+          "type": "string",
+          "default": ""
         }
       }
     },
@@ -4747,6 +5129,391 @@
         },
         "notes": {
           "description": "For people reading the file.",
+          "type": "string",
+          "default": ""
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionDef"
+          },
+          "description": "What explorers can do in this haunt.",
+          "default": []
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HauntItem"
+          },
+          "description": "Things the haunt adds that explorers carry.",
+          "default": []
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StateDef"
+          },
+          "description": "What the haunt can do to explorers.",
+          "default": []
+        },
+        "script": {
+          "description": "The haunt has code of its own besides this data.",
+          "type": "boolean",
+          "default": false
+        },
+        "order": {
+          "description": "Who goes first once the haunt begins: the usual (left of the traitor, or of the revealer with a hidden traitor or none).",
+          "type": "string",
+          "enum": [
+            "usual",
+            "left_of_revealer"
+          ],
+          "default": "usual"
+        }
+      }
+    },
+    "ActionRoll": {
+      "description": "The dice an action asks for.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at_least"
+      ],
+      "properties": {
+        "stat": {
+          "$ref": "#/definitions/Stat"
+        },
+        "dice": {
+          "$ref": "#/definitions/Amount"
+        },
+        "at_least": {
+          "$ref": "#/definitions/Amount"
+        },
+        "bonus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RollBonus"
+          },
+          "description": "What adds to the dice or to the total.",
+          "default": []
+        }
+      }
+    },
+    "RollBonus": {
+      "description": "One thing that adds to a roll.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "holds": {
+          "description": "An item or haunt item the roller holds.",
+          "type": "string"
+        },
+        "room": {
+          "description": "The room the roller is in.",
+          "type": "string"
+        },
+        "counter": {
+          "description": "Adds once for each of this counter.",
+          "type": "string"
+        },
+        "dice": {
+          "type": "integer",
+          "default": 0
+        },
+        "total": {
+          "type": "integer",
+          "default": 0
+        }
+      }
+    },
+    "CounterTest": {
+      "description": "A counter that has to be within limits.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counter"
+      ],
+      "properties": {
+        "counter": {
+          "type": "string"
+        },
+        "at_least": {
+          "$ref": "#/definitions/Amount"
+        },
+        "below": {
+          "$ref": "#/definitions/Amount"
+        }
+      }
+    },
+    "ActionDef": {
+      "description": "Something a haunt lets explorers do on their turn, as a button.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "who": {
+          "description": "Who may do it.",
+          "type": "string",
+          "enum": [
+            "heroes",
+            "traitor",
+            "everyone"
+          ],
+          "default": "heroes"
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only in these rooms; anywhere if empty.",
+          "default": []
+        },
+        "symbol": {
+          "$ref": "#/definitions/CardKind",
+          "description": "Only in rooms with this symbol."
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only while holding all of these items or haunt items.",
+          "default": []
+        },
+        "token": {
+          "description": "Only in a room with this token.",
+          "type": "string"
+        },
+        "with_monster": {
+          "description": "Only in a room with a living monster of this kind.",
+          "type": "string"
+        },
+        "when": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CounterTest"
+          },
+          "description": "Only while these counters allow.",
+          "default": []
+        },
+        "state": {
+          "description": "Only for explorers in this state.",
+          "type": "string"
+        },
+        "roll": {
+          "$ref": "#/definitions/ActionRoll"
+        },
+        "once": {
+          "description": "How often: once a turn for each explorer (and it is that turn's one task roll), once until it succeeds in each room, once in the whole haunt, or as often as moves allow.",
+          "type": "string",
+          "enum": [
+            "turn",
+            "room",
+            "game",
+            "free"
+          ],
+          "default": "turn"
+        },
+        "move_cost": {
+          "description": "Spaces of movement it costs.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "uses_attack": {
+          "description": "It takes the place of the turn's attack.",
+          "type": "boolean",
+          "default": false
+        },
+        "ends_turn": {
+          "description": "The turn ends once it is done.",
+          "type": "boolean",
+          "default": false
+        },
+        "success": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupStep"
+          },
+          "description": "What happens when it is done (or the roll makes it).",
+          "default": []
+        },
+        "failure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SetupStep"
+          },
+          "description": "What happens when the roll fails.",
+          "default": []
+        },
+        "text": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "HauntItem": {
+      "description": "A thing of a haunt that explorers carry, hand over, drop and steal like an item card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "default": ""
+        },
+        "icon": {
+          "description": "A prompt for its picture.",
+          "type": "string"
+        },
+        "tradable": {
+          "description": "It can be given away.",
+          "type": "boolean",
+          "default": true
+        },
+        "droppable": {
+          "description": "It can be dropped.",
+          "type": "boolean",
+          "default": true
+        },
+        "stealable": {
+          "description": "It can be stolen.",
+          "type": "boolean",
+          "default": true
+        },
+        "companion": {
+          "description": "It is someone who follows their holder.",
+          "type": "boolean",
+          "default": false
+        },
+        "slows": {
+          "description": "Spaces of movement its holder loses each turn.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "StateDef": {
+      "description": "Something a haunt does to an explorer until it is lifted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "default": ""
+        },
+        "no_move": {
+          "description": "They cannot move.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_attack": {
+          "description": "They cannot attack.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_act": {
+          "description": "They cannot use items, attack or do haunt actions.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_draw": {
+          "description": "They draw no cards.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_discover": {
+          "description": "They discover no rooms.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_physical": {
+          "description": "They take no physical damage.",
+          "type": "boolean",
+          "default": false
+        },
+        "no_mental": {
+          "description": "They take no mental damage.",
+          "type": "boolean",
+          "default": false
+        },
+        "floor": {
+          "description": "Nothing takes a trait to the skull.",
+          "type": "boolean",
+          "default": false
+        },
+        "speed": {
+          "$ref": "#/definitions/Amount",
+          "description": "Their moves each turn, whatever their Speed."
+        },
+        "speed_less": {
+          "description": "Moves taken off each turn (at least 1 stays).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
+        },
+        "unslowed": {
+          "description": "Opponents do not slow them.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "HauntPage": {
+      "description": "The pages of the two haunt books for one haunt, as printed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "heroes": {
+          "description": "Secrets of Survival.",
+          "type": "string",
+          "default": ""
+        },
+        "traitor": {
+          "description": "Traitor's Tome.",
           "type": "string",
           "default": ""
         }

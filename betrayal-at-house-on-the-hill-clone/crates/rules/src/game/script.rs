@@ -5,7 +5,7 @@
 //! place of the data-driven one. A script that wants some of the data-driven behaviour can
 //! hold a [`DataScript`] and pass the hooks on to it.
 
-use data::{Area, Goal, HauntDef, Stat, Winner};
+use data::{Area, CardKind, Goal, HauntDef, Stat, Winner};
 use house::Pos;
 
 use super::{Foe, Game};
@@ -16,6 +16,8 @@ use crate::haunt::Role;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub winners: Winner,
+    /// Who won, when the haunt has winners of its own rather than a side.
+    pub names: Vec<String>,
     /// Said to the players.
     pub reason: String,
 }
@@ -24,15 +26,18 @@ impl Outcome {
     pub fn new(winners: Winner, reason: &str) -> Self {
         Self {
             winners,
+            names: Vec::new(),
             reason: reason.to_owned(),
         }
     }
 
     /// The line to show: `Every hero is dead: the traitor wins.`
     pub fn text(&self) -> String {
-        let side = match self.winners {
-            Winner::Heroes => "the heroes win",
-            Winner::Traitor => "the traitor wins",
+        let side = match (&self.names[..], self.winners) {
+            ([], Winner::Heroes) => "the heroes win".to_owned(),
+            ([], Winner::Traitor) => "the traitor wins".to_owned(),
+            ([one], _) => format!("{one} wins"),
+            (names, _) => format!("{} win", names.join(" and ")),
         };
         let mut reason = self.reason.chars();
         let reason: String = reason
@@ -53,11 +58,44 @@ pub struct AttackInfo {
     pub weapon: Option<String>,
 }
 
+/// Something a haunt's code offers the active character, as a button. Picking it runs the
+/// [`HauntScript::step`] with its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HauntOption {
+    pub id: String,
+    pub label: String,
+}
+
+impl HauntOption {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// A fight whose dice are settled and have a winner.
+#[derive(Debug, Clone)]
+pub struct FightReport {
+    pub attacker: Foe,
+    pub defender: Foe,
+    pub stat: Stat,
+    pub weapon: Option<String>,
+    /// Who came out ahead.
+    pub winner: Foe,
+    pub loser: Foe,
+    pub margin: u32,
+}
+
 /// Dice a haunt adds to or takes from the two sides of an attack.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AttackMods {
     pub attacker_dice: i32,
     pub defender_dice: i32,
+    /// Added to what the dice come to.
+    pub attacker_total: i32,
+    pub defender_total: i32,
 }
 
 /// A monster that lost a fight.
@@ -160,6 +198,85 @@ pub trait HauntScript {
     fn check_win(&mut self, _game: &Game) -> Option<Outcome> {
         None
     }
+    /// What the member can do on their turn besides what the data lists.
+    fn actions(&self, _game: &Game, _member: usize) -> Vec<HauntOption> {
+        Vec::new()
+    }
+    /// Does a part of the haunt that only code can: a `script` step, or one of
+    /// [`Self::actions`], for this member (whoever's turn it is when no one else is meant).
+    fn step(&mut self, _game: &mut Game, _id: &str, _member: usize, _rng: &mut fastrand::Rng) {}
+    /// An answer to a question put with [`Game::ask`].
+    fn chose(
+        &mut self,
+        _game: &mut Game,
+        _key: &str,
+        _option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
+    /// A room picked for a question put with [`Game::ask_room`].
+    fn picked(
+        &mut self,
+        _game: &mut Game,
+        _key: &str,
+        _at: (Area, Pos),
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
+    /// Whether the attack may be made. `stat` is not given when only the target is asked
+    /// about.
+    fn may_attack(
+        &self,
+        _game: &Game,
+        _attacker: Foe,
+        _defender: Foe,
+        _stat: Option<Stat>,
+        _weapon: Option<&str>,
+    ) -> bool {
+        true
+    }
+    /// A fight has a winner. `true` if the haunt has dealt with what it comes to.
+    fn fought(&mut self, _game: &mut Game, _fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        false
+    }
+    /// The moves the member has this turn, given what they would have.
+    fn speed(&self, _game: &Game, _member: usize, speed: u32) -> u32 {
+        speed
+    }
+    /// A trait of the member is at the skull. `true` if the haunt keeps them in play (they
+    /// must then be left with no trait at the skull).
+    fn on_skull(&mut self, _game: &mut Game, _member: usize, _rng: &mut fastrand::Rng) -> bool {
+        false
+    }
+    /// The rooms the monster goes for when the game moves it, if not the nearest
+    /// explorers.
+    fn monster_targets(&self, _game: &Game, _token: u32) -> Option<Vec<(Area, Pos)>> {
+        None
+    }
+    /// The member would draw a card. `true` if the haunt gives them something else.
+    fn before_draw(
+        &mut self,
+        _game: &mut Game,
+        _member: usize,
+        _kind: CardKind,
+        _rng: &mut fastrand::Rng,
+    ) -> bool {
+        false
+    }
+    /// Whether an explorer, or a monster when `member` is `None`, may go into the room.
+    fn may_enter(&self, _game: &Game, _member: Option<usize>, _room: (Area, Pos)) -> bool {
+        true
+    }
+    /// Whether the member may take the action of the haunt's data, beyond what it says.
+    fn may_use(&self, _game: &Game, _member: usize, _action: &str) -> bool {
+        true
+    }
+    /// The monster with this token has moved a room.
+    fn monster_moved(&mut self, _game: &mut Game, _token: u32, _rng: &mut fastrand::Rng) {}
+    /// A round of the haunt is over: every explorer and the monsters have had a turn.
+    fn round_end(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
 }
 
 /// A script with nothing to say: every hook does what the trait does.

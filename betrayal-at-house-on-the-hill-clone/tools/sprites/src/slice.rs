@@ -30,7 +30,23 @@ fn distance(color: [u8; 3], other: [f64; 3]) -> f64 {
         .sqrt()
 }
 
-/// Masks out the background, whose color is read from the sheet's border.
+/// Whether a color leans as far to magenta as the background and its blends do.
+fn magenta(color: [u8; 3]) -> bool {
+    let [r, g, b] = color.map(i32::from);
+    r - g > 50 && b - g > 50
+}
+
+/// The middle value of each channel.
+fn median(colors: &[[u8; 3]]) -> [f64; 3] {
+    std::array::from_fn(|i| {
+        let mut channel: Vec<_> = colors.iter().map(|p| f64::from(p[i])).collect();
+        channel.sort_by(f64::total_cmp);
+        quantile(&channel, 0.5)
+    })
+}
+
+/// Masks out the background, whose color is read from the sheet's border, or, if the model
+/// drew a frame around the sheet, from the magenta inside it.
 fn foreground(img: &RgbImage, tolerance: f64) -> Plane<bool> {
     let (width, height) = img.dimensions();
     let edge = |length: u32| (0..length.min(4)).chain(length.saturating_sub(4)..length);
@@ -39,11 +55,14 @@ fn foreground(img: &RgbImage, tolerance: f64) -> Plane<bool> {
         .chain((0..height).flat_map(|y| edge(width).map(move |x| (x, y))))
         .map(|(x, y)| img.get_pixel(x, y).0)
         .collect();
-    let background: [f64; 3] = std::array::from_fn(|i| {
-        let mut channel: Vec<_> = border.iter().map(|p| f64::from(p[i])).collect();
-        channel.sort_by(f64::total_cmp);
-        quantile(&channel, 0.5)
-    });
+    let mut background = median(&border);
+    if !magenta(background.map(|c| c as u8)) {
+        let inside: Vec<[u8; 3]> = img.pixels().map(|p| p.0).filter(|&p| magenta(p)).collect();
+        // Only a sheet that is mostly background has one to speak of.
+        if inside.len() * 5 > (width * height) as usize {
+            background = median(&inside);
+        }
+    }
     let mut distances: Vec<_> = border.iter().map(|&p| distance(p, background)).collect();
     distances.sort_by(f64::total_cmp);
     let spread = quantile(&distances, 0.95);
@@ -58,9 +77,7 @@ fn foreground(img: &RgbImage, tolerance: f64) -> Plane<bool> {
         .map(|p| {
             // Edge pixels blended with the background keep a magenta tint; drop those
             // too. This also means sprites cannot contain magenta or purple.
-            let [r, g, b] = p.0.map(i32::from);
-            let tinted = r - g > 50 && b - g > 50;
-            distance(p.0, background) > tolerance && !tinted
+            distance(p.0, background) > tolerance && !magenta(p.0)
         })
         .collect();
     Plane {
@@ -314,6 +331,25 @@ fn slice_image(img: &RgbImage, meta: &Manifest, tolerance: f64, tile: u32, cut: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_around_the_sheet_is_not_taken_for_its_background() {
+        let img = RgbImage::from_fn(40, 40, |x, y| {
+            let framed = x < 4 || y < 4 || x >= 36 || y >= 36;
+            let figure = (18..22).contains(&x) && (18..22).contains(&y);
+            image::Rgb(if framed {
+                [0, 0, 0]
+            } else if figure {
+                [20, 20, 20]
+            } else {
+                [255, 0, 255]
+            })
+        });
+        let mask = foreground(&img, TOLERANCE);
+        // The dark figure stays, and the magenta around it goes.
+        assert!(mask.get(20, 20));
+        assert!(!mask.get(10, 10));
+    }
 
     #[test]
     fn a_cut_can_be_split_between_folders() -> Result<(), SpriteError> {

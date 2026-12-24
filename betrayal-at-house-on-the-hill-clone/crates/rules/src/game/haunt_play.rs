@@ -7,16 +7,16 @@
 use std::collections::{HashMap, HashSet};
 
 use data::{
-    Amount, Area, Defeat, Group, HauntDef, Immunity, MonsterDef, Place, RoleName, SetupStep, Stat,
-    Winner,
+    Amount, Area, CardKind, Defeat, Group, HauntDef, Immunity, MonsterDef, Place, RoleName,
+    SetupStep, Stat, Winner,
 };
 use house::{Placement, Pos};
 
-use super::script::{AttackInfo, AttackMods, DataScript, DefeatResult, Hit, Outcome};
+use super::script::{AttackInfo, AttackMods, DataScript, DefeatResult, FightReport, Hit, Outcome};
 use super::{Event, Foe, Game, HauntScript};
 use crate::framework::{self, Context, Counters, Secrets, Snapshot, Track};
 use crate::haunt::Role;
-use crate::monsters::Kind;
+use crate::monsters::{Kind, Mover};
 
 /// What a haunt has refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -65,10 +65,20 @@ pub struct HauntRuntime {
     /// The explorer who has a free attack this turn on top of the usual one.
     pub free_attack: Option<usize>,
     pub outcome: Option<Outcome>,
+    /// The actions done this turn, those done for good, and those done in a room.
+    pub acted_this_turn: HashSet<String>,
+    pub done_actions: HashSet<String>,
+    pub done_rooms: HashSet<(String, (Area, Pos))>,
+    /// Whom the steps now running are about, when it is not whoever's turn it is.
+    actor: Option<usize>,
+    /// The front door is open.
+    pub exit_open: bool,
     known_rooms: HashSet<String>,
     last_rooms: Vec<Option<(Area, Pos)>>,
     last_items: Vec<Vec<String>>,
-    script: Option<Box<dyn HauntScript>>,
+    pub(super) script: Option<Box<dyn HauntScript>>,
+    /// The haunt's own code, run besides its data.
+    pub(super) extra: Option<Box<dyn HauntScript>>,
     watching: bool,
 }
 
@@ -149,6 +159,33 @@ impl Game {
     }
 
     /// Counters and the track as a line for the status area, if the haunt has any.
+    /// Whether the action has been done this turn.
+    pub fn acted(&self, id: &str) -> bool {
+        self.rt
+            .as_ref()
+            .is_some_and(|rt| rt.acted_this_turn.contains(id))
+    }
+
+    /// The next turn is this member's, whoever's it would be.
+    pub fn take_next_turn(&mut self, member: usize) {
+        self.extra_turn = Some(member);
+    }
+
+    /// Ends the active character's turn once what is open is done with.
+    pub fn end_turn_soon(&mut self) {
+        self.turn_over = true;
+        self.moves_left = 0;
+    }
+
+    /// Draws a card for the member, once what is open is done with.
+    pub fn draw_soon(&mut self, member: usize, kind: CardKind) {
+        self.queue.push_back(super::Source::Draw {
+            kind,
+            member,
+            room: None,
+        });
+    }
+
     pub fn haunt_hud(&self) -> Option<String> {
         let rt = self.rt.as_ref()?;
         let mut parts: Vec<String> = rt.track.iter().map(Track::shown).collect();
@@ -163,7 +200,7 @@ impl Game {
         Context {
             players: self.party.len(),
             heroes_at_start: rt.map_or(self.party.len(), |rt| rt.heroes_at_start),
-            heroes_alive: self.living_heroes().len(),
+            heroes_alive: self.heroes().len(),
             track: rt.and_then(|rt| rt.track.as_ref()).map(Track::position),
             counters: rt.map_or_else(|| NONE.get_or_init(Counters::default), |rt| &rt.counters),
         }
@@ -174,18 +211,11 @@ impl Game {
         framework::evaluate(amount, &self.amount_context())
     }
 
-    /// The heroes alive and in the house.
-    fn living_heroes(&self) -> Vec<usize> {
-        (0..self.party.len())
-            .filter(|&member| !self.party[member].dead && self.role(member) == Role::Hero)
-            .collect()
-    }
-
     /// The living explorers a group names.
     pub fn members_of(&self, group: Group) -> Vec<usize> {
         let alive = |member: &usize| self.party.get(*member).is_some_and(|m| !m.dead);
         match group {
-            Group::Heroes => self.living_heroes(),
+            Group::Heroes => self.heroes(),
             Group::Traitor => (0..self.party.len())
                 .filter(alive)
                 .filter(|&member| self.role(member) != Role::Hero)
@@ -198,7 +228,7 @@ impl Game {
                 .filter(alive)
                 .into_iter()
                 .collect(),
-            Group::Active => Some(self.active).filter(alive).into_iter().collect(),
+            Group::Active => Some(self.actor()).filter(alive).into_iter().collect(),
         }
     }
 
@@ -207,7 +237,7 @@ impl Game {
         let Some(rt) = &self.rt else {
             return Snapshot::default();
         };
-        let heroes = self.living_heroes();
+        let heroes = self.heroes();
         let others: Vec<usize> = (0..self.party.len())
             .filter(|&member| self.role(member) != Role::Hero && !rt.converted.contains(&member))
             .collect();
@@ -242,30 +272,113 @@ impl Game {
 
     // ------------------------------------------------------------------ scripts
 
-    /// Runs `f` with the haunt's script, which is out of the game meanwhile.
-    fn with_script<R>(
-        &mut self,
-        f: impl FnOnce(&mut dyn HauntScript, &mut Game) -> R,
-    ) -> Option<R> {
-        let mut script = self.rt.as_mut()?.script.take()?;
-        let result = f(script.as_mut(), self);
-        if let Some(rt) = &mut self.rt {
-            rt.script = Some(script);
+    /// Runs `f` with each of the haunt's scripts in turn: the one for its data (or the one
+    /// registered for it), then its own code. A script is out of the game while it runs.
+    pub(super) fn with_scripts(&mut self, mut f: impl FnMut(&mut dyn HauntScript, &mut Game)) {
+        for own in [false, true] {
+            let Some(rt) = &mut self.rt else {
+                return;
+            };
+            let slot = if own { &mut rt.extra } else { &mut rt.script };
+            let Some(mut script) = slot.take() else {
+                continue;
+            };
+            f(script.as_mut(), self);
+            if let Some(rt) = &mut self.rt {
+                let slot = if own { &mut rt.extra } else { &mut rt.script };
+                *slot = Some(script);
+            }
         }
-        Some(result)
     }
 
-    /// As [`Self::with_script`], for hooks that only look at the game.
-    fn with_script_ref<R>(
+    /// The haunt's scripts, for the hooks that only look at the game.
+    fn scripts_now(&self) -> impl Iterator<Item = &dyn HauntScript> {
+        self.rt
+            .iter()
+            .flat_map(|rt| [&rt.script, &rt.extra])
+            .filter_map(|script| script.as_deref())
+    }
+
+    /// Whether the haunt lets the attack be made.
+    pub(super) fn attack_allowed(
+        &self,
+        attacker: Foe,
+        defender: Foe,
+        stat: Option<Stat>,
+        weapon: Option<&str>,
+    ) -> bool {
+        self.scripts_now()
+            .all(|script| script.may_attack(self, attacker, defender, stat, weapon))
+    }
+
+    pub(super) fn haunt_fought(&mut self, fight: &FightReport, rng: &mut fastrand::Rng) -> bool {
+        let mut handled = false;
+        self.with_scripts(|script, game| handled |= script.fought(game, fight, rng));
+        handled
+    }
+
+    pub(super) fn haunt_speed(&self, member: usize, speed: u32) -> u32 {
+        self.scripts_now()
+            .fold(speed, |speed, script| script.speed(self, member, speed))
+    }
+
+    pub(super) fn haunt_before_draw(
         &mut self,
-        f: impl FnOnce(&mut dyn HauntScript, &Game) -> R,
-    ) -> Option<R> {
-        let mut script = self.rt.as_mut()?.script.take()?;
-        let result = f(script.as_mut(), self);
-        if let Some(rt) = &mut self.rt {
-            rt.script = Some(script);
+        member: usize,
+        kind: CardKind,
+        rng: &mut fastrand::Rng,
+    ) -> bool {
+        let mut handled = false;
+        self.with_scripts(|script, game| {
+            handled |= !handled && script.before_draw(game, member, kind, rng);
+        });
+        handled
+    }
+
+    pub(super) fn haunt_monster_targets(&self, token: u32) -> Option<Vec<(Area, Pos)>> {
+        self.scripts_now()
+            .find_map(|script| script.monster_targets(self, token))
+    }
+
+    pub(super) fn haunt_may_use(&self, member: usize, action: &str) -> bool {
+        self.scripts_now()
+            .all(|script| script.may_use(self, member, action))
+    }
+
+    /// Whether the haunt lets an explorer, or a monster, into the room.
+    pub fn may_enter(&self, member: Option<usize>, room: (Area, Pos)) -> bool {
+        self.scripts_now()
+            .all(|script| script.may_enter(self, member, room))
+    }
+
+    pub(super) fn haunt_monster_moved(&mut self, token: u32, rng: &mut fastrand::Rng) {
+        self.with_scripts(|script, game| script.monster_moved(game, token, rng));
+    }
+
+    /// Lets the haunt keep anyone whose trait has run out in play.
+    pub(super) fn haunt_rescue(&mut self) {
+        if self.rt.is_none() {
+            return;
         }
-        Some(result)
+        let mut rng = fastrand::Rng::with_seed(u64::from(self.next_id));
+        for member in 0..self.party.len() {
+            let explorer = &self.party[member];
+            if explorer.dead || !explorer.stats.is_dead() {
+                continue;
+            }
+            let mut kept = false;
+            self.with_scripts(|script, game| {
+                kept |= !kept && script.on_skull(game, member, &mut rng);
+            });
+            if kept {
+                for stat in Stat::ALL {
+                    let track = self.party[member].stats.get_mut(stat);
+                    if track.is_dead() {
+                        track.adjust(1);
+                    }
+                }
+            }
+        }
     }
 
     /// Fits out the game for the haunt that has just been made the game's, and runs its
@@ -273,7 +386,7 @@ impl Game {
     pub(super) fn begin_runtime(&mut self, beginning: Beginning, rng: &mut fastrand::Rng) {
         let Beginning { def, secrets } = beginning;
         let number = self.haunt.as_ref().map_or(0, |haunt| haunt.number);
-        let heroes_at_start = self.living_heroes().len();
+        let heroes_at_start = self.heroes().len();
         let mut counters = Counters::default();
         let mut track = None;
         if let Some(def) = &def {
@@ -289,6 +402,10 @@ impl Game {
             .scripts
             .remove(&number)
             .or_else(|| def.clone().map(|def| Box::new(DataScript::new(def)) as _));
+        let extra = def
+            .as_ref()
+            .filter(|def| def.script)
+            .and_then(|_| crate::haunts::script_for(number));
         let mut rt = HauntRuntime {
             def: def.clone(),
             counters,
@@ -303,10 +420,16 @@ impl Game {
             pending: Vec::new(),
             free_attack: None,
             outcome: None,
+            acted_this_turn: HashSet::new(),
+            done_actions: HashSet::new(),
+            done_rooms: HashSet::new(),
+            actor: None,
+            exit_open: false,
             known_rooms: HashSet::new(),
             last_rooms: Vec::new(),
             last_items: Vec::new(),
             script,
+            extra,
             watching: false,
         };
         // Counters that start somewhere other than 0.
@@ -328,7 +451,7 @@ impl Game {
             }
         }
         self.rt = Some(rt);
-        self.with_script(|script, game| script.setup(game, rng));
+        self.with_scripts(|script, game| script.setup(game, rng));
         self.sync_watch();
         self.bury();
         self.check_outcome();
@@ -414,7 +537,7 @@ impl Game {
             for waiting in waiting {
                 self.run_step(&waiting.step, rng);
             }
-            self.with_script(|script, game| script.on_room_discovered(game, area, pos, rng));
+            self.with_scripts(|script, game| script.on_room_discovered(game, area, pos, rng));
         }
     }
 
@@ -432,7 +555,9 @@ impl Game {
                 continue;
             }
             if let Some((area, pos)) = place {
-                self.with_script(|script, game| script.on_enter_room(game, member, area, pos, rng));
+                self.with_scripts(|script, game| {
+                    script.on_enter_room(game, member, area, pos, rng)
+                });
             }
         }
     }
@@ -452,10 +577,10 @@ impl Game {
             let old = before.get(member).cloned().unwrap_or_default();
             let (gained, lost) = difference(&old, &held);
             for item in lost {
-                self.with_script(|script, game| script.on_item_lost(game, member, &item));
+                self.with_scripts(|script, game| script.on_item_lost(game, member, &item));
             }
             for item in gained {
-                self.with_script(|script, game| script.on_item_gained(game, member, &item));
+                self.with_scripts(|script, game| script.on_item_gained(game, member, &item));
             }
         }
     }
@@ -471,16 +596,19 @@ impl Game {
         if rt.outcome.is_some() {
             return;
         }
-        if let Some(Some(outcome)) = self.with_script_ref(|script, game| script.check_win(game)) {
+        let mut outcome = None;
+        self.with_scripts(|script, game| {
+            if outcome.is_none() {
+                outcome = script.check_win(game);
+            }
+        });
+        if let Some(outcome) = outcome {
             self.finish(outcome);
             return;
         }
-        let has_traitor = self
-            .haunt
-            .as_ref()
-            .is_some_and(|haunt| haunt.traitor.is_some());
+        // With or without a traitor, there is nothing left to play with no hero.
         let snapshot = self.snapshot();
-        if has_traitor && snapshot.heroes_alive == 0 && snapshot.heroes_escaped == 0 {
+        if snapshot.heroes_alive == 0 && snapshot.heroes_escaped == 0 {
             self.finish(Outcome::new(Winner::Traitor, "every hero is dead"));
         }
     }
@@ -502,6 +630,9 @@ impl Game {
         self.moves_left = 0;
         self.walk = None;
         self.attacking = None;
+        self.asking = None;
+        self.asks.clear();
+        self.phase = None;
         self.events.push(Event::HauntOutcome {
             winners: outcome.winners,
             reason: outcome.reason,
@@ -519,6 +650,9 @@ impl Game {
         }
         let member = self.active;
         let role = self.role(member);
+        if let Some(rt) = &mut self.rt {
+            rt.acted_this_turn.clear();
+        }
         if let Some(secrets) = self.rt.as_mut().and_then(|rt| rt.secrets.as_mut()) {
             secrets.new_turn();
         }
@@ -541,7 +675,7 @@ impl Game {
         if moves_on {
             self.advance_track(rng);
         }
-        self.with_script(|script, game| script.turn_start(game, member, role, rng));
+        self.with_scripts(|script, game| script.turn_start(game, member, role, rng));
         self.check_outcome();
     }
 
@@ -552,7 +686,21 @@ impl Game {
         }
         let member = self.active;
         let role = self.role(member);
-        self.with_script(|script, game| script.turn_end(game, member, role, rng));
+        self.with_scripts(|script, game| script.turn_end(game, member, role, rng));
+        let advances = self
+            .rt
+            .as_ref()
+            .and_then(|rt| rt.track.as_ref())
+            .map(|track| track.advance);
+        let revealer = self.haunt.as_ref().map(|haunt| haunt.revealer);
+        let moves_on = match advances {
+            Some(data::TrackAdvance::TraitorTurnEnd) => role != Role::Hero,
+            Some(data::TrackAdvance::RevealerTurnEnd) => revealer == Some(member),
+            _ => false,
+        };
+        if moves_on {
+            self.advance_track(rng);
+        }
         self.check_outcome();
     }
 
@@ -569,6 +717,7 @@ impl Game {
         {
             self.advance_track(rng);
         }
+        self.with_scripts(|script, game| script.round_end(game, rng));
         self.check_outcome();
     }
 
@@ -583,13 +732,13 @@ impl Game {
         if from == to {
             return;
         }
-        self.with_script(|script, game| script.track_advanced(game, from, to, &events, rng));
+        self.with_scripts(|script, game| script.track_advanced(game, from, to, &events, rng));
         self.check_outcome();
     }
 
     /// The monster with this token is about to move.
     pub(super) fn haunt_monster_turn(&mut self, token: u32, rng: &mut fastrand::Rng) {
-        self.with_script(|script, game| script.monster_turn(game, token, rng));
+        self.with_scripts(|script, game| script.monster_turn(game, token, rng));
     }
 
     /// The member has died.
@@ -617,13 +766,20 @@ impl Game {
                     .join(", ")
             )));
         }
-        self.with_script(|script, game| script.on_death(game, member));
+        self.with_scripts(|script, game| script.on_death(game, member));
     }
 
     /// Dice a haunt adds to or takes from an attack.
     pub(super) fn haunt_attack_mods(&mut self, info: &AttackInfo) -> AttackMods {
-        self.with_script_ref(|script, game| script.attack_modifiers(game, info))
-            .unwrap_or_default()
+        let mut mods = AttackMods::default();
+        self.with_scripts(|script, game| {
+            let more = script.attack_modifiers(game, info);
+            mods.attacker_dice += more.attacker_dice;
+            mods.defender_dice += more.defender_dice;
+            mods.attacker_total += more.attacker_total;
+            mods.defender_total += more.defender_total;
+        });
+        mods
     }
 
     // ------------------------------------------------------------------ steps
@@ -633,6 +789,23 @@ impl Game {
         for step in steps {
             self.run_step(step, rng);
         }
+    }
+
+    /// Does what the steps say, about this member.
+    pub fn run_steps_for(&mut self, steps: &[SetupStep], member: usize, rng: &mut fastrand::Rng) {
+        let before = self.rt.as_mut().and_then(|rt| rt.actor.replace(member));
+        self.run_steps(steps, rng);
+        if let Some(rt) = &mut self.rt {
+            rt.actor = before;
+        }
+    }
+
+    /// Whom the steps now running are about.
+    pub fn actor(&self) -> usize {
+        self.rt
+            .as_ref()
+            .and_then(|rt| rt.actor)
+            .unwrap_or(self.active)
     }
 
     /// Does what a step says.
@@ -713,7 +886,7 @@ impl Game {
             SetupStep::TraitChange { who, stat, delta } => {
                 for member in self.members_of(*who) {
                     let delta = i32::try_from(*delta).unwrap_or(0);
-                    self.party[member].stats.get_mut(*stat).adjust(delta);
+                    self.change_trait(member, *stat, delta);
                 }
                 self.bury();
             }
@@ -728,14 +901,8 @@ impl Game {
                 far_from_revealer,
             } => self.search_and_place(room, *area, *far_from_revealer, rng),
             SetupStep::GiveItem { who, item } => {
-                let item = self.data.card(item).and_then(cards::Item::from_card);
-                let Some(item) = item else {
-                    tracing::warn!("a haunt gives an item that is not one");
-                    return;
-                };
                 for member in self.members_of(*who) {
-                    let member = &mut self.party[member];
-                    member.inventory.add(item.clone(), &mut member.stats);
+                    self.grant(member, item);
                 }
             }
             SetupStep::SetRole { who, role } => {
@@ -765,6 +932,80 @@ impl Game {
             SetupStep::EndHaunt { winner, reason } => {
                 self.finish(Outcome::new(*winner, reason));
             }
+            SetupStep::Script { id } => {
+                let member = self.actor();
+                self.with_scripts(|script, game| script.step(game, id, member, rng));
+            }
+            SetupStep::Escape { who } => {
+                for member in self.members_of(*who) {
+                    self.escape(member);
+                }
+            }
+            SetupStep::AddState { who, state } => {
+                for member in self.members_of(*who) {
+                    self.add_state(member, state);
+                }
+            }
+            SetupStep::RemoveState { who, state } => {
+                for member in self.members_of(*who) {
+                    self.remove_state(member, state);
+                }
+            }
+            SetupStep::Damage {
+                who,
+                kind,
+                amount,
+                dice,
+            } => {
+                for member in self.members_of(*who) {
+                    let amount = match (amount, dice) {
+                        (Some(amount), _) => self.amount(amount).max(0) as u32,
+                        (None, Some(dice)) => {
+                            let dice = self.amount(dice).max(0) as u32;
+                            cards::dice::total(&cards::dice::roll(dice, rng))
+                        }
+                        (None, None) => 0,
+                    };
+                    self.damage(member, *kind, amount);
+                }
+            }
+            SetupStep::Kill { who } => {
+                for member in self.members_of(*who) {
+                    self.kill(member);
+                }
+            }
+            SetupStep::RemoveItem { who, item } => {
+                for member in self.members_of(*who) {
+                    self.take_item(member, item);
+                }
+            }
+            SetupStep::StunMonsters { monster, at } => {
+                for token in self.monsters_of(monster, at.as_ref(), rng) {
+                    self.stun_monster(token);
+                }
+            }
+            SetupStep::KillMonsters { monster, at } => {
+                for token in self.monsters_of(monster, at.as_ref(), rng) {
+                    self.kill_monster(token);
+                }
+            }
+            SetupStep::DropItem { item, at, count } => {
+                let Some(places) = self.places_or_wait(at, step, rng) else {
+                    return;
+                };
+                let count = count.as_ref().map_or(1, |count| self.amount(count)).max(0);
+                for place in places {
+                    for _ in 0..count {
+                        self.drop_at(place, item);
+                    }
+                }
+            }
+            SetupStep::OpenExit => {
+                if let Some(rt) = &mut self.rt {
+                    rt.exit_open = true;
+                }
+                self.notice("The front door is open");
+            }
         }
     }
 
@@ -776,6 +1017,19 @@ impl Game {
         step: &SetupStep,
         rng: &mut fastrand::Rng,
     ) -> Option<Vec<(Area, Pos)>> {
+        if let Place::EachOf { rooms } = place {
+            let missing: Vec<String> = rooms
+                .iter()
+                .filter(|room| self.house.find(room).is_none())
+                .cloned()
+                .collect();
+            for room in missing {
+                let step = step_at(step, &room);
+                if let Some(rt) = &mut self.rt {
+                    rt.pending.push(Waiting { room, step });
+                }
+            }
+        }
         match self.resolve_place(place, rng) {
             Ok(places) => Some(places),
             Err(room) => {
@@ -796,13 +1050,50 @@ impl Game {
         place: &Place,
         rng: &mut fastrand::Rng,
     ) -> Result<Vec<(Area, Pos)>, String> {
-        let rooms = self.placed_rooms();
+        let rooms: Vec<(String, Area, Pos)> = self
+            .placed_rooms()
+            .into_iter()
+            .filter(|&(_, area, pos)| !self.is_closed((area, pos)))
+            .collect();
         let of_symbol = |id: &str, symbol: data::CardKind| {
             self.room_cards.get(id).copied().flatten() == Some(symbol)
         };
         let member_room = |member: Option<usize>| member.and_then(|member| self.room_of(member));
         Ok(match place {
             Place::Room { room } => vec![self.house.find(room).ok_or_else(|| room.clone())?],
+            Place::AnyOf { rooms: wanted } => {
+                let found: Vec<(Area, Pos)> = wanted
+                    .iter()
+                    .filter_map(|room| self.house.find(room))
+                    .collect();
+                match rng.choice(found) {
+                    Some(at) => vec![at],
+                    None => return Err(wanted.first().cloned().unwrap_or_default()),
+                }
+            }
+            // Those not in the house are waited for one by one, in `places_or_wait`.
+            Place::EachOf { rooms: wanted } => wanted
+                .iter()
+                .filter_map(|room| self.house.find(room))
+                .collect(),
+            Place::ActiveRoom => member_room(Some(self.actor())).into_iter().collect(),
+            Place::RandomDistinct {
+                count,
+                symbol,
+                area,
+            } => {
+                let mut choices: Vec<(Area, Pos)> = rooms
+                    .iter()
+                    .filter(|(id, room_area, _)| {
+                        area.is_none_or(|area| area == *room_area)
+                            && symbol.is_none_or(|symbol| of_symbol(id, symbol))
+                    })
+                    .map(|&(_, area, pos)| (area, pos))
+                    .collect();
+                rng.shuffle(&mut choices);
+                choices.truncate(self.amount(count).max(0) as usize);
+                choices
+            }
             Place::Random { area, symbol } => {
                 let choices: Vec<(Area, Pos)> = rooms
                     .iter()
@@ -834,7 +1125,7 @@ impl Game {
                 let revealer = self.haunt.as_ref().map(|haunt| haunt.revealer);
                 let area = area.or_else(|| member_room(revealer).map(|at| at.0));
                 let heroes: Vec<(Area, Pos)> = self
-                    .living_heroes()
+                    .heroes()
                     .into_iter()
                     .filter_map(|member| self.room_of(member))
                     .collect();
@@ -952,6 +1243,14 @@ impl Game {
             }
         }
         kind.def = Some(def.id.clone());
+        kind.mover = match def.moves {
+            data::MonsterDefMoves::Traitor => Mover::Traitor,
+            data::MonsterDefMoves::Auto => Mover::Game,
+            data::MonsterDefMoves::None => Mover::Nobody,
+        };
+        kind.attacks = def.attacks;
+        kind.attackable = def.attackable;
+        kind.attacked_with = def.attacked_with.clone();
         kind
     }
 
@@ -1031,10 +1330,11 @@ impl Game {
             weapon,
             margin,
         };
-        let result = self
-            .with_script_ref(|script, game| script.defeat_result(game, &hit))
-            .flatten()
-            .unwrap_or_else(|| Self::default_defeat(&kind, &hit));
+        let mut result = None;
+        self.with_scripts(|script, game| {
+            result = script.defeat_result(game, &hit).or(result);
+        });
+        let result = result.unwrap_or_else(|| Self::default_defeat(&kind, &hit));
         let name = self.foe_name(Foe::Monster(token));
         let Some(each) = self
             .monsters
@@ -1073,7 +1373,7 @@ impl Game {
 
     // ------------------------------------------------------------------ roles
 
-    pub(super) fn set_role(&mut self, member: usize, role: Role) {
+    pub(crate) fn set_role(&mut self, member: usize, role: Role) {
         if let Some(haunt) = &mut self.haunt
             && let Some(slot) = haunt.roles.get_mut(member)
         {
@@ -1135,6 +1435,9 @@ impl Game {
 
     /// The hero leaves the house.
     pub fn escape(&mut self, member: usize) {
+        if self.party.get(member).is_none_or(|member| member.dead) {
+            return;
+        }
         let name = self.party[member].name.clone();
         let party = &mut self.party[member];
         party.dead = true;
@@ -1145,6 +1448,31 @@ impl Game {
         }
         self.events
             .push(Event::Notice(format!("{name} escapes from the house")));
+    }
+
+    /// Brings someone who had got out back into the room.
+    pub fn unescape(&mut self, member: usize, at: (Area, Pos), rng: &mut fastrand::Rng) {
+        let gone = self
+            .rt
+            .as_mut()
+            .is_some_and(|rt| rt.escaped.remove(&member));
+        if let Some(party) = self.party.get_mut(member).filter(|_| gone) {
+            party.dead = false;
+            let name = party.name.clone();
+            self.place_explorer(member, at, rng);
+            self.notice(format!("{name} is pulled back into the house"));
+        }
+    }
+
+    /// Those who have got out of the house.
+    pub fn escaped(&self) -> Vec<usize> {
+        (0..self.party.len())
+            .filter(|member| {
+                self.rt
+                    .as_ref()
+                    .is_some_and(|rt| rt.escaped.contains(member))
+            })
+            .collect()
     }
 
     /// Destroys an item the member holds, for a haunt that asks for it.
@@ -1163,6 +1491,166 @@ impl Game {
             .push(Event::Notice(format!("The {name} is destroyed")));
         self.check_outcome();
         true
+    }
+
+    // ------------------------------------------------------------------ what haunts do
+
+    /// Damage the member takes, and splits as they choose.
+    pub fn damage(&mut self, member: usize, kind: data::DamageKind, amount: u32) {
+        if amount == 0 || self.party.get(member).is_none_or(|member| member.dead) {
+            return;
+        }
+        let face = cards::combat_face(
+            "The haunt",
+            &format!("{amount} points of {kind:?} damage."),
+            vec![data::Effect::Damage {
+                amount: Some(amount),
+                dice: None,
+                kind,
+            }],
+        );
+        self.queue.push_back(super::Source::Face {
+            face: Box::new(face),
+            member,
+            origin: super::Origin::Other,
+        });
+    }
+
+    /// Moves a trait of the member along its track, as far as they are not shielded.
+    pub fn change_trait(&mut self, member: usize, stat: Stat, delta: i32) {
+        let lethal = self.haunt_started();
+        let Some(explorer) = self.party.get_mut(member) else {
+            return;
+        };
+        let track = explorer.stats.get_mut(stat);
+        if delta >= 0 || (lethal && !explorer.guard.floor) {
+            track.adjust(delta);
+        } else {
+            track.adjust_alive(delta);
+        }
+        self.bury();
+    }
+
+    /// The member dies, whatever their traits say.
+    pub fn kill(&mut self, member: usize) {
+        if self.party.get(member).is_none_or(|member| member.dead) {
+            return;
+        }
+        let name = self.party[member].name.clone();
+        self.leave_belongings(member);
+        let explorer = &mut self.party[member];
+        explorer.dead = true;
+        explorer.conditions.clear();
+        self.turn_over |= member == self.active;
+        self.queue.retain(|source| match source {
+            super::Source::Draw { member: m, .. } | super::Source::Face { member: m, .. } => {
+                *m != member
+            }
+        });
+        self.events
+            .push(Event::Died(vec![format!("{name} has died")]));
+        self.haunt_death(member);
+        self.check_outcome();
+    }
+
+    /// The living monsters of a kind, or those of them where the place says.
+    fn monsters_of(&self, kind: &str, at: Option<&Place>, rng: &mut fastrand::Rng) -> Vec<u32> {
+        let places = at.map(|at| self.resolve_place(at, rng).unwrap_or_default());
+        self.monsters
+            .iter()
+            .filter(|each| !each.monster.dead && each.kind.def.as_deref() == Some(kind))
+            .filter(|each| {
+                places
+                    .as_ref()
+                    .is_none_or(|places| places.contains(&each.at))
+            })
+            .map(|each| each.monster.token)
+            .collect()
+    }
+
+    /// The tokens of the living monsters of the haunt's kind.
+    pub fn living_monsters(&self, kind: &str) -> Vec<u32> {
+        self.monsters
+            .iter()
+            .filter(|each| !each.monster.dead && each.kind.def.as_deref() == Some(kind))
+            .map(|each| each.monster.token)
+            .collect()
+    }
+
+    /// The room the monster with this token is in.
+    pub fn monster_room(&self, token: u32) -> Option<(Area, Pos)> {
+        self.monster(token).map(|each| each.at)
+    }
+
+    pub fn stun_monster(&mut self, token: u32) {
+        if let Some(index) = self.monster_index(token) {
+            self.monsters[index].monster.stun();
+            self.drop_carried(token);
+            self.events.push(Event::MonstersChanged);
+        }
+    }
+
+    pub fn kill_monster(&mut self, token: u32) {
+        if let Some(index) = self.monster_index(token) {
+            self.monsters[index].monster.dead = true;
+            self.drop_carried(token);
+            self.events.push(Event::MonstersChanged);
+            self.check_outcome();
+        }
+    }
+
+    /// Puts the monster in the room.
+    pub fn move_monster(&mut self, token: u32, to: (Area, Pos)) {
+        if let Some(index) = self.monster_index(token) {
+            self.monsters[index].at = to;
+            self.events.push(Event::MonstersChanged);
+        }
+    }
+
+    /// Puts the member in the room at once.
+    pub fn place_explorer(&mut self, member: usize, to: (Area, Pos), rng: &mut fastrand::Rng) {
+        if let Some(cell) = self.cell_in(member, to.0, to.1, rng) {
+            self.party[member].mob.teleport(cell);
+            self.events.push(Event::Moved(member));
+            self.arrive(member, to.0, to.1);
+            self.refresh_reach();
+        }
+    }
+
+    /// Leaves a haunt item or card in the pile of a room.
+    pub fn drop_at(&mut self, at: (Area, Pos), item: &str) {
+        match self.make_item(item) {
+            Some(item) => self.floors.drop_items(&at, [item]),
+            None => tracing::warn!(item, "no such item"),
+        }
+    }
+
+    /// Closes a room for good: nobody can go into it, and whoever is in it dies. `what` is
+    /// the word for what happened to it.
+    pub fn close_room(&mut self, at: (Area, Pos), what: &str) {
+        if self.is_closed(at) || self.house.board(at.0).and_then(|b| b.room(at.1)).is_none() {
+            return;
+        }
+        self.closed.insert(at, what.to_owned());
+        let name = self.room_name(at.0, at.1);
+        self.notice(format!("The {} {what}", self.room_title(at.0, at.1)));
+        tracing::info!(%name, what, "a room closes");
+        for member in 0..self.party.len() {
+            if self.room_of(member) == Some(at) {
+                self.kill(member);
+            }
+        }
+        let caught: Vec<u32> = self
+            .monsters
+            .iter()
+            .filter(|each| each.at == at)
+            .map(|each| each.monster.token)
+            .collect();
+        for token in caught {
+            self.kill_monster(token);
+        }
+        self.refresh_reach();
+        self.events.push(Event::MonstersChanged);
     }
 
     // ------------------------------------------------------------------ hidden traitor
@@ -1196,6 +1684,15 @@ impl Game {
             && self.role(member) == Role::HiddenTraitor
             && self.party.get(member).is_some_and(|party| !party.dead)
             && self.hidden_rules().can_reveal
+    }
+
+    /// The face-down tokens this member holds, in a haunt that deals them. Only their own
+    /// player should be shown them.
+    pub fn tokens_held(&self, member: usize) -> &[u32] {
+        self.rt
+            .as_ref()
+            .and_then(|rt| rt.secrets.as_ref())
+            .map_or(&[], |secrets| secrets.held(member))
     }
 
     /// The hidden traitor turns their token over and fights in the open. They get an
@@ -1319,6 +1816,22 @@ impl Game {
             _ => None,
         }
     }
+}
+
+/// The same step, for one of the rooms of an `each_of` place.
+fn step_at(step: &SetupStep, room: &str) -> SetupStep {
+    let at = Place::Room {
+        room: room.to_owned(),
+    };
+    let mut step = step.clone();
+    match &mut step {
+        SetupStep::PlaceToken { at: place, .. }
+        | SetupStep::RemoveToken { at: place, .. }
+        | SetupStep::DropItem { at: place, .. } => *place = at,
+        SetupStep::Spawn { at: place, .. } => *place = Some(at),
+        _ => {}
+    }
+    step
 }
 
 /// What is in `new` and not in `old`, and what is in `old` and not in `new`, counting

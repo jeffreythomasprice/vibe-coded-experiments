@@ -78,7 +78,9 @@ fn load() -> Result<GameData, Box<dyn std::error::Error>> {
 
 /// Three players, who have had a moment to settle in.
 fn three_players() -> Result<Rig, Box<dyn std::error::Error>> {
-    let data = load()?;
+    let mut data = load()?;
+    // The engine is tried on haunts with nothing written for them.
+    data.haunt_defs.clear();
     let mut rng = fastrand::Rng::with_seed(5);
     let mut game = Game::new(&data, &[0, 1, 2], TODAY, &mut rng)?;
     game.tick(0.0, &mut rng);
@@ -3720,5 +3722,60 @@ fn a_room_with_no_card_is_said_to_have_none() -> TestResult {
     rig.game.room_cards.insert(name, Some(CardKind::Event));
     rig.game.discover(0, here.0, here.1);
     assert!(!nothing(&mut rig.game));
+    Ok(())
+}
+
+#[test]
+fn a_defender_may_call_a_number_with_the_angel_feather() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    rig.game.queue.clear();
+    give(&mut rig, 1, "angel_feather")?;
+    rig.game.begin_attack();
+    let choose = |rig: &mut Rig, wanted: &dyn Fn(&Choice) -> bool| {
+        let place = rig
+            .game
+            .attacking
+            .as_ref()
+            .and_then(|asking| asking.choices.iter().position(wanted));
+        if let Some(place) = place {
+            rig.game.attack_choose(place, &mut rig.rng);
+        }
+        place.is_some()
+    };
+    assert!(choose(&mut rig, &|c| *c == Choice::Foe(Foe::Explorer(1))));
+    choose(&mut rig, &|c| *c == Choice::Weapon(None));
+    choose(&mut rig, &|c| *c == Choice::Stat(data::Stat::Might));
+    assert!(choose(&mut rig, &|c| matches!(c, Choice::Aid(..))));
+    assert!(choose(&mut rig, &|c| matches!(
+        c,
+        Choice::AidNumber(_, _, 8)
+    )));
+    assert!(!rig.game.party[1].inventory.holds("angel_feather"));
+    Ok(())
+}
+
+#[test]
+fn the_traitor_chooses_which_monsters_the_spirit_board_brings() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    rig.game.queue.clear();
+    rig.game.become_traitor(1);
+    let (area, here) = room_of(&rig.game, 0)?;
+    let far = rig
+        .game
+        .house
+        .board(area)
+        .and_then(|board| board.adjacent(here, true).first().copied())
+        .ok_or("no neighbour")?;
+    let kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 1)]);
+    rig.game.spawn_monster(kind, area, far);
+    rig.game.pull_closer(0, data::Pulled::Monsters);
+    rig.game.advance(&mut rig.rng);
+    let ask = rig.game.asking().ok_or("not asked")?;
+    assert_eq!(Some(ask.chooser), rig.game.traitor());
+    assert_eq!(rig.game.monsters[0].at, (area, far));
+    rig.game.attack_choose(0, &mut rig.rng);
+    assert_eq!(rig.game.monsters[0].at, (area, here));
     Ok(())
 }

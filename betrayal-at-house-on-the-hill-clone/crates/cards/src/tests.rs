@@ -17,6 +17,7 @@ struct Party(Vec<One>);
 impl Table for Party {
     fn holder(&mut self, member: usize) -> Option<Holder<'_>> {
         self.0.get_mut(member).map(|one| Holder {
+            guard: Default::default(),
             stats: &mut one.stats,
             inventory: &mut one.inventory,
             lethal: true,

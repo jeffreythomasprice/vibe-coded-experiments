@@ -15,4 +15,5 @@ mod panel_view;
 mod room_card_view;
 mod room_view;
 mod select;
+mod sheet_view;
 mod ui;

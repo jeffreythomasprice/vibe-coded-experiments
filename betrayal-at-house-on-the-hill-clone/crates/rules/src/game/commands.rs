@@ -5,6 +5,10 @@ use house::{Placement, Pos};
 
 use super::{Event, Game, Origin, Source};
 
+use super::{Ask, Foe};
+
+const PULL: &str = "spirit_board_pull";
+
 /// A way from one room to another that is not by doors or stairs: secret stairs, a secret
 /// passage, a wall switch. Each end has a token of its kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,6 +335,62 @@ impl Game {
         }
     }
 
+    /// Moves the monster a room toward the target.
+    fn pull_monster(&mut self, token: u32, target: (Area, Pos)) {
+        let Some(at) = self.monster_room(token) else {
+            return;
+        };
+        if let Some(to) = self.step_towards(at, &[target]) {
+            self.move_monster(token, to);
+        }
+        self.events.push(Event::MonstersChanged);
+    }
+
+    /// Asks the traitor which monster the Spirit Board brings closer next.
+    fn ask_pull(&mut self, traitor: usize) {
+        let Some((tokens, _)) = &self.pulling else {
+            return;
+        };
+        if tokens.is_empty() {
+            self.pulling = None;
+            return;
+        }
+        let mut options: Vec<String> = tokens
+            .iter()
+            .map(|&token| {
+                let room = self
+                    .monster_room(token)
+                    .map(|(area, pos)| self.room_title(area, pos))
+                    .unwrap_or_default();
+                format!("{} in the {room}", self.foe_name(Foe::Monster(token)))
+            })
+            .collect();
+        options.push("All of them".to_owned());
+        options.push("No more".to_owned());
+        self.ask(traitor, PULL, "Which monster comes closer?", options);
+    }
+
+    /// Takes the answer to that question. `false` if it was another.
+    pub(super) fn pull_answer(&mut self, ask: &Ask, option: usize) -> bool {
+        if ask.key != PULL {
+            return false;
+        }
+        let Some((mut tokens, target)) = self.pulling.take() else {
+            return true;
+        };
+        if option < tokens.len() {
+            let token = tokens.remove(option);
+            self.pull_monster(token, target);
+            self.pulling = Some((tokens, target));
+            self.ask_pull(ask.chooser);
+        } else if option == tokens.len() {
+            for token in tokens {
+                self.pull_monster(token, target);
+            }
+        }
+        true
+    }
+
     /// Moves heroes or monsters one room closer to the member.
     pub(super) fn pull_closer(&mut self, member: usize, who: Pulled) {
         let Some(target) = self.room_of(member) else {
@@ -361,16 +421,25 @@ impl Game {
                 }
             }
             Pulled::Monsters => {
-                for index in 0..self.monsters.len() {
-                    if self.monsters[index].monster.dead {
-                        continue;
+                let tokens: Vec<u32> = self
+                    .monsters
+                    .iter()
+                    .filter(|each| !each.monster.dead)
+                    .map(|each| each.monster.token)
+                    .collect();
+                // With a traitor, they say which of the monsters come.
+                let traitor = self.traitor().filter(|&traitor| !self.party[traitor].dead);
+                match traitor {
+                    Some(traitor) => {
+                        self.pulling = Some((tokens, target));
+                        self.ask_pull(traitor);
                     }
-                    let at = self.monsters[index].at;
-                    if let Some(to) = self.step_towards(at, &[target]) {
-                        self.monsters[index].at = to;
+                    None => {
+                        for token in tokens {
+                            self.pull_monster(token, target);
+                        }
                     }
                 }
-                self.events.push(Event::MonstersChanged);
             }
         }
     }

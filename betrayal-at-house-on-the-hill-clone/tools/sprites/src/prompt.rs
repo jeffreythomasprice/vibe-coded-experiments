@@ -232,6 +232,53 @@ How the walking legs look, by row:
     )
 }
 
+/// The frames of a monster, on the same grid as a character's.
+pub(crate) fn monster_prompt(appearance: &str, sways: bool) -> String {
+    let style = style_text(Style::Nes);
+    let (legs, moving) = if sways {
+        (
+            "It has no legs and no feet: never draw any, in any picture.\n",
+            "- column 3: the same as column 1, leaning a little to one side.
+- column 4: the same as column 1, leaning a little to the other side.",
+        )
+    } else {
+        (
+            "",
+            "- column 3: moving, mid step.
+- column 4: moving, the other step from column 3.",
+        )
+    };
+    format!(
+        "A sprite sheet for a retro haunted-house video game, drawn as flat digital pixel art:
+16 animation frames of ONE creature.
+
+The creature: {appearance}
+{legs}
+Layout: a square picture divided into 4 columns by 4 rows of equal cells, one full figure
+centered in each cell, whole body visible, with a wide empty margin so that figures never touch
+each other or cross cells. 16 figures in all, four in every row.
+The whole background is one perfectly flat pure magenta (#FF00FF) digital fill:
+no gradient, texture, lighting, floor, cast shadow, grid lines, borders, text or numbers.
+
+Art: each figure is a sprite 32 by 32 game pixels, drawn with large square chunky pixels, a bold
+dark outline, simple readable shapes, very little detail, no anti-aliasing. All 16 figures are
+the same creature at exactly the same size and colors, resting on the same line within each row.
+View: the flat view of the NES Legend of Zelda, slightly from above. Never isometric or three
+quarters.
+{style}
+
+Rows:
+- row 1: facing the viewer. Front view.
+- row 2: facing away from the viewer. Back view, no face visible.
+- row 3: facing LEFT. Pure side view, its front pointing to the left edge.
+- row 4: facing RIGHT. Pure side view, its front pointing to the right edge.
+Columns, the same in every row:
+- column 1: at rest.
+- column 2: the same pose as column 1, breathing in.
+{moving}"
+    )
+}
+
 pub(crate) fn texture_prompt(t: &Texture, notes: &Notes) -> String {
     let surface = match t.surface {
         Surface::Floor => "a floor seen from directly above",

@@ -13,7 +13,11 @@ impl Game {
     /// How the active character could open onto the empty position, if they have the
     /// speed for it: the cheapest door of a room they can get to.
     pub fn opening_at(&self, area: Area, pos: Pos) -> Option<Opening> {
-        if self.reveal.is_some() || self.house.ended() || self.is_over() {
+        if self.reveal.is_some()
+            || self.house.ended()
+            || self.is_over()
+            || self.effects_of(self.active).no_discover
+        {
             return None;
         }
         let board = self.house.board(area)?;
@@ -199,6 +203,12 @@ impl Game {
     pub fn step(&mut self, rng: &mut fastrand::Rng) {
         self.step_reveal(rng);
         self.haunt_watch(rng);
+        if (!self.queue.is_empty() || !self.asks.is_empty())
+            && self.card.is_none()
+            && self.attacking.is_none()
+        {
+            self.advance(rng);
+        }
     }
 
     fn step_reveal(&mut self, rng: &mut fastrand::Rng) {

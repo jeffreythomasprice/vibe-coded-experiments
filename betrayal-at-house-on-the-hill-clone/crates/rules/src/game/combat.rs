@@ -6,10 +6,10 @@ use cards::Item;
 use data::{Area, DamageKind, Effect, RollKind, Stat};
 use house::Pos;
 
-use super::script::AttackInfo;
+use super::script::{AttackInfo, FightReport};
 use super::{Event, Game, Origin, Source};
 use crate::combat::{self, Attack, Fighter, Side};
-use crate::monsters::{self, Kind, Monster};
+use crate::monsters::{self, Kind, Monster, Mover};
 use crate::movement::{self, Camp, Present};
 use crate::piles::Act;
 use crate::roll::{self, Pool};
@@ -23,6 +23,10 @@ pub struct MonsterToken {
     /// What it carries, when its kind can. These are not in an inventory, so they give it
     /// no bonuses and no abilities.
     pub carried: Vec<Item>,
+    /// The character it is the double of, to be drawn as they are.
+    pub twin_of: Option<String>,
+    /// The figure that walks about the room it is in; made on the first tick.
+    pub mob: Option<mobs::Mob>,
 }
 
 /// Who or what is attacked.
@@ -68,6 +72,10 @@ pub enum Choice {
     Aid(u32, usize),
     /// Keep the roll as it is.
     AidDone,
+    /// The number called for a roll aid: the item, the aid and the number.
+    AidNumber(u32, usize, u32),
+    /// An answer to a haunt's question.
+    Haunt(usize),
     Cancel,
 }
 
@@ -80,6 +88,8 @@ pub(crate) struct Fight {
     attack: Attack,
     attack_roll: roll::Roll,
     defence_roll: roll::Roll,
+    /// Whether it is the defender's turn to use their roll aids.
+    defending: bool,
 }
 
 /// An attack by the active character being made, a question at a time.
@@ -171,6 +181,8 @@ impl Game {
             kind,
             at: (area, pos),
             carried: Vec::new(),
+            twin_of: None,
+            mob: None,
         });
         self.events.push(Event::MonstersChanged);
         token
@@ -202,12 +214,15 @@ impl Game {
             .filter(|&other| other != self.active && !self.party[other].dead)
             .filter(|&other| self.room_of(other).is_some_and(|at| rooms.contains(&at)))
             .filter(|&other| self.can_interact(self.active, other))
-            .map(Foe::Explorer);
+            .map(Foe::Explorer)
+            .filter(|&foe| self.attack_allowed(Foe::Explorer(self.active), foe, None, None));
         let monsters = self
             .monsters
             .iter()
             .filter(|each| !each.monster.dead && rooms.contains(&each.at))
-            .map(|each| Foe::Monster(each.monster.token));
+            .filter(|each| each.kind.attackable)
+            .map(|each| Foe::Monster(each.monster.token))
+            .filter(|&foe| self.attack_allowed(Foe::Explorer(self.active), foe, None, None));
         explorers.chain(monsters).collect()
     }
 
@@ -234,6 +249,7 @@ impl Game {
             && self.attacking.is_none()
             && !self.everyone_dead()
             && !self.prevented_from_acting(self.active)
+            && !self.effects_of(self.active).no_attack
             && self
                 .party
                 .get(self.active)
@@ -260,6 +276,7 @@ impl Game {
     /// Gives up on the attack being made, if it is not yet rolled.
     pub fn cancel_attack(&mut self) {
         if self.fight.is_none()
+            && self.asking.is_none()
             && self
                 .attacking
                 .as_ref()
@@ -269,14 +286,21 @@ impl Game {
         }
     }
 
-    /// The stats the foe can be attacked with: the ones it has.
+    /// The stats the foe can be attacked with: the ones it has, as far as the haunt allows.
     fn defence_stats(&self, foe: Foe) -> Vec<Stat> {
-        match foe {
+        let mut stats = match foe {
             Foe::Explorer(_) => Stat::ALL.to_vec(),
-            Foe::Monster(token) => self
-                .monster(token)
-                .map_or_else(Vec::new, |each| each.kind.has()),
-        }
+            Foe::Monster(token) => self.monster(token).map_or_else(Vec::new, |each| {
+                let mut has = each.kind.has();
+                if !each.kind.attacked_with.is_empty() {
+                    has.retain(|stat| each.kind.attacked_with.contains(stat));
+                }
+                has
+            }),
+        };
+        stats
+            .retain(|&stat| self.attack_allowed(Foe::Explorer(self.active), foe, Some(stat), None));
+        stats
     }
 
     /// Takes the choice at this place in the attack prompt.
@@ -292,6 +316,7 @@ impl Game {
             Choice::Cancel => {
                 self.attacking = None;
             }
+            Choice::Haunt(option) => self.answer_ask(option, rng),
             Choice::Foe(foe) => {
                 next.foe = Some(foe);
                 let here = self.room_of(self.active);
@@ -329,10 +354,18 @@ impl Game {
             }
             Choice::Weapon(weapon) => {
                 next.weapon = weapon;
-                let stats = next
+                let mut stats = next
                     .foe
                     .map(|foe| self.defence_stats(foe))
                     .unwrap_or_default();
+                // A weapon makes its own kind of attack.
+                let with = weapon
+                    .and_then(|serial| self.party.get(self.active)?.inventory.get(serial))
+                    .and_then(|item| item.weapon.as_ref())
+                    .map(|weapon| weapon.stat);
+                if let Some(with) = with {
+                    stats.retain(|&stat| stat == with);
+                }
                 if let [only] = stats[..] {
                     next.ask("", vec![(Choice::Stat(only), String::new())]);
                     self.attacking = Some(next);
@@ -366,7 +399,9 @@ impl Game {
             | Choice::ErrandFetch(_)
             | Choice::ErrandNothing => self.errand_choose(next, choice),
             Choice::Part(part) => self.choose_part(part, rng),
-            Choice::Aid(..) | Choice::AidDone => self.aid_choose(choice, rng),
+            Choice::Aid(..) | Choice::AidNumber(..) | Choice::AidDone => {
+                self.aid_choose(choice, rng);
+            }
             Choice::RearrangeRoom(..) | Choice::RearrangeTo(..) => {
                 self.rearrange_choose(next, choice, rng);
             }
@@ -452,6 +487,11 @@ impl Game {
             distance: here != foe_at,
         };
         let has = self.defence_stats(foe);
+        let weapon_id = weapon_item.as_ref().map(|item| item.id.as_str());
+        if !self.attack_allowed(Foe::Explorer(attacker), foe, Some(stat), weapon_id) {
+            self.notice("That attack cannot be made");
+            return;
+        }
         // A free attack is made when the usual one has been.
         let free = self.attacked && self.has_free_attack(attacker);
         let checked = combat::may_attack(
@@ -524,8 +564,10 @@ impl Game {
         });
         let attack_pool = attack_pool.with(mods.attacker_dice);
         let defence_pool = defence_pool.with(mods.defender_dice);
-        let attack_roll = roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng);
-        let defence_roll = roll::Roll::throw(roll::Kind::Defend(stat), defence_pool, rng);
+        let mut attack_roll = roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng);
+        let mut defence_roll = roll::Roll::throw(roll::Kind::Defend(stat), defence_pool, rng);
+        attack_roll.add(mods.attacker_total);
+        defence_roll.add(mods.defender_total);
         let fight = Fight {
             foe,
             stat,
@@ -533,6 +575,7 @@ impl Game {
             attack,
             attack_roll,
             defence_roll,
+            defending: false,
         };
         self.offer_aids(fight, rng);
     }
@@ -548,15 +591,26 @@ impl Game {
         offers.retain(|offer| {
             matches!(
                 offer.aid,
-                data::RollAid::AddToResult { .. } | data::RollAid::Reroll { .. }
+                data::RollAid::AddToResult { .. }
+                    | data::RollAid::Reroll { .. }
+                    | data::RollAid::CallNumber { .. }
             )
         });
         offers
     }
 
-    /// Asks the attacker whether to use a roll aid on their roll, or goes on to the result
-    /// when there is none to use.
-    fn offer_aids(&mut self, fight: Fight, rng: &mut fastrand::Rng) {
+    /// Whose roll aids are being asked about.
+    fn aiding(&self, fight: &Fight) -> Option<usize> {
+        match (fight.defending, fight.foe) {
+            (false, _) => Some(self.active),
+            (true, Foe::Explorer(defender)) => Some(defender),
+            (true, Foe::Monster(_)) => None,
+        }
+    }
+
+    /// Asks the attacker, and then the defender, whether to use a roll aid on their roll,
+    /// or goes on to the result when there is none to use.
+    fn offer_aids(&mut self, mut fight: Fight, rng: &mut fastrand::Rng) {
         // The dice are shown as they are thrown, and again when an aid changes them.
         let attacker_name = self.foe_name(Foe::Explorer(self.active));
         let defender_name = self.foe_name(fight.foe);
@@ -566,11 +620,19 @@ impl Game {
             attacker_name,
             defender_name,
         });
-        let offers = self.combat_aids(self.active);
-        if offers.is_empty() {
+        let mut offers = self
+            .aiding(&fight)
+            .map_or_else(Vec::new, |member| self.combat_aids(member));
+        if offers.is_empty() && !fight.defending {
+            fight.defending = true;
+            offers = self
+                .aiding(&fight)
+                .map_or_else(Vec::new, |member| self.combat_aids(member));
+        }
+        let Some(member) = self.aiding(&fight).filter(|_| !offers.is_empty()) else {
             self.finish_fight(fight, rng);
             return;
-        }
+        };
         let mut options: Vec<(Choice, String)> = offers
             .iter()
             .map(|offer| {
@@ -581,12 +643,18 @@ impl Game {
             })
             .collect();
         options.push((Choice::AidDone, "Keep the roll".to_owned()));
+        let (mine, theirs) = if fight.defending {
+            (&fight.defence_roll, &fight.attack_roll)
+        } else {
+            (&fight.attack_roll, &fight.defence_roll)
+        };
         let mut asking = Attacking::blank();
         asking.ask(
             &format!(
-                "You rolled {} against {}",
-                fight.attack_roll.total(),
-                fight.defence_roll.total()
+                "{}, you rolled {} against {}",
+                self.name_of(member),
+                mine.total(),
+                theirs.total()
             ),
             options,
         );
@@ -600,47 +668,76 @@ impl Game {
             return;
         };
         self.attacking = None;
-        if let Choice::Aid(serial, index) = choice {
-            let aid = self.party.get(self.active).and_then(|member| {
-                member
-                    .inventory
-                    .get(serial)
-                    .and_then(|item| item.roll_aids.get(index).cloned())
-            });
-            match aid {
-                Some(data::RollAid::AddToResult { amount, .. }) => {
-                    fight.attack_roll.add(amount as i32);
-                }
-                Some(data::RollAid::Reroll { dice, .. }) => {
-                    let faces = fight.attack_roll.faces().to_vec();
-                    let places: Vec<usize> = match dice {
-                        data::RollAidDice::One => faces
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|&(_, &face)| face)
-                            .map(|(place, _)| place)
-                            .into_iter()
-                            .collect(),
-                        data::RollAidDice::Any => faces
-                            .iter()
-                            .enumerate()
-                            .filter(|&(_, &face)| face == 0)
-                            .map(|(place, _)| place)
-                            .collect(),
-                    };
-                    fight.attack_roll.reroll(&places, rng);
-                }
-                _ => {}
+        let (serial, index, called) = match choice {
+            Choice::Aid(serial, index) => (serial, index, None),
+            Choice::AidNumber(serial, index, number) => (serial, index, Some(number)),
+            _ if !fight.defending => {
+                fight.defending = true;
+                self.offer_aids(fight, rng);
+                return;
             }
-            if let Some(member) = self.party.get_mut(self.active)
-                && member.inventory.use_aid(serial, index)
-            {
-                member.inventory.remove(serial, &mut member.stats);
+            _ => {
+                self.finish_fight(fight, rng);
+                return;
             }
-            self.offer_aids(fight, rng);
-        } else {
+        };
+        let Some(member) = self.aiding(&fight) else {
             self.finish_fight(fight, rng);
+            return;
+        };
+        let aid = self.party.get(member).and_then(|member| {
+            member
+                .inventory
+                .get(serial)
+                .and_then(|item| item.roll_aids.get(index).cloned())
+        });
+        if matches!(aid, Some(data::RollAid::CallNumber { .. })) && called.is_none() {
+            let mut asking = Attacking::blank();
+            asking.ask(
+                "Call a number",
+                (0..=cards::dice::MAX_DICE)
+                    .map(|number| (Choice::AidNumber(serial, index, number), number.to_string()))
+                    .collect(),
+            );
+            self.attacking = Some(asking);
+            self.fight = Some(fight);
+            return;
         }
+        let roll = if fight.defending {
+            &mut fight.defence_roll
+        } else {
+            &mut fight.attack_roll
+        };
+        match aid {
+            Some(data::RollAid::AddToResult { amount, .. }) => roll.add(amount as i32),
+            Some(data::RollAid::CallNumber { .. }) => roll.call(called.unwrap_or(0)),
+            Some(data::RollAid::Reroll { dice, .. }) => {
+                let faces = roll.faces().to_vec();
+                let places: Vec<usize> = match dice {
+                    data::RollAidDice::One => faces
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|&(_, &face)| face)
+                        .map(|(place, _)| place)
+                        .into_iter()
+                        .collect(),
+                    data::RollAidDice::Any => faces
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &face)| face == 0)
+                        .map(|(place, _)| place)
+                        .collect(),
+                };
+                roll.reroll(&places, rng);
+            }
+            _ => {}
+        }
+        if let Some(member) = self.party.get_mut(member)
+            && member.inventory.use_aid(serial, index)
+        {
+            member.inventory.remove(serial, &mut member.stats);
+        }
+        self.offer_aids(fight, rng);
     }
 
     /// The result of a fight whose rolls are settled.
@@ -652,6 +749,7 @@ impl Game {
             attack,
             attack_roll,
             defence_roll,
+            defending: _,
         } = fight;
         let attacker = self.active;
         let outcome = combat::resolve(
@@ -669,6 +767,29 @@ impl Game {
             attack_roll.total(),
             defence_roll.total()
         )));
+        let winner = outcome
+            .stunned
+            .or(outcome.hurt.map(|hurt| hurt.0))
+            .map(|loser| match loser {
+                Side::Defender => (Foe::Explorer(attacker), foe),
+                Side::Attacker => (foe, Foe::Explorer(attacker)),
+            });
+        if let Some((winner, loser)) = winner {
+            let report = FightReport {
+                attacker: Foe::Explorer(attacker),
+                defender: foe,
+                stat,
+                weapon: weapon_id.clone(),
+                winner,
+                loser,
+                margin: outcome.margin,
+            };
+            if self.haunt_fought(&report, rng) {
+                self.bury();
+                self.advance(rng);
+                return;
+            }
+        }
         if let Some(side) = outcome.stunned {
             if side == Side::Defender
                 && let Foe::Monster(token) = foe
@@ -761,7 +882,7 @@ impl Game {
     }
 
     /// A monster that can carry things picks up the pile in its room, if there is one.
-    fn monster_picks_up(&mut self, index: usize) {
+    pub(super) fn monster_picks_up(&mut self, index: usize) {
         let each = &self.monsters[index];
         if !each.kind.carries_items || each.monster.dead {
             return;
@@ -872,19 +993,21 @@ impl Game {
             stat,
             weapon: None,
         });
-        let attacker_roll = roll::Roll::throw(
+        let mut attacker_roll = roll::Roll::throw(
             roll::Kind::Attack(stat),
             Pool::new(strength).with(mods.attacker_dice),
             rng,
         );
         let defence = self.explorer_pool(victim, stat, 0, RollKind::Combat);
-        let defence_roll = roll::Roll::throw(
+        let mut defence_roll = roll::Roll::throw(
             roll::Kind::Defend(stat),
             combat::defence_pool(defence.base)
                 .with(defence.change)
                 .with(mods.defender_dice),
             rng,
         );
+        attacker_roll.add(mods.attacker_total);
+        defence_roll.add(mods.defender_total);
         self.events.push(Event::Fought {
             attacker: attacker_roll.faces().to_vec(),
             defender: defence_roll.faces().to_vec(),
@@ -909,73 +1032,156 @@ impl Game {
             attacker_roll.total(),
             defence_roll.total()
         )));
-        if let Some((Side::Defender, margin)) = outcome.hurt {
-            self.hurt(Foe::Explorer(victim), outcome.kind, margin);
+        if let Some((side, margin)) = outcome.hurt {
+            let (monster, explorer) = (Foe::Monster(token), Foe::Explorer(victim));
+            let (winner, loser) = match side {
+                Side::Defender => (monster, explorer),
+                Side::Attacker => (explorer, monster),
+            };
+            let report = FightReport {
+                attacker: monster,
+                defender: explorer,
+                stat,
+                weapon: None,
+                winner,
+                loser,
+                margin,
+            };
+            if !self.haunt_fought(&report, rng) && side == Side::Defender {
+                self.hurt(explorer, outcome.kind, margin);
+            }
         }
     }
 
-    /// The monsters' turn: each that is not stunned moves, rolling its Speed once for each
-    /// kind, towards the nearest explorer, and makes one attack on someone in its room.
-    pub(super) fn monsters_take_turns(&mut self, rng: &mut fastrand::Rng) {
-        let mut moves: HashMap<String, u32> = HashMap::new();
-        for index in 0..self.monsters.len() {
-            let ready = {
-                let each = &mut self.monsters[index];
-                let ready = each.monster.begin_turn();
-                if !ready {
-                    each.monster.end_turn();
-                }
-                ready
+    /// Whether the monster may attack this explorer.
+    pub(super) fn may_be_attacked_by_monster(&self, token: u32, victim: usize) -> bool {
+        self.attack_allowed(Foe::Monster(token), Foe::Explorer(victim), None, None)
+    }
+
+    pub(super) fn monster_index(&self, token: u32) -> Option<usize> {
+        self.monsters
+            .iter()
+            .position(|each| each.monster.token == token && !each.monster.dead)
+    }
+
+    /// The rooms a monster in `at` can step to: through doors (or walls, if it passes
+    /// them), stairs, links between rooms and the chute.
+    pub fn rooms_beside(&self, at: (Area, Pos), through_walls: bool) -> Vec<(Area, Pos)> {
+        let mut rooms: Vec<(Area, Pos)> = self.house.board(at.0).map_or_else(Vec::new, |board| {
+            board
+                .adjacent(at.1, !through_walls)
+                .into_iter()
+                .map(|pos| (at.0, pos))
+                .collect()
+        });
+        let here = self.room_name(at.0, at.1);
+        for stair in self.house.links() {
+            let other = if stair.from == here {
+                Some(&stair.to)
+            } else if stair.to == here && !stair.one_way {
+                Some(&stair.from)
+            } else {
+                None
             };
-            if !ready {
-                continue;
-            }
-            let token = self.monsters[index].monster.token;
-            self.haunt_monster_turn(token, rng);
-            if self.monsters[index].monster.dead {
-                continue;
-            }
-            // Held by an open Music Box where it starts, it does nothing this turn.
-            if self.monster_mesmerized(index, rng) {
-                self.monsters[index].monster.end_turn();
-                continue;
-            }
-            let kind = self.monsters[index].kind.clone();
-            let speed = kind.stat(Stat::Speed).unwrap_or(0);
-            let steps = match kind.fixed_moves {
-                Some(steps) => steps,
-                None if kind.group_moves => *moves
-                    .entry(kind.def.clone().unwrap_or_else(|| kind.name.clone()))
-                    .or_insert_with(|| monsters::group_moves(speed, rng)),
-                None => monsters::group_moves(speed, rng),
-            };
-            let mut held = false;
-            for _ in 0..steps {
-                let at = self.monsters[index].at;
-                // Heroes slow a monster leaving a room as it slows them.
-                if self.victims_in(at).is_empty()
-                    && let Some(to) =
-                        self.monster_step(at, &self.explorer_rooms(), kind.passes_walls)
-                {
-                    self.monsters[index].at = to;
-                    // Or held by one where it comes in, so that it goes no further.
-                    if self.monster_mesmerized(index, rng) {
-                        held = true;
-                        break;
-                    }
-                }
-            }
-            let at = self.monsters[index].at;
-            let token = self.monsters[index].monster.token;
-            if !held && let Some(&victim) = self.victims_in(at).first() {
-                self.monster_attacks(token, victim, rng);
-            }
-            self.monster_picks_up(index);
-            self.monsters[index].monster.end_turn();
+            rooms.extend(other.and_then(|room| self.house.find(room)));
         }
+        rooms.extend(self.links.iter().filter_map(|link| link.other(at)));
+        // Those that pass through walls pass through what is closed too.
+        rooms.retain(|room| through_walls || !self.is_closed(*room));
+        rooms
+    }
+
+    /// The game moves one monster: it rolls, goes for the nearest of its opponents and
+    /// attacks one in its room.
+    pub(super) fn auto_monster(
+        &mut self,
+        token: u32,
+        moves: &mut HashMap<String, u32>,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(index) = self.monster_index(token) else {
+            return;
+        };
+        if !self.monsters[index].monster.begin_turn() {
+            self.monsters[index].monster.end_turn();
+            return;
+        }
+        self.haunt_monster_turn(token, rng);
+        if self.monsters[index].monster.dead {
+            return;
+        }
+        // Held by an open Music Box where it starts, it does nothing this turn.
+        if self.monster_mesmerized(index, rng) {
+            self.monsters[index].monster.end_turn();
+            return;
+        }
+        let kind = self.monsters[index].kind.clone();
+        let speed = kind.stat(Stat::Speed).unwrap_or(0);
+        let steps = match kind.fixed_moves {
+            _ if kind.mover == Mover::Nobody => 0,
+            Some(steps) => steps,
+            None if kind.group_moves => *moves
+                .entry(kind.def.clone().unwrap_or_else(|| kind.name.clone()))
+                .or_insert_with(|| monsters::group_moves(speed, rng)),
+            None => monsters::group_moves(speed, rng),
+        };
+        let mut held = false;
+        for _ in 0..steps {
+            let at = self.monsters[index].at;
+            // Heroes slow a monster leaving a room as it slows them.
+            if self.victims_in(at).is_empty() {
+                let targets = self
+                    .haunt_monster_targets(token)
+                    .unwrap_or_else(|| self.explorer_rooms());
+                let Some(to) = self.monster_step(at, &targets, kind.passes_walls) else {
+                    break;
+                };
+                if (self.is_closed(to) && !kind.passes_walls) || !self.may_enter(None, to) {
+                    break;
+                }
+                self.monsters[index].at = to;
+                self.haunt_monster_moved(token, rng);
+                // Or held by one where it comes in, so that it goes no further.
+                if self.monsters[index].monster.dead || self.monster_mesmerized(index, rng) {
+                    held = true;
+                    break;
+                }
+            }
+        }
+        let at = self.monsters[index].at;
+        let victim = self
+            .victims_in(at)
+            .into_iter()
+            .find(|&victim| self.may_be_attacked_by_monster(token, victim));
+        if !held
+            && kind.attacks
+            && let Some(victim) = victim
+        {
+            self.monster_attacks(token, victim, rng);
+        }
+        self.monster_picks_up(index);
+        self.monsters[index].monster.end_turn();
+    }
+
+    /// Ends the monsters' turn.
+    pub(super) fn end_monster_turn(&mut self) {
         self.villains.new_round();
         self.events.push(Event::MonstersChanged);
         self.bury();
+    }
+
+    /// The monsters' turn, when the game moves them all.
+    pub(super) fn monsters_take_turns(&mut self, rng: &mut fastrand::Rng) {
+        let mut moves: HashMap<String, u32> = HashMap::new();
+        let tokens: Vec<u32> = self
+            .monsters
+            .iter()
+            .map(|each| each.monster.token)
+            .collect();
+        for token in tokens {
+            self.auto_monster(token, &mut moves, rng);
+        }
+        self.end_monster_turn();
     }
 
     /// Whether the monsters are against this explorer: the traitor controls them, so
@@ -985,7 +1191,7 @@ impl Game {
     }
 
     /// The living opponents of the monsters in a room.
-    fn victims_in(&self, at: (Area, Pos)) -> Vec<usize> {
+    pub(super) fn victims_in(&self, at: (Area, Pos)) -> Vec<usize> {
         (0..self.party.len())
             .filter(|&index| self.is_monsters_opponent(index) && self.room_of(index) == Some(at))
             .collect()
@@ -993,7 +1199,7 @@ impl Game {
 
     /// The room a monster goes to next on its way to the nearest of these rooms: on its
     /// own floor if there is one there, else by the stairs and chutes of the house.
-    fn monster_step(
+    pub(super) fn monster_step(
         &self,
         at: (Area, Pos),
         targets: &[(Area, Pos)],
@@ -1079,6 +1285,9 @@ impl Game {
     /// for each opponent in it once the haunt has begun.
     pub fn leaving_surcharge(&self, at: (Area, Pos)) -> u32 {
         if !self.haunt_started() {
+            return 0;
+        }
+        if self.effects_of(self.active).unslowed {
             return 0;
         }
         let mover = if self.is_traitor(self.active) {

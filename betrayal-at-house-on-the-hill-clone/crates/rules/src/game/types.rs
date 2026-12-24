@@ -95,6 +95,10 @@ pub struct Explorer {
     /// The side of a barrier room they stand on, when it is not the one the way they came
     /// in says (they landed there and chose).
     pub part: Option<crate::movement::Part>,
+    /// The haunt's states they are in.
+    pub states: Vec<String>,
+    /// What those shield them from.
+    pub guard: cards::Guard,
 }
 
 /// The explorers as the cards see them.
@@ -135,6 +139,7 @@ impl Table for Party<'_> {
     fn holder(&mut self, member: usize) -> Option<Holder<'_>> {
         let lethal = self.lethal;
         self.members.get_mut(member).map(|member| Holder {
+            guard: member.guard,
             stats: &mut member.stats,
             inventory: &mut member.inventory,
             lethal,

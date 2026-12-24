@@ -44,6 +44,8 @@ pub struct HauntState {
     /// The seat the turn order is counted from: the traitor's, or, while the traitor is
     /// hidden, the revealer's.
     pub anchor: usize,
+    /// The order starts with whoever sits left of the anchor, rather than the first seat.
+    pub from_left: bool,
 }
 
 impl Game {
@@ -242,6 +244,9 @@ impl Game {
             .as_ref()
             .and_then(|def| def.name.clone())
             .unwrap_or_else(|| haunt.name.clone());
+        let left_of_revealer = def
+            .as_ref()
+            .is_some_and(|def| def.order == data::HauntDefOrder::LeftOfRevealer);
         let goal = match &def {
             Some(def) => Self::goal_line(def),
             None => "The haunt itself is not in the game yet: the traitor wins when every hero \
@@ -259,22 +264,27 @@ impl Game {
             roles,
             over: None,
             goal,
-            anchor: if hidden {
+            anchor: if hidden || left_of_revealer {
                 revealer
             } else {
                 traitor.unwrap_or(revealer)
             },
+            from_left: traitor.is_some() || left_of_revealer,
         };
         tracing::info!(number = state.number, name = %state.name, ?traitor, "the haunt begins");
         self.haunt = Some(state);
+        self.restart_order = Some(self.active);
         self.events.push(Event::HauntBegan {
             number: haunt.number,
             name,
         });
-        if let Some(banner) = self.haunt_banner() {
+        self.begin_runtime(super::haunt_play::Beginning { def, secrets }, rng);
+        // After what the setup had to say, so that the banner is what stays up.
+        if !self.is_over()
+            && let Some(banner) = self.haunt_banner()
+        {
             self.events.push(Event::Notice(banner));
         }
-        self.begin_runtime(super::haunt_play::Beginning { def, secrets }, rng);
         self.refresh_reach();
     }
 
@@ -294,6 +304,31 @@ impl Game {
             .cloned()
             .unwrap_or_default();
         self.start_haunt(revealer, &omen, &room, &mut rng);
+    }
+
+    /// Starts the haunt with this number at once, in a house with a good part of its rooms
+    /// put down, for trying the game out. `false` if the chart does not have it.
+    pub fn debug_haunt(&mut self, number: u32, rng: &mut fastrand::Rng) -> bool {
+        let chart = &self.data.haunt_chart;
+        let found = chart.cells.iter().enumerate().find_map(|(row, cells)| {
+            let column = cells.iter().position(|&cell| cell == number)?;
+            Some((
+                chart.omens.get(column)?.clone(),
+                chart.rooms.get(row)?.clone(),
+            ))
+        });
+        let Some((omen, room)) = found else {
+            return false;
+        };
+        let mut ids: Vec<String> = self.data.rooms.iter().map(|room| room.id.clone()).collect();
+        rng.shuffle(&mut ids);
+        ids.truncate(16);
+        for id in std::iter::once(&room).chain(&ids) {
+            self.build_room(id, rng);
+        }
+        self.omens_drawn = self.omens_drawn.max(1);
+        self.start_haunt(self.active, &omen, &room, rng);
+        true
     }
 
     /// Makes the next omen the last one needed: puts the omen count so far at one under
@@ -339,25 +374,30 @@ impl Game {
     /// Whom the turn goes to once the active character's is over, once the haunt has
     /// begun: each hero from the traitor's left, the traitor, then the monsters. Without a
     /// traitor everyone takes their seats' turns.
-    pub(super) fn next_in_haunt(&mut self, rng: &mut fastrand::Rng) -> Option<usize> {
+    /// The seat that takes the next turn, and whether a round ends on the way to it.
+    pub(super) fn next_in_haunt(&mut self) -> Option<(usize, bool)> {
         let count = self.party.len();
         let anchor = self.haunt.as_ref().map(|haunt| haunt.anchor);
+        let from_left = self.haunt.as_ref().is_some_and(|haunt| haunt.from_left);
         let order: Vec<usize> = match anchor {
-            Some(anchor) if self.haunt.as_ref().is_some_and(|h| h.traitor.is_some()) => {
-                (1..=count).map(|step| (anchor + step) % count).collect()
-            }
+            Some(anchor) if from_left => (1..=count).map(|step| (anchor + step) % count).collect(),
             _ => (0..count).collect(),
         };
+        let alive = |seat: usize| self.party.get(seat).is_some_and(|member| !member.dead);
+        // The first turn of the haunt is that of whoever starts the order.
+        if self.restart_order.take() == Some(self.active) {
+            return order
+                .into_iter()
+                .find(|&seat| alive(seat))
+                .map(|seat| (seat, false));
+        }
         let at = order.iter().position(|&seat| seat == self.active)?;
+        let mut round_over = false;
         for step in 1..=count {
-            if at + step == count {
-                // The end of a round: the monsters have their turn.
-                self.monsters_take_turns(rng);
-                self.round_ended(rng);
-            }
+            round_over |= at + step == count;
             let seat = order[(at + step) % count];
-            if self.party.get(seat).is_some_and(|member| !member.dead) {
-                return Some(seat);
+            if alive(seat) {
+                return Some((seat, round_over));
             }
         }
         None
@@ -377,6 +417,10 @@ impl Game {
             .filter(|text| !text.is_empty())
         {
             return text;
+        }
+        // The goals of a haunt from the books are on the pages each side reads.
+        if def.script {
+            return "Read the haunt again to see what each side must do.".to_owned();
         }
         let goals = def.goals.as_ref();
         let say = |goal: Option<&data::Goal>| goal.map(crate::framework::describe);

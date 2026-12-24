@@ -1,0 +1,174 @@
+//! Haunt 13, Perchance to Dream.
+
+use data::{DamageKind, Stat};
+
+use super::{Room, traitor_wins};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::haunt::Role;
+
+/// The rooms that open to the outside.
+const WAYS_OUT: [&str; 12] = [
+    "grand_staircase",
+    "master_bedroom",
+    "bedroom",
+    "chapel",
+    "dining_room",
+    "conservatory",
+    "entrance_hall",
+    "gardens",
+    "graveyard",
+    "patio",
+    "tower",
+    "balcony",
+];
+const USED: &str = "escape_token";
+const ASLEEP: &str = "asleep";
+const WAKE_SANITY: &str = "wake_sanity";
+const WAKE_MIGHT: &str = "wake_might";
+
+#[derive(Default)]
+pub(super) struct Dream {
+    bed: Option<Room>,
+    dreamer: Option<usize>,
+}
+
+impl Dream {
+    /// The ways out that no Nightmare has used.
+    fn open_ways(game: &Game) -> Vec<Room> {
+        game.found(&WAYS_OUT)
+            .into_iter()
+            .filter(|at| {
+                !game
+                    .tokens
+                    .get(at)
+                    .is_some_and(|tokens| tokens.iter().any(|token| token == USED))
+            })
+            .collect()
+    }
+
+    fn unleash(&self, game: &mut Game) {
+        if let Some((area, pos)) = self.bed {
+            game.spawn_haunt_monster("nightmare", area, pos, 1);
+        }
+    }
+
+    fn escape(&mut self, game: &mut Game, token: u32) {
+        let Some(at) = game.monster_room(token) else {
+            return;
+        };
+        if !Self::open_ways(game).contains(&at) {
+            return;
+        }
+        game.tokens.entry(at).or_default().push(USED.to_owned());
+        game.kill_monster(token);
+        game.notice("A Nightmare escapes");
+        if game.change_counter("escapes", 1) >= game.counter("needed") {
+            game.finish(traitor_wins("the Nightmares are loose in the world"));
+        } else {
+            self.unleash(game);
+        }
+    }
+
+    /// Whether the Holy Symbol is by the dreamer, and the member too.
+    fn can_wake(&self, game: &Game, member: usize) -> bool {
+        game.role(member) == Role::Hero
+            && game.room_of(member) == self.bed
+            && game.holder_of("holy_symbol").is_some_and(|holder| {
+                game.role(holder) == Role::Hero && game.room_of(holder) == self.bed
+            })
+    }
+}
+
+impl HauntScript for Dream {
+    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let Some(traitor) = game.traitor() else {
+            return;
+        };
+        self.dreamer = Some(traitor);
+        for item in ["dog", "girl", "madman"] {
+            game.take_item(traitor, item);
+        }
+        game.drop_everything(traitor);
+        game.add_state(traitor, ASLEEP);
+        self.bed = game.room_of(traitor);
+        let players = game.party.len();
+        for room in WAYS_OUT {
+            if game.found(&WAYS_OUT).len() >= players {
+                break;
+            }
+            game.build_room(room, rng);
+        }
+        let ways = game.found(&WAYS_OUT).len();
+        game.set_counter("needed", i64::try_from(ways).unwrap_or(0));
+        for _ in 0..players {
+            self.unleash(game);
+        }
+    }
+
+    fn monster_targets(&self, game: &Game, _token: u32) -> Option<Vec<Room>> {
+        let ways = Self::open_ways(game);
+        (!ways.is_empty()).then_some(ways)
+    }
+
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.escape(game, token);
+    }
+
+    fn monster_moved(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.escape(game, token);
+    }
+
+    fn may_attack(
+        &self,
+        _game: &Game,
+        _attacker: Foe,
+        defender: Foe,
+        _stat: Option<Stat>,
+        _weapon: Option<&str>,
+    ) -> bool {
+        self.dreamer.map(Foe::Explorer) != Some(defender)
+    }
+
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        match (fight.winner, fight.loser) {
+            (Foe::Monster(_), Foe::Explorer(victim)) => {
+                game.damage(victim, DamageKind::Mental, fight.margin);
+                true
+            }
+            (Foe::Explorer(_), Foe::Monster(token)) => {
+                // Killed when a hero goes for it; only stunned when it goes for them.
+                if fight.attacker == Foe::Monster(token) {
+                    game.stun_monster(token);
+                } else {
+                    game.kill_monster(token);
+                    self.unleash(game);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        if self.can_wake(game, member) && !game.acted(WAKE_SANITY) && !game.acted(WAKE_MIGHT) {
+            vec![
+                HauntOption::new(WAKE_SANITY, "Wake the dreamer (Sanity 5+)"),
+                HauntOption::new(WAKE_MIGHT, "Wake the dreamer (Might 5+)"),
+            ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        let stat = match id {
+            WAKE_SANITY => Stat::Sanity,
+            WAKE_MIGHT => Stat::Might,
+            _ => return,
+        };
+        if game.trait_roll(member, stat, 0, rng) >= 5 {
+            game.change_counter("wake", 1);
+            game.check_outcome();
+        }
+    }
+}

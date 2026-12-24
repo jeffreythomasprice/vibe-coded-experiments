@@ -1,0 +1,121 @@
+//! Haunt 48, Stacked Like Cordwood.
+
+use data::Stat;
+
+use super::heroes_win;
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::haunt::Role;
+
+/// The weapons that may be the cursed one.
+const CURSED: [&str; 4] = ["axe", "spear", "blood_dagger", "sacrificial_dagger"];
+const STUDY_MIGHT: &str = "study_might";
+const STUDY_KNOWLEDGE: &str = "study_knowledge";
+
+pub(super) struct Jack;
+
+impl Jack {
+    fn here(game: &Game, member: usize) -> bool {
+        game.living_monsters("jack")
+            .into_iter()
+            .any(|jack| game.monster_room(jack) == game.room_of(member))
+    }
+
+    fn understood(game: &Game) -> bool {
+        game.counter("study") >= i64::try_from(game.party.len()).unwrap_or(0)
+    }
+
+    /// Whether the member shares a room with a weapon that may be cursed.
+    fn near_weapon(game: &Game, member: usize) -> bool {
+        (0..game.party.len()).any(|each| {
+            game.room_of(each) == game.room_of(member)
+                && CURSED.iter().any(|id| game.held(each, id) > 0)
+        })
+    }
+}
+
+impl HauntScript for Jack {
+    /// He comes back to the front door, stronger.
+    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
+        if role != Role::Hero {
+            if game.living_monsters("jack").is_empty()
+                && let Some((area, pos)) = game.house.find("entrance_hall")
+            {
+                let returns = u32::try_from(game.counter("returns")).unwrap_or(0);
+                game.spawn_haunt_monster("jack", area, pos, 1);
+                if let Some(jack) = game.monsters.last_mut() {
+                    for (_, value) in &mut jack.kind.stats {
+                        *value += returns;
+                    }
+                }
+                game.notice("Crimson Jack returns, stronger");
+            }
+        } else if Self::here(game, member) && game.trait_roll(member, Stat::Sanity, 0, rng) < 3 {
+            let mental = rng.choice([Stat::Sanity, Stat::Knowledge]);
+            let physical = rng.choice([Stat::Might, Stat::Speed]);
+            for stat in [mental, physical].into_iter().flatten() {
+                game.change_trait(member, stat, -1);
+            }
+        }
+    }
+
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
+        let Foe::Monster(token) = fight.loser else {
+            return false;
+        };
+        if !game.living_monsters("jack").contains(&token) {
+            return false;
+        }
+        let cursed = fight
+            .weapon
+            .as_deref()
+            .is_some_and(|weapon| CURSED.contains(&weapon));
+        if cursed && Self::understood(game) {
+            game.finish(heroes_win("Crimson Jack is dead for good"));
+        } else {
+            game.monsters.retain(|each| each.monster.token != token);
+            game.change_counter("returns", 1);
+            game.notice("Crimson Jack is gone, for now");
+        }
+        true
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        match id {
+            "find_weapon" => {
+                let _ = CURSED
+                    .iter()
+                    .any(|weapon| game.take_card(member, weapon, rng));
+            }
+            STUDY_MIGHT | STUDY_KNOWLEDGE => {
+                let stat = if id == STUDY_MIGHT {
+                    Stat::Might
+                } else {
+                    Stat::Knowledge
+                };
+                if game.trait_roll(member, stat, 0, rng) >= 5 {
+                    game.change_counter("study", 1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn may_use(&self, game: &Game, _member: usize, action: &str) -> bool {
+        action != "find_weapon" || !CURSED.iter().any(|weapon| game.in_play(weapon))
+    }
+
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        if game.role(member) != Role::Hero
+            || Self::understood(game)
+            || !Self::near_weapon(game, member)
+            || game.acted(STUDY_MIGHT)
+            || game.acted(STUDY_KNOWLEDGE)
+        {
+            return Vec::new();
+        }
+        vec![
+            HauntOption::new(STUDY_MIGHT, "Study the weapon (Might 5+)"),
+            HauntOption::new(STUDY_KNOWLEDGE, "Study the weapon (Knowledge 5+)"),
+        ]
+    }
+}

@@ -133,6 +133,46 @@ fn aid_discards(aid: &RollAid) -> bool {
 
 impl Item {
     /// `None` for an event card.
+    /// A thing a haunt adds: carried, handed over, dropped and stolen like an item.
+    pub fn haunt(item: &data::HauntItem) -> Self {
+        Self {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            flavor: String::new(),
+            text: item.text.clone(),
+            use_: ItemUse::Passive,
+            omen: false,
+            bonus: Vec::new(),
+            check: Vec::new(),
+            roll: None,
+            outcomes: Vec::new(),
+            effects: Vec::new(),
+            extra_dice: None,
+            moves: 0,
+            each_turn: Vec::new(),
+            tradable: item.tradable,
+            droppable: item.droppable,
+            stealable: item.stealable,
+            steal_penalty: Vec::new(),
+            companion: item.companion,
+            weapon: None,
+            roll_aids: Vec::new(),
+            once_per_turn: false,
+            after_haunt_only: false,
+            on_gain: Vec::new(),
+            on_lose: Vec::new(),
+            immune_in: Vec::new(),
+            set_bonus: None,
+            damage_reduction: None,
+            mental_as_physical: false,
+            toggled: false,
+            applied: Vec::new(),
+            serial: 0,
+            used: false,
+            aid_used: Vec::new(),
+        }
+    }
+
     pub fn from_card(card: &Card) -> Option<Self> {
         let omen = matches!(card, Card::Omen { .. });
         let (Card::Item {

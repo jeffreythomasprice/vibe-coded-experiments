@@ -78,13 +78,13 @@ pub fn plan_text(paths: &Paths) -> Result<String, SpriteError> {
         let _ = writeln!(text, "icons cols={}: {}", sheet.cols, sheet.ids.join(" "));
     }
     let _ = writeln!(text, "textures: {}", missing_textures(paths, &data).len());
-    for work in character::missing(paths, &data.characters)? {
+    for work in character::missing(paths, character::subjects(&data))? {
         let images = match (work.portrait, work.sheet) {
             (true, true) => "portrait and sheet",
             (true, false) => "portrait",
             _ => "sheet",
         };
-        let _ = writeln!(text, "character {}: {images}", work.character.id);
+        let _ = writeln!(text, "character {}: {images}", work.subject.id());
     }
     Ok(text)
 }
@@ -109,7 +109,7 @@ enum Job<'a> {
 impl Job<'_> {
     fn label(&self) -> String {
         match self {
-            Self::Character { work, .. } => work.character.id.clone(),
+            Self::Character { work, .. } => work.subject.id().to_owned(),
             Self::Sheet { sheet, .. } | Self::IconSheet { sheet, .. } => sheet.ids.join(" "),
             Self::Texture(t) => t.id.clone(),
         }
@@ -320,7 +320,7 @@ pub fn run(paths: &Paths, jobs: usize) -> Result<(), SpriteError> {
         things: missing_things(paths, &data)?,
         textures: missing_textures(paths, &data),
         icons: missing_icons(paths, &all_icons)?,
-        characters: character::missing(paths, &data.characters)?,
+        characters: character::missing(paths, character::subjects(&data))?,
     };
     generate_all(paths, &data, wanted, jobs, false)?;
     process(paths, &data)
@@ -342,7 +342,7 @@ pub fn characters(paths: &Paths, ids: &[String], jobs: usize) -> Result<(), Spri
 pub fn character_prompts(paths: &Paths, ids: &[String]) -> Result<String, SpriteError> {
     let data = paths.data()?;
     let characters = character::find(&data, ids)?;
-    Ok(characters.into_iter().map(character::prompts).collect())
+    Ok(characters.iter().map(character::prompts).collect())
 }
 
 /// Which of a character's images `redo` replaces.
@@ -388,14 +388,13 @@ pub fn redo(
         .collect();
     let all_icons = data.all_icons();
     let icons: Vec<_> = all_icons.iter().filter(|i| ids.contains(&i.id)).collect();
-    let characters: Vec<_> = data
-        .characters
-        .iter()
-        .filter(|c| ids.contains(&c.id))
-        .map(|character| character::Work {
-            character,
-            portrait: images.portrait,
+    let characters: Vec<_> = character::subjects(&data)
+        .into_iter()
+        .filter(|subject| ids.iter().any(|id| id == subject.id()))
+        .map(|subject| character::Work {
+            portrait: images.portrait && matches!(subject, character::Subject::Person(_)),
             sheet: images.sheet,
+            subject,
         })
         .collect();
     let unknown: Vec<_> = ids
@@ -404,7 +403,7 @@ pub fn redo(
             !things.iter().any(|t| &&t.id == id)
                 && !textures.iter().any(|t| &&t.id == id)
                 && !icons.iter().any(|i| &&i.id == id)
-                && !characters.iter().any(|c| &&c.character.id == id)
+                && !characters.iter().any(|c| c.subject.id() == id.as_str())
         })
         .cloned()
         .collect();

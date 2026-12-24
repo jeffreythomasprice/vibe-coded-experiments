@@ -33,10 +33,16 @@ pub(crate) enum Action {
     GiveTo(usize),
     /// Back out of the question being asked.
     Back,
+    /// What the haunt lets them do, by its place in the list.
+    Haunt(usize),
+    /// Read the haunt again.
+    HauntPage,
+    /// Look at one's own secret tokens.
+    Tokens,
 }
 
 const ROW: f32 = 22.0;
-const WIDTH: f32 = 160.0;
+const WIDTH: f32 = 220.0;
 
 impl Map {
     /// The question being asked in the button column, if one is.
@@ -88,6 +94,9 @@ impl Map {
                     "Find the basement stairs".to_owned(),
                 ));
             }
+            for (place, option) in self.game.haunt_actions().into_iter().enumerate() {
+                wanted.push((Action::Haunt(place), option.label));
+            }
             if self.game.can_reveal_traitor(self.game.active) {
                 wanted.push((Action::RevealTraitor, "Reveal yourself".to_owned()));
             }
@@ -112,6 +121,12 @@ impl Map {
                         wanted.push((Action::Take(place), format!("Take the {}", item.name)));
                     }
                 }
+            }
+        }
+        if self.game.haunt.is_some() && self.game.attacking.is_none() && self.giving.is_none() {
+            wanted.push((Action::HauntPage, "Read the haunt".to_owned()));
+            if !self.game.tokens_held(self.game.active).is_empty() {
+                wanted.push((Action::Tokens, "Look at your tokens".to_owned()));
             }
         }
         wanted
@@ -159,6 +174,13 @@ impl Map {
                 }
             }
             Action::Back => self.giving = None,
+            Action::Haunt(place) => {
+                if let Some(option) = self.game.haunt_actions().get(place) {
+                    self.game.do_haunt_action(&option.id, rng);
+                }
+            }
+            Action::HauntPage => self.open_haunt_pages(),
+            Action::Tokens => self.look_at_tokens(),
         }
         self.apply_events();
     }

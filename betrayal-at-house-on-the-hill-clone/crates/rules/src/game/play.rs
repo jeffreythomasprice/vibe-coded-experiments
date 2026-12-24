@@ -24,6 +24,9 @@ impl Game {
     pub(super) fn open(&mut self, source: Source, rng: &mut fastrand::Rng) {
         let (face, member, origin) = match source {
             Source::Draw { kind, member, room } => {
+                if self.effects_of(member).no_draw || self.haunt_before_draw(member, kind, rng) {
+                    return;
+                }
                 let Some(card) = self.decks.draw(kind, rng) else {
                     tracing::warn!(?kind, "no cards left to draw");
                     return;
@@ -477,7 +480,10 @@ impl Game {
                 adjacent,
                 outcomes,
             } => self.area_roll(member, stat, adjacent, outcomes, rng),
-            CommandKind::Script(id) => self.card_script(&id, member, rng),
+            CommandKind::Script(id) => match id.strip_prefix(super::actions::ROLLED) {
+                Some(rest) => self.action_rolled(rest, member, rng),
+                None => self.card_script(&id, member, rng),
+            },
             CommandKind::StopMoving => {
                 if member == self.active {
                     self.stop_moving();
@@ -577,6 +583,7 @@ impl Game {
     /// Marks as dead anyone whose stats have run out. They leave the board and the turn
     /// order, but what they had can still be looked at.
     pub fn bury(&mut self) {
+        self.haunt_rescue();
         let died_before: Vec<bool> = self.party.iter().map(|member| member.dead).collect();
         let mut deaths = Vec::new();
         for index in 0..self.party.len() {

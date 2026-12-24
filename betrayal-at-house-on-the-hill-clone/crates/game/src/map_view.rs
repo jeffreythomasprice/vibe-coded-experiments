@@ -20,7 +20,7 @@ use crate::ui::layout::rect;
 use crate::ui::theme::{self, BACKING, DIMMED};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, PANEL_LAYER, TOOLTIP_LAYER, UI_LAYER, label, ui_scale, wrap};
-use ::rules::game::{Explorer, Opening, Reveal};
+use ::rules::game::{Explorer, MonsterToken, Opening, Reveal};
 
 /// How far above the bottom of the screen the dice of a fight end.
 const FIGHT_MARGIN: f32 = 90.0;
@@ -175,7 +175,7 @@ impl Map {
         let layout = Layout::new(&self.game.house);
         self.draw_boards(world, ui, screen, &layout);
         for (index, (member, look)) in self.game.party.iter().zip(&self.looks).enumerate() {
-            if !member.dead {
+            if !member.dead && (!self.unseen(index) || index == self.game.active) {
                 let hovered = self.hovered_portrait(screen.viewport) == Some(index);
                 self.draw_member(
                     world,
@@ -187,7 +187,13 @@ impl Map {
                 );
             }
         }
-        let mut hover = if self.game.card.is_none() {
+        self.draw_closed_rooms(world, ui, screen, &layout);
+        self.draw_monsters(world, screen, &layout);
+        let asked = self.game.asking().is_some_and(|ask| !ask.rooms.is_empty());
+        let mut hover = if asked {
+            self.draw_asked_rooms(world, screen, &layout);
+            None
+        } else if self.game.card.is_none() {
             self.draw_current(world, screen, &layout)
         } else {
             self.draw_targets(world, screen, &layout);
@@ -196,6 +202,7 @@ impl Map {
         // Under the bars, which stay on top of whatever the view is over.
         let tip = self.draw_markers(ui, screen);
         self.draw_tokens(ui, screen, &layout);
+        let token_tip = self.draw_haunt_tokens(ui, screen, &layout);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
         self.draw_buttons(ui, screen);
@@ -209,7 +216,7 @@ impl Map {
         self.draw_card(ui, screen);
         self.draw_reading(ui, screen);
         self.draw_fight(ui, screen);
-        if let Some((text, anchor)) = tip {
+        if let Some((text, anchor)) = tip.or(token_tip) {
             let window = screen.viewport / screen.scale;
             widgets::tooltip(ui, self.font, &text, anchor, window);
         }
@@ -217,6 +224,113 @@ impl Map {
         if let Some(index) = self.shown_panel() {
             self.draw_stats(ui, screen, index);
         }
+        self.draw_sheet(ui, screen);
+    }
+
+    /// The rooms that a haunt's question can be answered with.
+    fn draw_asked_rooms(&self, world: &mut DrawList, screen: &Screen, layout: &Layout) {
+        let Some(ask) = self.game.asking() else {
+            return;
+        };
+        let pointer = self
+            .pointer_on_map(screen.viewport)
+            .map(|at| screen.camera.screen_to_world(at, screen.viewport));
+        for &(area, pos) in &ask.rooms {
+            let Some(column) = layout.column(area) else {
+                continue;
+            };
+            let room = rect(column.origin(pos), Vec2::splat(ROOM));
+            let over = pointer.is_some_and(|at| ui::contains(room, at));
+            let fill = if over { PREVIEW_FILL } else { REACH_FILL };
+            world.rect(room.min, Vec2::splat(ROOM), fill, PREVIEW_LAYER);
+            outline(
+                world,
+                room.min,
+                ROOM,
+                TILE / 8.0,
+                theme::ACCENT,
+                PREVIEW_LAYER,
+            );
+        }
+    }
+
+    /// Rooms that nobody can go into any more: darkened, with why.
+    fn draw_closed_rooms(
+        &self,
+        world: &mut DrawList,
+        ui: &mut DrawList,
+        screen: &Screen,
+        layout: &Layout,
+    ) {
+        for (&(area, pos), why) in &self.game.closed {
+            let Some(column) = layout.column(area) else {
+                continue;
+            };
+            let origin = column.origin(pos);
+            world.rect(origin, Vec2::splat(ROOM), [0, 0, 0, 170], PREVIEW_LAYER);
+            let middle = screen.at(origin + Vec2::splat(ROOM / 2.0));
+            label(
+                ui,
+                self.font,
+                std::slice::from_ref(why),
+                middle,
+                1.0,
+                UI_LAYER - 1,
+            );
+        }
+    }
+
+    /// The monsters that have figures, walking and standing about like the explorers. The
+    /// number of each is put over it by `draw_tokens`.
+    fn draw_monsters(&self, world: &mut DrawList, screen: &Screen, layout: &Layout) {
+        let current = self.game.current_monster().map(|(token, _)| token);
+        for each in &self.game.monsters {
+            let Some((sprite_id, spot, mob)) = self.monster_figure(world, layout, each) else {
+                continue;
+            };
+            let mut sprite = Sprite::new(sprite_id, spot.at);
+            sprite.layer = THING_LAYER + spot.near.row as i32;
+            if each.monster.stunned {
+                sprite.tint = [130, 90, 90, 255];
+            } else if each.twin_of.is_some() {
+                sprite.tint = [150, 190, 255, 255];
+            }
+            world.sprite(sprite);
+            // The one being moved by hand stands out from the rest of its kind.
+            if current == Some(each.monster.token)
+                && let Some(size) = world.sprite_size(sprite_id)
+            {
+                let width = (3.0 / screen.camera.zoom).max(2.0);
+                for offset in OUTLINE.map(|(x, y)| vec2(x, y) * width) {
+                    let mut edge = sprite;
+                    edge.pos += offset;
+                    edge.layer = XRAY_LAYER;
+                    edge.tint = theme::ACCENT;
+                    edge.paint = Paint::Rim(offset / size);
+                    world.sprite(edge);
+                }
+            }
+            tracing::trace!(pose = ?mob.pose(), "drew a monster");
+        }
+    }
+
+    /// The figure of a monster as it is now, if it is alive and its art is in.
+    fn monster_figure<'a>(
+        &self,
+        list: &DrawList,
+        layout: &Layout,
+        monster: &'a MonsterToken,
+    ) -> Option<(SpriteId, Spot, &'a mobs::Mob)> {
+        if monster.monster.dead {
+            return None;
+        }
+        let key = self.art_of(monster)?;
+        let mob = monster.mob.as_ref()?;
+        let sprite = self.monster_looks.get(&key)?.frame(mob.pose())?;
+        if !list.table().is_loaded(sprite) {
+            return None;
+        }
+        Some((sprite, Spot::of(layout, mob)?, mob))
     }
 
     /// The open card with its dice, or what it wants picked.
@@ -668,18 +782,25 @@ impl Map {
                 continue;
             }
             let (area, pos) = each.at;
-            let slot = crowd.entry(each.at).or_default();
-            let Some(middle) = at(area, pos, 2.0 + *slot as f32, 2.0) else {
+            let figure = self.monster_figure(ui, layout, each);
+            let middle = match &figure {
+                // Just over its head, going where it goes.
+                Some((_, spot, _)) => Some(screen.at(spot.at + vec2(TILE / 2.0, 0.0))),
+                None => {
+                    let slot = crowd.entry(each.at).or_default();
+                    let middle = at(area, pos, 2.0 + *slot as f32, 2.0);
+                    *slot += 1;
+                    middle
+                }
+            };
+            let Some(middle) = middle else {
                 continue;
             };
-            *slot += 1;
             let color: Color = if each.monster.stunned {
                 [90, 40, 40, 200]
             } else {
                 [200, 40, 40, 255]
             };
-            let min = middle - size / 2.0;
-            widgets::fill(ui, rect(min, size), color, UI_LAYER);
             let mut text = if each.monster.stunned {
                 format!("{}S", each.monster.token)
             } else {
@@ -688,6 +809,15 @@ impl Map {
             if !each.carried.is_empty() {
                 text.push_str(&format!("+{}", each.carried.len()));
             }
+            // A figure has only a small tag, which leaves it to be seen; one without is
+            // its tag.
+            let (min, size) = if figure.is_some() {
+                let tag = vec2(ui.text_width(self.font, &text, 1.0) + 3.0, 11.0);
+                ((middle - vec2(tag.x / 2.0, tag.y)).round(), tag)
+            } else {
+                (middle - size / 2.0, size)
+            };
+            widgets::fill(ui, rect(min, size), color, UI_LAYER);
             ui.text(self.font, &text, min + vec2(2.0, 2.0), 1.0, WHITE, UI_LAYER);
         }
         let mut rooms: Vec<(data::Area, Pos)> = self
@@ -714,6 +844,49 @@ impl Map {
                 UI_LAYER,
             );
         }
+    }
+
+    /// The haunt's own tokens lying in rooms, and what to say about the one pointed at.
+    /// Those that cards leave are fixtures, and are drawn with the markers.
+    fn draw_haunt_tokens(
+        &self,
+        ui: &mut DrawList,
+        screen: &Screen,
+        layout: &Layout,
+    ) -> Option<(Vec<String>, Rect)> {
+        let def = self.game.haunt_def()?;
+        let pointer = self.cursor.map(|at| at / screen.scale);
+        let side = screen.length(TILE * 0.8).clamp(10.0, 40.0);
+        let mut tip = None;
+        for (&(area, pos), ids) in &self.game.tokens {
+            let Some(origin) = layout.column(area).map(|column| column.origin(pos)) else {
+                continue;
+            };
+            let here = ids
+                .iter()
+                .filter_map(|id| def.tokens.iter().find(|token| &token.id == id));
+            for (place, token) in here.enumerate() {
+                // Along the second row from the bottom.
+                let cell = vec2(1.5 + place as f32, rooms::ROOM_SIZE as f32 - 2.5);
+                let middle = screen.at(origin + cell * TILE);
+                let slot = rect(middle - Vec2::splat(side / 2.0), Vec2::splat(side));
+                let picture = self.item_pictures.get(&token.id).copied();
+                match picture.filter(|&picture| ui.table().is_loaded(picture)) {
+                    Some(picture) => widgets::slot(ui, slot, picture, theme::ACCENT, UI_LAYER),
+                    None => {
+                        widgets::panel(ui, slot, theme::ACCENT, UI_LAYER);
+                        let initials: String = token.name.chars().take(2).collect();
+                        ui.text(self.font, &initials, slot.min + 2.0, 1.0, WHITE, UI_LAYER);
+                    }
+                }
+                if pointer.is_some_and(|at| ui::contains(slot, at))
+                    && self.pointer_on_map(screen.viewport).is_some()
+                {
+                    tip = Some((vec![token.name.clone()], slot));
+                }
+            }
+        }
+        tip
     }
 
     /// End turn, and whatever can be used in the room.
@@ -883,6 +1056,9 @@ impl Map {
             .cycle()
             .skip(self.game.active + 1);
         for (turn, index) in order.take(self.game.party.len()).enumerate() {
+            if self.unseen(index) && index != self.game.active {
+                continue;
+            }
             let Some((member, look)) = self.game.party.get(index).zip(self.looks.get(index)) else {
                 continue;
             };
@@ -944,6 +1120,8 @@ impl Map {
                 .map(rules::game::Outcome::text)
                 .unwrap_or_default(),
             _ if self.game.everyone_dead() => "Everyone is dead".to_owned(),
+            // A haunt's question holds everything up, so no passing notice may hide it.
+            _ if self.game.asking().is_some() => self.question().unwrap_or_default(),
             _ if self.notice().is_some() => self.notice().unwrap_or_default().to_owned(),
             _ if self.question().is_some() => self.question().unwrap_or_default(),
             Some((_, Some(tile))) => {

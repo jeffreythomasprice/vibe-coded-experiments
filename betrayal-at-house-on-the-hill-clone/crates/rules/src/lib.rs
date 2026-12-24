@@ -10,6 +10,7 @@ pub mod damage;
 pub mod framework;
 pub mod game;
 pub mod haunt;
+mod haunts;
 pub mod monsters;
 pub mod movement;
 pub mod piles;

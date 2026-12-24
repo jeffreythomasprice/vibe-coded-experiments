@@ -1,9 +1,10 @@
-//! Portraits and board sprites of the characters: a portrait is generated first, and then
-//! a sheet of animation frames with the portrait as its reference.
+//! Portraits and board sprites of the characters and monsters: for a character a portrait
+//! is generated first, and then a sheet of animation frames with the portrait as its
+//! reference. A monster has only the sheet.
 
 use std::path::PathBuf;
 
-use data::{Character, Facing, GameData, Pose};
+use data::{Character, Facing, GameData, MonsterArt, Pose};
 use image::{DynamicImage, RgbImage, Rgba, RgbaImage, imageops};
 
 use crate::palette::{Plane, Style, quantize, shrink};
@@ -33,25 +34,50 @@ impl Kind {
     }
 }
 
-/// The images to generate for one character.
+/// Who a sheet of frames is of.
+#[derive(Debug, Clone)]
+pub(crate) enum Subject<'a> {
+    Person(&'a Character),
+    Monster(MonsterArt),
+}
+
+impl Subject<'_> {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Person(character) => &character.id,
+            Self::Monster(monster) => &monster.id,
+        }
+    }
+}
+
+/// Everyone and everything that gets frames: the cast, then the monsters.
+pub(crate) fn subjects(data: &GameData) -> Vec<Subject<'_>> {
+    let cast = data.characters.iter().map(Subject::Person);
+    let monsters = data.monster_art().into_iter().map(Subject::Monster);
+    cast.chain(monsters).collect()
+}
+
+/// The images to generate for one subject.
 #[derive(Debug, Clone)]
 pub(crate) struct Work<'a> {
-    pub character: &'a Character,
+    pub subject: Subject<'a>,
+    /// Only a character has one.
     pub portrait: bool,
     pub sheet: bool,
 }
 
-/// The characters with these ids.
+/// Those with these ids.
 pub(crate) fn find<'a>(
     data: &'a GameData,
     ids: &[String],
-) -> Result<Vec<&'a Character>, SpriteError> {
-    let get = |id: &String| data.characters.iter().find(|c| &c.id == id);
+) -> Result<Vec<Subject<'a>>, SpriteError> {
+    let all = subjects(data);
+    let get = |id: &String| all.iter().find(|subject| subject.id() == id);
     let unknown: Vec<_> = ids.iter().filter(|id| get(id).is_none()).cloned().collect();
     if !unknown.is_empty() {
         return Err(SpriteError::UnknownIds(unknown));
     }
-    Ok(ids.iter().filter_map(get).collect())
+    Ok(ids.iter().filter_map(get).cloned().collect())
 }
 
 /// The newest complete image of this kind. Raw images are numbered
@@ -68,18 +94,19 @@ fn latest(paths: &Paths, id: &str, kind: Kind) -> Result<Option<PathBuf>, Sprite
         }))
 }
 
-/// What has yet to be generated for these characters.
+/// What has yet to be generated for these.
 pub(crate) fn missing<'a>(
     paths: &Paths,
-    characters: impl IntoIterator<Item = &'a Character>,
+    subjects: impl IntoIterator<Item = Subject<'a>>,
 ) -> Result<Vec<Work<'a>>, SpriteError> {
     let mut work = Vec::new();
-    for character in characters {
-        let portrait = latest(paths, &character.id, Kind::Portrait)?.is_none();
-        let sheet = latest(paths, &character.id, Kind::Sheet)?.is_none();
+    for subject in subjects {
+        let portrait = matches!(subject, Subject::Person(_))
+            && latest(paths, subject.id(), Kind::Portrait)?.is_none();
+        let sheet = latest(paths, subject.id(), Kind::Sheet)?.is_none();
         if portrait || sheet {
             work.push(Work {
-                character,
+                subject,
                 portrait,
                 sheet,
             });
@@ -88,45 +115,58 @@ pub(crate) fn missing<'a>(
     Ok(work)
 }
 
-/// The names of the frames on a sheet, in reading order.
-fn frame_ids(id: &str) -> Vec<String> {
-    DRAWN
-        .into_iter()
+/// The rows of a monster's sheet: the model insists on a square grid. The row facing left is
+/// replaced by the mirrored right, like a character's.
+const MONSTER_DRAWN: [Facing; 4] = [Facing::Down, Facing::Up, Facing::Left, Facing::Right];
+
+/// The names of the frames on a sheet with these rows, in reading order.
+fn frame_ids(id: &str, rows: &[Facing]) -> Vec<String> {
+    rows.iter()
+        .copied()
         .flat_map(Pose::facing)
         .map(|pose| pose.sprite_name(id))
         .collect()
 }
 
-/// The prompts for a character, for a dry run.
-pub(crate) fn prompts(character: &Character) -> String {
-    format!(
-        "--- {id} portrait\n{}\n--- {id} sheet\n{}\n",
-        prompt::portrait_prompt(character),
-        prompt::character_prompt(character),
-        id = character.id,
-    )
+/// The prompts for a subject, for a dry run.
+pub(crate) fn prompts(subject: &Subject) -> String {
+    match subject {
+        Subject::Person(character) => format!(
+            "--- {id} portrait\n{}\n--- {id} sheet\n{}\n",
+            prompt::portrait_prompt(character),
+            prompt::character_prompt(character),
+            id = character.id,
+        ),
+        Subject::Monster(monster) => format!(
+            "--- {id} sheet\n{}\n",
+            prompt::monster_prompt(&monster.appearance, monster.sways),
+            id = monster.id,
+        ),
+    }
 }
 
 impl Work<'_> {
     /// Makes the model calls. The images are numbered from `number`, and at most two
     /// numbers are used.
     pub fn generate(&self, paths: &Paths, number: u32, attempts: u32) -> Result<(), SpriteError> {
-        let id = &self.character.id;
+        let id = self.subject.id();
         let out = |n: u32, kind: Kind| {
             paths
                 .character_raw
                 .join(format!("{n:04}-{id}-{}.png", kind.name()))
         };
-        if self.portrait {
+        if let Subject::Person(character) = &self.subject
+            && self.portrait
+        {
             let png = out(number, Kind::Portrait);
-            let prompt = prompt::portrait_prompt(self.character);
+            let prompt = prompt::portrait_prompt(character);
             imagegen::generate(&prompt, (1024, 1024), None, &png, attempts)?;
             Manifest {
                 style: Style::Nes,
                 cols: 1,
                 rows: 1,
                 size: [1, 1],
-                ids: vec![id.clone()],
+                ids: vec![id.to_owned()],
                 uniform: false,
                 reference: None,
                 prompt,
@@ -134,23 +174,34 @@ impl Work<'_> {
             .save(&png.with_extension("json"))?;
         }
         if self.sheet {
-            let reference = latest(paths, id, Kind::Portrait)?
-                .ok_or_else(|| SpriteError::NoPortrait(id.clone()))?;
+            let (reference, prompt) = match &self.subject {
+                Subject::Person(character) => {
+                    let portrait = latest(paths, id, Kind::Portrait)?
+                        .ok_or_else(|| SpriteError::NoPortrait(id.to_owned()))?;
+                    (Some(portrait), prompt::character_prompt(character))
+                }
+                Subject::Monster(monster) => (
+                    None,
+                    prompt::monster_prompt(&monster.appearance, monster.sways),
+                ),
+            };
             let png = out(number + 1, Kind::Sheet);
-            let prompt = prompt::character_prompt(self.character);
-            let rows = DRAWN.len() as u32;
+            let facings: &[Facing] = match self.subject {
+                Subject::Person(_) => &DRAWN,
+                Subject::Monster(_) => &MONSTER_DRAWN,
+            };
             // A square image makes the cells taller than wide. With square cells the
             // model tends to squeeze extra figures into a row.
             let size = imagegen::size_for(1.0);
-            imagegen::generate(&prompt, size, Some(&reference), &png, attempts)?;
+            imagegen::generate(&prompt, size, reference.as_deref(), &png, attempts)?;
             Manifest {
                 style: Style::Nes,
                 cols: COLS,
-                rows,
+                rows: facings.len() as u32,
                 size: [1, 1],
-                ids: frame_ids(id),
+                ids: frame_ids(id, facings),
                 uniform: true,
-                reference: Some(reference.display().to_string()),
+                reference: reference.map(|path| path.display().to_string()),
                 prompt,
             }
             .save(&png.with_extension("json"))?;
@@ -286,9 +337,33 @@ fn step(standing: &RgbaImage, side: Side, facing: Facing) -> RgbaImage {
     out
 }
 
+/// How far the top of a legless creature leans as it moves.
+const LEAN: u32 = 4;
+
+/// A movement for something without legs: the further up, the further it leans to `side`,
+/// while its foot stays where it is.
+fn sway(standing: &RgbaImage, side: Side) -> RgbaImage {
+    let (width, height) = standing.dimensions();
+    let opaque_row = |y: u32| (0..width).any(|x| standing[(x, y)][3] > 0);
+    let Some(top) = (0..height).find(|&y| opaque_row(y)) else {
+        return standing.clone();
+    };
+    let bottom = (0..height).rfind(|&y| opaque_row(y)).unwrap_or(top);
+    let tall = (bottom - top).max(1);
+    RgbaImage::from_fn(width, height, |x, y| {
+        let lean = LEAN * bottom.saturating_sub(y).min(tall) / tall;
+        let from = match side {
+            Side::Left => x.checked_add(lean).filter(|&from| from < width),
+            Side::Right => x.checked_sub(lean),
+        };
+        from.map_or(Rgba([0; 4]), |from| standing[(from, y)])
+    })
+}
+
 /// Replaces drawn frames that the model gets wrong with ones made from the standing frame:
-/// every second idle frame, and the walk seen from the front and back.
-fn derive_frames(cut: &mut slice::Cut, id: &str) {
+/// every second idle frame, and the walk seen from the front and back. What `sways` has
+/// every walk made that way.
+fn derive_frames(cut: &mut slice::Cut, id: &str, sways: bool) {
     for facing in DRAWN {
         let [idle_a, idle_b, walk_a, walk_b] = Pose::facing(facing);
         let Some(standing) = cut.sprites.get(&idle_a.sprite_name(id)).cloned() else {
@@ -296,7 +371,12 @@ fn derive_frames(cut: &mut slice::Cut, id: &str) {
         };
         cut.sprites
             .insert(idle_b.sprite_name(id), breathe(&standing));
-        if matches!(facing, Facing::Down | Facing::Up) {
+        if sways {
+            cut.sprites
+                .insert(walk_a.sprite_name(id), sway(&standing, Side::Left));
+            cut.sprites
+                .insert(walk_b.sprite_name(id), sway(&standing, Side::Right));
+        } else if matches!(facing, Facing::Down | Facing::Up) {
             cut.sprites
                 .insert(walk_a.sprite_name(id), step(&standing, Side::Left, facing));
             cut.sprites
@@ -318,13 +398,15 @@ fn mirror(cut: &mut slice::Cut, id: &str) {
     }
 }
 
-/// Cuts every character's images again and remakes their contact sheets. No model calls.
+/// Cuts every character's and monster's images again and remakes their contact sheets. No model calls.
 pub(crate) fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError> {
     let mut cut = slice::Cut::default();
     let mut missing = Vec::new();
     let mut built = Vec::new();
-    for character in &data.characters {
-        let id = &character.id;
+    let all = subjects(data);
+    for subject in &all {
+        let id = subject.id().to_owned();
+        let id = id.as_str();
         if let Some(raw) = latest(paths, id, Kind::Portrait)? {
             let img = image::open(&raw).map_err(image_error(&raw))?.to_rgb8();
             save_png(portrait(&img), &paths.portraits.join(format!("{id}.png")))?;
@@ -333,7 +415,8 @@ pub(crate) fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError>
         if let Some(sheet) = latest(paths, id, Kind::Sheet)? {
             let style = Some(Style::Cast);
             slice::slice_sheet_in(&sheet, style, slice::TOLERANCE, slice::TILE, &mut cut)?;
-            derive_frames(&mut cut, id);
+            let sways = matches!(subject, Subject::Monster(monster) if monster.sways);
+            derive_frames(&mut cut, id, sways);
             mirror(&mut cut, id);
         }
         let mut wanted: Vec<_> = Facing::ALL
@@ -341,25 +424,23 @@ pub(crate) fn process(paths: &Paths, data: &GameData) -> Result<(), SpriteError>
             .flat_map(Pose::facing)
             .map(|pose| paths.mobs.join(format!("{}.png", pose.sprite_name(id))))
             .collect();
-        wanted.push(paths.portraits.join(format!("{id}.png")));
-        built.push((id, wanted));
+        if matches!(subject, Subject::Person(_)) {
+            wanted.push(paths.portraits.join(format!("{id}.png")));
+        }
+        built.push((id.to_owned(), wanted));
     }
     cut.save(&paths.mobs)?;
 
     for (id, wanted) in built {
         let found: Vec<_> = wanted.iter().filter(|f| f.exists()).cloned().collect();
         if found.len() < wanted.len() {
-            missing.push(id);
+            missing.push(id.clone());
         }
         // Four to a row: each facing on its own row, and the portrait below them.
         let out = paths.review.join(format!("characters-{id}.png"));
         review::contact_sheet(&found, &out, 2, COLS)?;
     }
-    let count = format!(
-        "{}/{}",
-        data.characters.len() - missing.len(),
-        data.characters.len()
-    );
+    let count = format!("{}/{}", all.len() - missing.len(), all.len());
     if missing.is_empty() {
         tracing::info!(kind = "characters", built = %count, "built");
     } else {
@@ -374,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_sheet_has_a_row_per_drawn_facing() {
-        let ids = frame_ids("x");
+        let ids = frame_ids("x", &DRAWN);
         assert_eq!(ids.len(), DRAWN.len() * COLS as usize);
         assert_eq!(ids.get(4).map(String::as_str), Some("x_up_idle_a"));
     }

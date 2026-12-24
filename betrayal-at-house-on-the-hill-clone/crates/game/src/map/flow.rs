@@ -63,7 +63,16 @@ impl Map {
     pub(super) fn apply_events_in(&mut self, placed: Option<(&Layout, Vec2)>) {
         for event in self.game.take_events() {
             match event {
-                Event::TurnStarted(_) => {
+                Event::TurnStarted(member) => {
+                    // An invisible explorer takes their turn unseen by the others.
+                    if self.unseen(member) {
+                        self.sheets.push_back(crate::sheet_view::Sheet::Cover {
+                            to: self
+                                .looks
+                                .get(member)
+                                .map_or_else(String::new, |look| look.character.name.clone()),
+                        });
+                    }
                     self.pan_to_active = true;
                     self.fight = None;
                 }
@@ -110,9 +119,11 @@ impl Map {
                 }
                 Event::HauntBegan { number, name } => {
                     self.notice = Some((format!("Haunt {number}: {name}"), NOTICE_TIME));
+                    self.read_haunt_at_start();
                 }
                 // The outcome stays on the status line for good, unlike a notice.
-                Event::HauntOutcome { .. } | Event::HauntRoll { .. } | Event::MonstersChanged => {}
+                Event::HauntOutcome { .. } => self.read_outcome(),
+                Event::HauntRoll { .. } | Event::MonstersChanged => {}
             }
         }
         self.say_nothing_drawn();

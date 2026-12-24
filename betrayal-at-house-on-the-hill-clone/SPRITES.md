@@ -140,6 +140,20 @@ cargo run --release -p sprites -- redo ID --sheet                # new frames on
   warning appeared on about half the sheets and did no harm.
 - The `id` is used in file names and does not have to match `name`.
 
+## Monsters
+
+Every haunt monster with an `appearance` in `data.toml` gets 16 board frames
+(`mobs/monster_<id>_…`) from one model call, and no portrait. `art` on a monster files it
+under another id so that several share a look, and `sways` marks the legless ones.
+
+- `character monster_<id>` and `redo monster_<id> --sheet` work as for characters.
+- A monster's sheet has four rows (down, up, left, right), since the model insists on a square
+  grid; the left row is replaced by the mirrored right. Asked for three rows, it drew four
+  anyway for some creatures and the cut went through them.
+- For the swaying ones, every walk frame is made from the standing one by leaning its top.
+- Haunt tokens and items with an `icon` are drawn with the other icons. Their ids must differ
+  from thing ids, since both come from the same raw sheets.
+
 ## Textures
 
 ```bash

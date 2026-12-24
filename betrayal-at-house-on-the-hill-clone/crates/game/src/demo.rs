@@ -42,6 +42,27 @@ impl Demo {
         self.phase = Phase::Selecting(CharacterSelect::new(&self.data, table, self.font));
     }
 
+    /// Skips picking characters and goes straight into haunt `number` with this many
+    /// players, for trying it out.
+    pub fn start_haunt(&mut self, table: &mut SpriteTable, number: u32, players: usize) {
+        // Every other one, so that no two share a color.
+        let chosen: Vec<usize> = (0..players.clamp(1, 6)).map(|i| i * 2).collect();
+        match Map::new(
+            &self.data,
+            table,
+            self.font,
+            &chosen,
+            today(),
+            &mut self.rng,
+        ) {
+            Ok(mut map) => {
+                map.debug_haunt(number, table, &mut self.rng);
+                self.phase = Phase::Playing(Box::new(map));
+            }
+            Err(error) => tracing::error!(%error, "cannot start the map"),
+        }
+    }
+
     fn map(&mut self) -> Option<&mut Map> {
         match &mut self.phase {
             Phase::Playing(map) => Some(map),

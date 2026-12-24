@@ -178,12 +178,36 @@ impl GameData {
             name: token.name.clone(),
             description: token.icon.clone(),
         });
-        self.icons
+        // What haunts bring with them. Haunts that share a thing share its picture.
+        let haunted = self.haunt_defs.iter().flat_map(|def| {
+            let tokens = def.tokens.iter().map(|token| Icon {
+                id: token.id.clone(),
+                name: token.name.clone(),
+                description: token.icon.clone(),
+            });
+            // An item with no description has no picture of its own.
+            let items = def.items.iter().filter_map(|item| {
+                Some(Icon {
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                    description: item.icon.clone()?,
+                })
+            });
+            tokens.chain(items)
+        });
+        let mut icons: Vec<Icon> = self
+            .icons
             .iter()
             .cloned()
             .chain(cards)
             .chain(tokens)
-            .collect()
+            .collect();
+        for icon in haunted {
+            if !icons.iter().any(|other| other.id == icon.id) {
+                icons.push(icon);
+            }
+        }
+        icons
     }
 
     pub(crate) fn validate_cards(&self) -> Result<(), Invalid> {

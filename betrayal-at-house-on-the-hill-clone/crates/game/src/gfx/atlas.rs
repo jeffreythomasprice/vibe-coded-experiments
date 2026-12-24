@@ -133,6 +133,11 @@ impl SpriteTable {
         self.sprites[id.0].or_else(|| self.named(MISSING))
     }
 
+    /// Whether the sprite itself is here, not the placeholder.
+    pub fn is_loaded(&self, id: SpriteId) -> bool {
+        self.sprites[id.0].is_some()
+    }
+
     /// A plain white area, to tint into shapes.
     pub(super) fn white(&self) -> Option<SpriteInfo> {
         self.named(WHITE)

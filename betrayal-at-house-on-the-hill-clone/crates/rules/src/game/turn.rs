@@ -10,12 +10,21 @@ impl Game {
     /// Opens waiting cards, and when there are none, moves the turn on as far as it
     /// should go.
     pub fn advance(&mut self, rng: &mut fastrand::Rng) {
-        self.advance_turns(rng);
-        self.haunt_watch(rng);
+        loop {
+            self.advance_turns(rng);
+            self.haunt_watch(rng);
+            // What the haunt made of what it saw may have cards and questions to show.
+            let waiting = !self.queue.is_empty() || !self.asks.is_empty();
+            if !waiting || self.card.is_some() || self.attacking.is_some() || self.is_over() {
+                break;
+            }
+        }
     }
 
     fn advance_turns(&mut self, rng: &mut fastrand::Rng) {
         while self.card.is_none() && !self.is_over() {
+            // While the monsters are moved, what comes of it is shown, but no turn goes on.
+            let waiting = self.phase.is_some();
             if let Some(source) = self.queue.pop_front() {
                 self.open(source, rng);
             } else if let Some(area) = self.rearrange_due.take() {
@@ -32,9 +41,12 @@ impl Game {
                 if !self.attack_barred {
                     self.make_attack(foe, stat, weapon, true, rng);
                 }
-            } else if self.grant_due {
+            } else if self.attacking.is_none() && !self.asks.is_empty() {
+                self.open_ask();
+            } else if self.grant_due && !waiting {
                 self.grant_moves();
-            } else if (self.turn_over || self.lingering && !self.can_act_still())
+            } else if !waiting
+                && (self.turn_over || self.lingering && !self.can_act_still())
                 && self.attacking.is_none()
                 && !self.everyone_dead()
                 && self.reveal.is_none()
@@ -61,7 +73,8 @@ impl Game {
                     self.haunt_roll(rng);
                 }
                 self.next_turn(rng);
-            } else if self.must_attack && self.attacking.is_none() && self.can_attack() {
+            } else if !waiting && self.must_attack && self.attacking.is_none() && self.can_attack()
+            {
                 // Some cards leave no choice but to attack.
                 self.must_attack = false;
                 self.begin_attack();
@@ -85,13 +98,41 @@ impl Game {
         self.turns = 0;
         self.attacking = None;
         let count = self.party.len();
-        let next = if self.haunt_started() {
-            self.next_in_haunt(rng)
+        let next = if let Some(seat) = self.extra_turn.take() {
+            self.restart_order = None;
+            Some(seat)
+        } else if self.haunt_started() {
+            let Some((seat, round_over)) = self.next_in_haunt() else {
+                return;
+            };
+            if round_over {
+                // The monsters have their turn, which may wait on the traitor.
+                if self.start_monster_phase(seat, rng) {
+                    return;
+                }
+                self.monsters_take_turns(rng);
+                self.round_ended(rng);
+            }
+            Some(seat)
         } else {
             (1..=count)
                 .map(|step| (self.active + step) % count)
                 .find(|&index| self.party.get(index).is_some_and(|member| !member.dead))
         };
+        if let Some(next) = next {
+            self.hand_over(next, rng);
+        }
+    }
+
+    /// Gives the turn to this seat, or to whoever is next if they have died since.
+    pub(super) fn hand_over(&mut self, seat: usize, rng: &mut fastrand::Rng) {
+        if self.is_over() {
+            return;
+        }
+        let count = self.party.len();
+        let next = (0..count)
+            .map(|step| (seat + step) % count)
+            .find(|&index| !self.party[index].dead);
         if let Some(next) = next {
             self.active = next;
             self.events.push(Event::TurnStarted(next));
@@ -211,9 +252,18 @@ impl Game {
         if hindered(Hindrance::OneRoom) {
             speed = speed.min(1);
         }
+        let stuck = hindered(Hindrance::Stuck);
+        let extra = member.inventory.extra_moves();
+        let effects = self.effects_of(self.active);
+        let mut speed = effects.speed.unwrap_or(speed) + extra;
+        let lost = effects.speed_less + self.burden(self.active);
+        if lost > 0 && speed > 0 {
+            speed = speed.saturating_sub(lost).max(1);
+        }
+        let speed = self.haunt_speed(self.active, speed);
         // Anything already gained this turn is kept.
-        if !hindered(Hindrance::Stuck) {
-            self.moves_left += speed + member.inventory.extra_moves();
+        if !stuck && !effects.no_move {
+            self.moves_left += speed;
         }
         self.refresh_reach();
     }

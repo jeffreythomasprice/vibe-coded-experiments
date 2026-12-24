@@ -289,6 +289,16 @@ impl Secrets {
         Self::from_tokens(&crate::haunt::deal_hidden(players, rng))
     }
 
+    /// The tokens each seat holds, for a haunt that deals more than one.
+    pub fn from_hands(hands: Vec<Vec<u32>>) -> Self {
+        Self {
+            revealed: BTreeSet::new(),
+            exchanged: vec![BTreeSet::new(); hands.len()],
+            exchanged_this_turn: None,
+            held: hands,
+        }
+    }
+
     /// One token for each seat, as dealt.
     pub fn from_tokens(tokens: &[u32]) -> Self {
         Self {

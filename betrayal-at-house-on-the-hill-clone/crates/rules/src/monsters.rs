@@ -2,6 +2,17 @@
 
 use data::Stat;
 
+/// Who moves a monster.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mover {
+    /// The traitor's player, or the game when there is none to.
+    #[default]
+    Traitor,
+    Game,
+    /// It stays where it is.
+    Nobody,
+}
+
 /// What a monster can do and be, unless a haunt says otherwise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kind {
@@ -31,6 +42,11 @@ pub struct Kind {
     pub fixed_moves: Option<u32>,
     /// The id of the haunt's monster it was made from, if it was.
     pub def: Option<String>,
+    pub mover: Mover,
+    pub attacks: bool,
+    pub attackable: bool,
+    /// The traits it can be attacked with, if fewer than those it has.
+    pub attacked_with: Vec<Stat>,
 }
 
 impl Kind {
@@ -50,6 +66,10 @@ impl Kind {
             group_moves: true,
             fixed_moves: None,
             def: None,
+            mover: Mover::default(),
+            attacks: true,
+            attackable: true,
+            attacked_with: Vec::new(),
         }
     }
 

@@ -103,7 +103,7 @@ be read again from the room.
 | Rule | | Where |
 |---|---|---|
 | No attacks until the haunt; once a turn after | ✅ | `Game::can_attack`, an Attack button (`nobody_can_attack_before_the_haunt`, `an_attack_rolls_both_sides_once_a_turn_and_stuns_a_monster`) |
-| Both roll the stat; the higher wins and deals the difference as physical (Might, Speed) or mental (Sanity, Knowledge) damage; a tie hurts no one | ✅ | `Game::make_attack`; the damage is a card that asks how it is split (`a_strong_attacker_deals_damage_as_a_card_that_asks_how_to_split_it`). The dice are not shown: the totals are said on the status line. The attacker is offered roll aids that add to the result or reroll dice (`an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled`); the defender's aids and the Angel Feather's called number are not offered. The screen draws both sides' dice with their totals at the bottom of the screen for a few seconds (`Map::fight`, `the_dice_of_a_fight_show_with_who_rolled_and_go_after_a_while`); the rules raise `Event::Fought` when the dice are thrown and again after an aid |
+| Both roll the stat; the higher wins and deals the difference as physical (Might, Speed) or mental (Sanity, Knowledge) damage; a tie hurts no one | ✅ | `Game::make_attack`; the damage is a card that asks how it is split (`a_strong_attacker_deals_damage_as_a_card_that_asks_how_to_split_it`). The dice are not shown: the totals are said on the status line. The attacker is offered roll aids that add to the result or reroll dice (`an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled`); the defender's aids and the Angel Feather's called number are offered too (`a_defender_may_call_a_number_with_the_angel_feather`). The screen draws both sides' dice with their totals at the bottom of the screen for a few seconds (`Map::fight`, `the_dice_of_a_fight_show_with_who_rolled_and_go_after_a_while`); the rules raise `Event::Fought` when the dice are thrown and again after an aid |
 | You can't use a trait on an opponent who lacks it | ✅ | Only the stats the foe has are offered (`defence_stats`) |
 | Monsters are stunned, not killed; a stunned monster still defends, but the hero takes no damage if they lose | ✅ | `an_attack_rolls_both_sides_once_a_turn_and_stuns_a_monster` |
 | Distance attacks: the Revolver, through a straight line of doors; no damage to you if you lose | ⚠️ | `Game::foes` offers those in line of sight to someone with a ranged weapon, and `combat::resolve` spares the loser; no test plays one |
@@ -120,12 +120,12 @@ be read again from the room.
 | Optional rule: skip haunts already played | 🧩 | `Chart::first_unplayed` |
 | Traitor from the haunt's own rule: revealer, left of revealer, highest or lowest trait, a named character, oldest or youngest, none, hidden; ties go to the revealer, else the closest on the left | ✅ | `haunt::{TraitorRule, traitor}`, used by `Game::start_haunt`; the traitor is freed of what held them (`the_traitor_is_freed_of_what_held_them`) |
 | Hidden traitor: numbered tokens dealt face down; 1 is the traitor; they may turn it over at any time; a dead explorer turns theirs over | ✅ | `Secrets` (`framework.rs`) and `Game::{reveal_traitor, haunt_death}`, with buttons in the screen (`a_hidden_traitor_is_dealt_a_token_and_the_others_do_not_know`, `revealing_the_hidden_traitor_gives_a_free_attack_beyond_the_usual_one`, `a_dying_hidden_traitor_turns_the_token_over_and_the_heroes_can_win`, in `crates/rules/tests/haunts.rs`). The play order of a hidden traitor haunt counts from the revealer |
-| The haunts themselves, their "Right Now" setup, monsters, goals and win text | ⚠️ | The framework is there (`HauntDef`, see "What a haunt needs"); none of the 50 is written yet, so a haunt without a `HauntDef` keeps the placeholder rule |
+| The haunts themselves, their "Right Now" setup, monsters, goals and win text | ⚠️ | All 50 are written; see "The 50 haunts" for where they differ |
 | Turn order after the haunt: each hero from the traitor's left, the traitor, then the monsters | ✅ | `Game::next_in_haunt` (`the_haunt_turn_order_is_each_hero_from_the_traitors_left_then_the_traitor`, `the_monsters_take_their_turn_after_the_traitor_in_each_round`) |
 | Explorers can die after the haunt starts | ✅ | `Party::lethal` is `Game::haunt_started()`; the dead leave the board and the turn order |
 | Moving past opponents: 1 extra space to leave a room per opponent; you can always move at least 1; stunned monsters don't count | ✅ | Every room left on the way costs its opponents (`House::room_costs_leaving`; `an_opponent_in_the_room_makes_leaving_it_cost_an_extra_space`, `opponents_in_a_room_passed_through_slow_the_walk_too`). The first single-room step of a turn can be made with whatever moving is left, and uses it up (`you_can_always_move_one_room_however_slowed_but_only_the_first`) |
 | Traitor's powers: ignore harmful room text, decline an event or the Bite, choose the elevator's destination | ✅ | Ignoring harmful text (`the_traitor_ignores_harmful_room_text_but_a_hero_does_not`) and declining before a roll, by a button (`the_traitor_can_ignore_an_event_before_rolling`, `a_hero_cannot_ignore_an_event`). When a hero moves the elevator the traitor, once known, picks where it goes: `Game::pick_by` refuses a hero's pick (`once_the_traitor_is_known_they_choose_where_a_heros_elevator_goes`, `the_traitor_moving_the_elevator_chooses_for_themselves`); a hidden traitor does not until revealed (`a_hidden_traitor_does_not_choose_the_elevator_until_known`). The screen does not ask whose click it is: `Game::pick` takes it as the right person's |
-| Monsters: roll Speed for moves, once per group; stunned; one attack; ignore harmful text; no trait gains from rooms; can't explore or carry items | ⚠️ | `Game::spawn_monster` and `monsters_take_turns`: roll Speed once per kind (or each, `group_moves`, or a fixed number), move toward the nearest hero, by stairs and chutes if none is on its floor (through walls if `passes_walls`; `monsters_go_after_the_heroes_and_not_the_traitor`, `a_monster_follows_the_heroes_up_and_down_the_stairs`), one attack on a hero, and never on the traitor who controls it (`monsters_do_not_attack_the_traitor_who_controls_them`), with the trait its victim is weakest in among those it has (`a_monster_attacks_with_the_trait_its_victim_is_weakest_in`), a stunned one misses its turn (`a_monster_takes_its_turn_attacks_once_and_a_stunned_one_misses_it`). Anything that hurts a monster, a blast too, goes through what its kind does when beaten, so a kind that dies is killed by Dynamite (`a_blast_kills_a_monster_that_dies_when_beaten_instead_of_only_stunning_it`). An open Music Box holds a monster with Sanity. Monsters from a `MonsterDef` take stats from the player count, the track or a counter (`a_monster_is_made_from_counters_the_track_hit_points_and_immunities`). A kind that `carries` picks up the pile in its room at the end of its turn, keeps it apart from any inventory (so it gives no bonuses), drops it when stunned or killed, and a hero who wins by 2 or more physical may take a carried item instead of dealing damage (`a_monster_that_carries_things_takes_the_pile_in_its_room`, `what_a_monster_carries_gives_it_nothing_and_drops_when_it_is_stunned`, `a_hero_who_wins_by_two_may_take_what_a_monster_carries`); which items it takes, stealing and trading by monsters (the Poltergeist) and bodies are left to G13 and G4. `explores` is carried on the kind but nothing uses it yet (the traitor's player cannot move a monster either: see G2 below); monsters are numbered markers, `S` when stunned, with no art |
+| Monsters: roll Speed for moves, once per group; stunned; one attack; ignore harmful text; no trait gains from rooms; can't explore or carry items | ⚠️ | `Game::spawn_monster` and `monsters_take_turns`: roll Speed once per kind (or each, `group_moves`, or a fixed number), move toward the nearest hero, by stairs and chutes if none is on its floor (through walls if `passes_walls`; `monsters_go_after_the_heroes_and_not_the_traitor`, `a_monster_follows_the_heroes_up_and_down_the_stairs`), one attack on a hero, and never on the traitor who controls it (`monsters_do_not_attack_the_traitor_who_controls_them`), with the trait its victim is weakest in among those it has (`a_monster_attacks_with_the_trait_its_victim_is_weakest_in`), a stunned one misses its turn (`a_monster_takes_its_turn_attacks_once_and_a_stunned_one_misses_it`). Anything that hurts a monster, a blast too, goes through what its kind does when beaten, so a kind that dies is killed by Dynamite (`a_blast_kills_a_monster_that_dies_when_beaten_instead_of_only_stunning_it`). An open Music Box holds a monster with Sanity. Monsters from a `MonsterDef` take stats from the player count, the track or a counter (`a_monster_is_made_from_counters_the_track_hit_points_and_immunities`). A kind that `carries` picks up the pile in its room at the end of its turn, keeps it apart from any inventory (so it gives no bonuses), drops it when stunned or killed, and a hero who wins by 2 or more physical may take a carried item instead of dealing damage (`a_monster_that_carries_things_takes_the_pile_in_its_room`, `what_a_monster_carries_gives_it_nothing_and_drops_when_it_is_stunned`, `a_hero_who_wins_by_two_may_take_what_a_monster_carries`); which items it takes, stealing and trading by monsters (the Poltergeist) and bodies are up to the haunt's script. `explores` is carried on the kind but nothing uses it yet (the traitor's player cannot move a monster either: see G2 below); monsters are numbered markers, `S` when stunned, with no art |
 | Monsters stuck in the basement: the traitor may place the Stairs From Basement | ✅ | `Game::basement_stuck` and `place_basement_stairs` (`game/stuck.rs`), a button on the traitor's turn; not when a monster explores (`the_traitor_may_search_for_the_basement_stairs_when_a_monster_is_cut_off`, `a_monster_that_explores_is_never_stuck_in_the_basement`). It goes at the first open doorway rather than where the traitor picks |
 | Winning: the first side to complete its goals; heroes need a survivor | ✅ | `Game::outcome` after every action: the haunt's goals (`DataScript::check_win`, `the_heroes_win_when_the_counter_reaches_its_target_for_this_many_players`), else the default that the traitor wins when every hero is dead (`the_traitor_wins_when_every_hero_is_dead`, `the_traitor_still_wins_when_every_hero_is_dead_in_a_written_haunt`); a hero win needs one hero alive or escaped. The play stops (`Game::idle` is false) and the status line says who won (`a_written_haunts_end_is_on_the_status_line_and_stops_the_play`, in `crates/game`). A haunt with no `HauntDef` still says the heroes have no goal |
 
@@ -140,124 +140,78 @@ be read again from the room.
 | window | ✅ | See Windows above |
 | outside rooms (Patio, Gardens, …) | ✅ | `outside` on the seven rooms; `Board::is_exposed` (house tests) |
 
-## What a haunt needs
+## The haunt framework
 
-From reading both haunt books: the engine must be able to say each of these, and which of them exist today. A haunt is a `HauntDef` in `data.toml` (`[[haunt_defs]]`, shape in `schemas/data.schema.json`) for the number of one of the 50 `haunts` rows; none is written yet, and the tests in `crates/rules/tests/haunts.rs` use made-up ones.
+A haunt is a `HauntDef` in `data.toml` (`[[haunt_defs]]`, shape in `schemas/data.schema.json`) plus, where data cannot say something, a script in `crates/rules/src/haunts/`. All 50 are written. The text each side reads is in `[[haunt_pages]]`, taken from the two books.
 
-| Need | | Where |
-|---|---|---|
-| The haunt chart and a traitor rule per haunt | ✅ | Data (`haunt_chart`, 50 `haunts`), typed by `Chart::from_data` and `TraitorRule::from_data`; a `HauntDef` may override the name and the traitor rule (`traitor`) |
-| What a haunt does: setup, monsters, tokens, counters, track, goals, texts | ✅ | `data::HauntDef`, parsed and checked against the data (`a_written_haunt_matches_its_schema`, `haunts_with_mistakes_do_not_match_the_schema`, `a_written_haunt_is_checked_against_the_game_data`, `every_step_and_goal_has_a_schema_that_accepts_it` in `crates/data/tests/schemas.rs`). None of the 50 is written |
-| Tokens in rooms: placed by rule (a named room, a random one by floor or symbol, the revealer's or the traitor's room, each room with a symbol, every room, farthest from the heroes); numbers of them by amount | ✅ | `SetupStep::PlaceToken` / `RemoveToken` with a `Place` (`every_kind_of_step_and_goal_parses_and_the_steps_run`, `a_written_haunt_sets_itself_up_with_monsters_counters_and_tokens`); a haunt's own tokens are `tokens` of its def. A step naming a room that is not in the house waits until it is discovered (`a_step_waits_for_a_room_that_is_not_in_the_house_yet`) |
-| Tokens that are face down and numbered, pools of tokens, tokens carried on a character card, tokens that are monsters | ⚠️ | Only the hidden traitor's numbered tokens (`Secrets`). Other face-down or numbered tokens, and tokens held by a character, are not modelled |
-| Searching and placing tiles by name, rebuilding the house, collapsing and flooding rooms, removing rooms | ⚠️ | `SetupStep::SearchAndPlaceTile` searches the stack and puts the room where it fits, or as far from the revealer as possible (`every_kind_of_step_and_goal_parses_and_the_steps_run`); connecting it as the players like, collapsing, flooding and removing rooms are not done |
-| Monster definitions: any subset of stats, values that depend on the turn track or player count, killed vs stunned vs hit points, immunities by trait or item, movement rules, spawning | ✅ | `MonsterDef` and `Game::monster_kind` (`a_monster_is_made_from_counters_the_track_hit_points_and_immunities`); results of a lost fight (`losing_a_fight_stuns_kills_wounds_or_does_nothing_by_the_monsters_kind`, `a_stun_only_monster_is_stunned_however_often_it_loses_and_never_dies`); spawning by `spawn` steps and track events (`the_track_moves_each_round_spawns_monsters_and_the_traitor_wins_at_its_end`). Movement is toward the nearest explorer only |
-| The Turn/Damage track: a counter with an owner, advanced at the start or end of a turn, rolled against, or counted as damage | ⚠️ | `TrackDef` / `Track`: moves each round or at the traitor's or each hero's turn, up or down, with events at numbers, a `track_end` goal and an amount that reads it (`the_track_moves_each_round_spawns_monsters_and_the_traitor_wins_at_its_end`). Not done: a track with an owner, rolling against the track number, advancing at the end of one particular explorer's turn |
-| Counters and task rolls: "N successes of a trait roll in a room or with an item", in order or any order, sources spent once | ⚠️ | Named counters with limits, player-count targets and the `counter_at_least` goal work (`the_heroes_win_when_the_counter_reaches_its_target_for_this_many_players`, `a_counter_asks_four_players_for_more_than_three`), changed by steps, track events or `Game::change_counter`. Not done: the task roll itself (a roll that adds to a counter, from a room or an item, spent once); there is no card `Effect` that changes a counter |
-| Win and loss conditions per side, kill / escape / deliver an item / reach a counter / survive | ✅ | `Goal`: `kill_all`, `escape`, `bring_item_to_room`, `counter_at_least`, `survive_turns`, `track_end`, `destroy_item`, `all_of`, `any_of` (`every_kind_of_step_and_goal_parses_and_the_steps_run`, `heroes_who_all_leave_through_the_escape_room_win`, `destroying_an_item_and_surviving_rounds_are_goals_too`, `killing_all_the_monsters_of_a_kind_is_a_goal`) |
-| Roles and conversion: a hero becoming a traitor, a monster or a zombie; a traitor whose player controls monsters | ✅ | `Game::{become_traitor, become_monster}` and the `set_role` / `become_monster` steps (`a_hero_turned_monster_leaves_the_turn_order_and_a_hero_can_turn_traitor`, `a_hero_who_turns_traitor_stops_being_a_hero`). A monster does not remember who it was; a traitor does not control monsters other than by the usual monsters' turn |
-| Secret information: notes the traitor writes, an heir, face-down tokens | ⚠️ | Face-down tokens, their exchange once a turn, whoever gets the 1 turning traitor for good, and the reveal with a free attack (`exchanging_tokens_once_a_turn_makes_whoever_gets_the_one_a_traitor`, `revealing_the_hidden_traitor_gives_a_free_attack_beyond_the_usual_one`). Notes and an heir written on paper are not modelled; the screen shows nobody's tokens |
-| Items that are haunt tokens: carry limits, heavy, unique, used up | ❌ | Items given by a haunt are ordinary items (`give_item`). No carry limits, heavy or unique items |
-| Other combat: any trait, area attacks, no-defence attacks, grabs, mind control, knock-back, damage types | ⚠️ | Other traits and a haunt adding or taking dice from either side (`HauntScript::attack_modifiers`); the rest is not done |
-| Per-haunt hooks that data cannot express (turn start/end, death, discovery, item gained or lost, win check) | ✅ | `HauntScript` with no-op hooks, `DataScript` for a def, and `Game::register_script` for a haunt with code (`a_registered_script_takes_the_place_of_the_data_and_its_hooks_are_called`, `a_script_can_hold_the_data_script_and_pass_hooks_on`). While a hook runs the script is out of the game, so what it does does not call hooks again |
+| Part | Where |
+|---|---|
+| Setup, monsters, tokens, items, counters, track, goals, states, actions with task rolls | `data::HauntDef`, `DataScript`, `game/actions.rs`, `game/states.rs` |
+| Questions to a player, with buttons or a room on the map, some of them secret | `game/asks.rs` |
+| The traitor's player moving the monsters, or the game doing it | `game/monster_turn.rs` |
+| Hooks a script may use | `HauntScript` in `game/script.rs` |
+| Pages for each side, pass-the-screen covers, monsters drawn like explorers, the end screen | `crates/game` (`map/haunt.rs`, `sheet_view.rs`) |
 
-Still not done from the core rules: the defender's roll aids and the called number in combat; monsters that `explore` are left for a haunt that needs them, and monsters that take, steal or trade items by choice for the haunts that use them. (The Spirit Board's "before you move" limit is done: `the_spirit_board_is_only_used_before_moving`.)
+`?haunt=N&players=P` on the page starts haunt N at once, in a partly built house.
+
+One screen is shared, so secrecy is by covers: nothing stops someone looking. Secret tokens (haunts 34 and 43) are shown to each player behind a cover. An invisible explorer's figure is hidden, but the outlines of the rooms they can reach still show on their turn.
 
 ## The 50 haunts
 
-Both haunt books (`assets/scans/ocr/book-traitors-tome.md` and `book-secrets-of-survival.md`) were read, a haunt at a time, against the framework above. **No haunt can be written as data alone.** What data can say today: monster stat blocks, setup placing, counters and the usual goals. Nearly every haunt also needs a player action that the haunt defines (a task roll), tokens carried like items, or a monster that a player controls. The gaps are numbered; the table after the per-haunt list says which engine part each one is.
+Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs`, and `random_play.rs` plays every one at several player counts to catch stalls and panics. ⚠️ says where it differs from the books.
 
-### Per haunt
-
-| # | Haunt | Beyond what data says today (gap numbers) |
+| # | Haunt | |
 |---|---|---|
-| 1 | The Mummy Walks | ordered task rolls in rooms or with the Book (G1); the Girl as a token and a Mummy that carries items (G4); steal on a win by 2, banish only by Sanity with the Book there (G5); teleport on a low move roll (G2); a room at least 5 away (G9); a goal of three things in one room (G7) |
-| 2 | The Séance | séance rolls with the Spirit Board or Pentagram Chamber, bones found and buried (G1, G4); the track at the end of the summoner's turn (G8); no attacks until done, the Ghost hit only by some things (G5); collapse that kills (G10) |
-| 3 | Frog-Leg Stew | the Frog state (G6, G3); the Cat hunts only Frogs (G2); the Witch unharmable until a form change (G5); dig, cast, un-frog (G1) |
-| 4 | Web of Destiny | the track at the end of the traitor's turn (G8); a trapped revealer who cannot reach the skull (G6, G3); the web as the thing attacked (G5); reroll blanks (G17); the front door opened by a roll (G14) |
-| 5 | I Was a Teenage Lycanthrope | bitten, then a roll to turn (G6); Werewolves cannot reach the skull and take half damage (G3); killed only by Revolver and Bullets (G5, G4); a shared win (G7); +1 Might or Speed by choice (G16) |
-| 6 | The Floating Eye | the traitor's figure removed but their seat still plays (G11); mind control instead of damage (G3, G6); the ship roll (G1); goal "dead or on the ship" (G7) |
-| 7 | Carnivorous Ivy | paired Root and Tip (G13, G2); the Tip grabs and drags a hero (G3, G6); Plant Spray crafting (G1, G4); destroy an item as the goal (G7) |
-| 8 | Wail of the Banshee | movement by a roll table (G2); the wail on passing through (G13); unattackable (G5); exorcism rolls, sources spent once (G1) |
-| 9 | The Dance of Death | tiles connected as the players choose (G10); a Sanity roll each turn, forced moves (G6); a Sanity skull makes a traitor, not a death (G3); a Speed attack (G5); the Holy Symbol cannot be given (G4); rolls with it in the room (G1) |
-| 10 | Family Gathering | zombies in distinct rooms (G9); the traitor's figure removed (G11); trapped zombies (G13, G2); goal "all trapped" (G7) |
-| 11 | Let Them In | face-down Specters (G13); opening a window or the front door for a move (G14); the Madman's own movement (G2); no attacks until done (G5); exorcism (G1) |
-| 12 | Fleshwalkers | one Twin per hero with that hero's stats (G13); a dead hero's player plays the Twin (G11, G2); -1 to every trait against your own Twin (G3); stunned Twins that can be attacked (G5); a win for each player (G7) |
-| 13 | Perchance to Dream | a sleeping body (G6, G11); a secret escape-room count (G12, G9); a Might attack that deals mental damage (G3); a kill only when the hero began it (G5); wake rolls (G1) |
-| 14 | The Stars Are Right | sacrifices by kind, corpses that are heavy, Paint with a carry limit (G4); throwing from the next room (G1); Cultists that carry and steal (G2) |
-| 15 | Here There Be Dragons | fire in an area with tables, two attacks a turn, typed damage (G13, G3); Antique Armor heavy and unique (G4); +4 to the total (G17); either/or room placement (G9) |
-| 16 | The Phantom's Embrace | a roll against the track (G8); an appearance in place of the card on a basement discovery (G15); a Phantom that never attacks (G5); a defuse roll (G1); the front door (G14) |
-| 17 | A Breath of Wind | a monster that carries, steals and gains a track from it (G13, G8); a steal that replaces damage (G3); Candle searches (G1, G4) |
-| 18 | United We Stand | the traitor's Speed from the players, immune to physical damage (G3, G6); fire that spreads and kills, sub-rooms of the Entrance Hall (G10); the front door (G14); Furnace task (G1); a kill count goal (G7) |
-| 19 | A Friend for the Ages | Paint as a carried token (G4); immune to all but one source (G3); the traitor places any tile (G10); destroy 3 Paint (G7); Gallery task (G1) |
-| 20 | Ghost Bride | the traitor moves the Bride, a groom picked by the Ring (G2, G11, G13); the wedding as a track (G8); the Corpse is heavy (G4); ordered steps (G1); goal with two items (G7) |
-| 21 | House of the Living Dead | a dead hero plays a Zombie (G2, G11); the Lord harmed only by the Medallion's holder (G5); Zombies placed in a cycle (G9); draw 3 keep 1 (G15); goal "Lord or all Zombies" (G7) |
-| 22 | The Abyss Gazes Back | rooms collapse each turn at a rate by the track (G10, G8); a dead traitor still takes turns (G11); exorcism (G1); a room chosen by a player (G9); an event redirected (G15) |
-| 23 | Tentacled Horror | paired Arm and Sucker with stats by the track (G13, G8); a grab that replaces damage (G3, G6); the Head found by a roll table (G1) |
-| 24 | Fly Away Home | bats spawned by a roll up to a cap, attached to a hero (G13, G6); an organ (G1); the bats' damage at turn start (G6) |
-| 25 | Voodoo | a secret choice of doll for each room (G12); the track at the end of the traitor's turn (G8); explore without stopping (G15); a search that must be answered truthfully (G1, G12); goal over half (G7) |
-| 26 | Pay the Piper | Rats in each unoccupied symbol room (G9); a group attack (G5); the Pentagram Chamber barred to heroes (G6); a ritual roll (G1) |
-| 27 | Amok Flesh | a Blob that spreads through doors and specials (G10); entering it makes a Blob-person with a turn of its own (G6, G11); ingredients (G1) |
-| 28 | Ring of King Solomon | a portal at least 4 away (G9); numbered Demons (D); Demons that steal and are hero-controlled once won (G4, G2); +2 Sanity vs the Lord (G17) |
-| 29 | Frankenstein's Legacy | +2 to an attack's result (G17); Torches as carried tokens (G4); ranged attacks on a monster with a custom defeat (G5); a push roll (G1) |
-| 30 | Tomb of Dracula | Dracula active from a track value (G13, G8); Domination: a Sanity attack dealing Speed damage that pulls (G5, G3); a hero converts at the Speed skull (G3); a Chapel entry roll (G6); daily -1 to monsters (G13) |
-| 31 | Airborne | basement tiles removed, the elevator filled (G10); the basement barred (G6); parachutes as items (G4); a search per omen room (G1); individual winners (G7) |
-| 32 | Lost | the house rebuilt around the start (G10); an organ roll with additive bonuses (G17, G1); tokens placed by roll (G1) |
-| 33 | An Invocation of Darkness | an extra turn now (G11); rolls that each cost a move (G1); an Elder God the player controls (G2, G11); goal "kill the traitor before" (G7) |
-| 34 | Guillotines | public numbered collars beside hidden tokens (G12); Keys as carried tokens (G4); a track with an owner (G8); a forced reveal before a death (G3); collar rolls (G1) |
-| 35 | Small Change | doorways as spaces, a roll to use stairs, no card draws, room effects off (G6, G15); a capture instead of damage (G3); the Toy Airplane carries heroes (G4); half escape (G7); the traitor may not attack (G5) |
-| 36 | Better with Friends | the Rowboat is heavy (G4); flooding by the track (G6, G8, G3); the Rowboat attacked (G5); half escape with it (G7) |
-| 37 | Checkmate | Death placed by choice (G9); hidden Seals (G12); Seals carried and broken (G4, G1); the traitor barred from Death's room (G6); chess at the monster turn (D with a script) |
-| 38 | Hellbeasts | new bats as many as the move roll, no attacks (G13, G2); a burn with a cap on reduction (G3); exorcism (G1) |
-| 39 | The Heir | a secret heir, secret placements (G12); the track at the end of the traitor's turn (G8); a 2-dice attack with no defence (G5); a goal about one explorer (G7) |
-| 40 | Buried Alive | a secret room (G12); the track (G8); search and dig rolls (G1); the Spirit Board locked, with a chart (G4, G16) |
-| 41 | Invisible Traitor | a hidden position, not slowed (G6, G12); attacks on a room and with no defence (G5); a steal by Speed chart (G1) |
-| 42 | Comes the Hero | setup that runs card effects (G16); an immortal traitor (G3); bodies as heavy tokens (G4); a Statue the heroes move (G13, G2); rolls (G1) |
-| 43 | The Star-Sickness | two tokens each from 1..2N (G12); a track owned by one explorer (G8); an area attack with more than 8 dice (G17); an inject that replaces damage (G3, G5); the Alien the traitor returns as (G11); the most recent traitor loses (G7) |
-| 44 | Death Doth Find Us All | ages per explorer (G1); acts even when dead (G11); the Medallion barred from the traitor (G4); a choice of traits (G16) |
-| 45 | Tick, Tick, Tick | the track (G8); the traitor cannot move (G6); a defuse roll with a failure chart (G1); the Dynamite carried (G4) |
-| 46 | The Feast | Victims on the heroes' side that walk by a rule (G2, G13); the front door opened by a roll (G14); slowing by side (G6); conditional goals (G7) |
-| 47 | Worm Ouroboros | two Heads one player controls (G11, G2); a Body left in each room, slowing heroes (G13, G5); not drawing cards (G15) |
-| 48 | Stacked Like Cordwood | a monster back with +1 each time (G13); a cursed weapon found by rolls (G1, G16); the Vault open (D) |
-| 49 | You Wear It Well | heroes as Souls: through walls, mental only, physical taken as mental (G6, G3, G5); rolls for the ritual (G1) |
-| 50 | Treasure Hunt | twenty numbered face-down Clues (G4, G12); collapsing rooms (G10); a trait cannot reach the skull (G3); one hero wins (G7) |
-
-### The gaps
-
-| # | Gap | Haunts that need it (about) |
-|---|---|---|
-| G1 | **Haunt actions and task rolls.** A player-chosen action offered by condition (a room in a set, an item or token held, someone present), a roll N+ or a chart, once a turn, once per source, or costing movement, with ordered steps. Effects: change a counter, place, give or destroy a token. A card `Effect` that changes a counter. | 37 |
-| G2 | **Monster control.** The traitor (or a hero, or a dead player) moves a monster and picks its attack; monsters on the heroes' side; scripted movement (facing walkers, roll tables, standing still, teleporting); monsters that never attack. | 25 |
-| G3 | **A hook before damage or death for explorers**: immunity, conversion, halving, a floor above the skull, a skull that makes a traitor or monster, a forced reveal. A combat result other than damage (capture, grab, mind control, inject, knock-back). | 22 |
-| G4 | **Tokens carried as items**: picked up, traded, stolen, heavy (2 spaces a room), a carry limit, who may carry, locked, unique; bodies and companions as tokens; numbered face-down pools. | 20 |
-| G5 | **A hook on attack legality**: who may attack whom, when, with which trait; immunity only by a named item; attacking a token, an object or a room; attacks with no defence; a defeat that knows the attacker and who began. | 20 |
-| G6 | **States on an explorer that a haunt sets**: trapped, Frog, asleep, soul, invisible, controlled, bitten, compelled to move, and what each forbids; per-explorer movement changes (dice for Speed, -1 per attached monster, forbidden rooms or floors, a roll to enter or to use stairs, not slowed). | 18 |
-| G7 | **Goals**: thresholds (half escaped, over half dead), cause of death, one particular explorer, switching or negated goals, escape through a set of rooms or the outside edge with items, **winners per player**, a dead traitor's monsters still winning. | 15 |
-| G8 | **The track**: advanced at the end of the traitor's turn (very common) or another's, with an owner, a start from an `Amount`, a vetoed advance, stats from a table keyed by the track. | 12 |
-| G9 | **A richer `Place`**: a list of rooms, either/or, unoccupied, any symbol, adjacent, at least N away, distinct rooms, cycling in order, chosen by a player, secret. | 12 |
-| G10 | **Changes to the house**: collapse or flood rooms (killing those in them), remove tiles, rebuild the house, place tiles where the player chooses, adjacency without doors, the three rooms of the Entrance Hall tile. | 8 |
-| G11 | **Seats that still play**: a traitor taken off the board, dead or turned into a monster who keeps a turn; an extra turn; turn order from the revealer's left. | 8 |
-| G12 | **Secret information**: traitor choices hidden from heroes, an heir hidden from the traitor, private notices, truthful answers, public numbered tokens, two tokens each. | 7 |
-| G13 | **Monster runtime**: change stats while playing, active only from a track value, paired monsters, stats copied from an explorer, a rolled number spawned up to a cap, carrying items and explorers, hooks when a monster leaves a room and when the monsters' turn ends. | 10 |
-| G14 | **Gated exits**: open the front door or a window by a roll or a move, leave and come back. | 6 |
-| G15 | **Card and deck overrides**: replace the card a discovery draws, no draws, draw 3 keep 1, search a deck in a setup step, room effects off. | 6 |
-| G16 | **Choices from scripts and setup steps**: which trait to lower, a room, an item; setup steps that run card `Effect`s. | 6 |
-| G17 | **Roll changes beyond the dice count**: reroll blanks, +N to a total or to an attack's result, more than 8 dice. | 5 |
-
-### Engine rules the books contradict
-
-Four were wrong and are fixed (each with a test, named in the monsters row above): monsters moved toward and attacked the traitor who controls them; a blast stunned a monster instead of going through what its kind does when beaten; monsters never left their floor; and a monster always attacked with its first trait. What is left is part of the gaps above:
-
-- Monster movement is only the AI's (G2); a monster attacks the first hero in its room, with no say for the traitor.
-- The turn order of a haunt with no traitor is seat order from 0, not from the revealer (G11).
-- `Winner` is only the heroes or the traitor, so an individual win (Airborne, Treasure Hunt, Star-Sickness) cannot be said (G7).
-- The front door is always locked and the `escape` goal takes every living hero at once (G14, G7).
-- The track moves only at the end of a round or the start of a turn (G8); `Secrets::deal` gives one token each (G12).
-- Explorer damage has no hook, so nothing can give an explorer immunity (G3).
-
-### The order to build the gaps in
-
-1. G1, a task action and a counter `Effect`; 2. G3 and G5, the damage and attack hooks; 3. G2, monster control; 4. G4, carried tokens; 5. G8, the track's timings; 6. G9, the `Place` variants; 7. G6, explorer states; 8. G7, goals and winners per player; then the rest, as the haunts that need them are written. Each gap is an engine capability and a schema addition, tested by a made-up haunt in `crates/rules/tests/haunts.rs`.
+| 1 | The Mummy Walks | ⚠️ The Mummy moves 0 or 1 by a secret passage. |
+| 2 | The Séance | ✅ |
+| 3 | Frog-Leg Stew | ✅ |
+| 4 | The Web of Destiny | ✅ |
+| 5 | I Was a Teenage Lycanthrope | ⚠️ The Werewolf's halved damage and the shared win for its side are missing. |
+| 6 | The Floating Eye | ✅ |
+| 7 | Carnivorous Ivy | ✅ |
+| 8 | Wail of the Banshee | ⚠️ The game makes the choices the book leaves to the traitor about the Banshee. |
+| 9 | The Dance of Death | ✅ |
+| 10 | Family Gathering | ⚠️ The zombies the dead become are the traitor's. |
+| 11 | Let Them In | ✅ |
+| 12 | Fleshwalkers | ⚠️ A dead player does not control their twin. |
+| 13 | Perchance to Dream | ✅ |
+| 14 | The Stars Are Right | ✅ |
+| 15 | Here There Be Dragons | ⚠️ The Dragon's fire cannot be reduced by discarding an item. |
+| 16 | The Phantom's Embrace | ⚠️ Minor simplifications of the Phantom's moves. |
+| 17 | A Breath of Wind | ✅ |
+| 18 | United We Stand | ⚠️ The game chooses which rooms collapse or burn. |
+| 19 | A Friend for the Ages | ✅ |
+| 20 | Ghost Bride | ✅ |
+| 21 | House of the Living Dead | ⚠️ Dead heroes do not rise as zombies, and drawing 3 items is left out. |
+| 22 | The Abyss Gazes Back | ⚠️ The game chooses which rooms collapse or burn. |
+| 23 | Tentacled Horror | ⚠️ Minor simplifications of the tentacles. |
+| 24 | Fly Away Home | ⚠️ The game moves the bats; the Music hobby is missing. |
+| 25 | Voodoo | ⚠️ The game chooses the dolls, and clues are announced openly. |
+| 26 | Pay the Piper | ✅ |
+| 27 | Amok Flesh | ✅ |
+| 28 | Ring of King Solomon | ⚠️ Controlled Demons stand still. |
+| 29 | Frankenstein's Legacy | ✅ |
+| 30 | Tomb of Dracula | ⚠️ The Holy Symbol does not push Dracula back; who wins the Bride's domination contest is rolled for them. |
+| 31 | Airborne | ⚠️ Heroes do not slow each other. |
+| 32 | Lost | ⚠️ The house is not rearranged; the Music hobby is missing. |
+| 33 | An Invocation of Darkness | ✅ |
+| 34 | Guillotines | ⚠️ Keys are taken by a button with an invented roll table; unlocking uses up 2 keys. |
+| 35 | Small Change | ⚠️ The toy plane's speed and crash are left out; the pilot moves the passengers. |
+| 36 | Better with Friends | ✅ |
+| 37 | Checkmate | ✅ |
+| 38 | Hellbeasts | ⚠️ Hellbeasts roll to breed separately. |
+| 39 | The Heir | ⚠️ The Assassins strike by themselves. |
+| 40 | Buried Alive | ✅ |
+| 41 | Invisible Traitor | ⚠️ Rolls for information are announced to everyone. |
+| 42 | Comes the Hero | ⚠️ The traitor's strike with the Statue is simplified. |
+| 43 | The Star-Sickness | ⚠️ A dead traitor becomes the Alien at once; when a choice is allowed, the highest trait is the one lost. |
+| 44 | Death Doth Find Us All | ⚠️ When a choice is allowed, the highest trait is the one lost. |
+| 45 | Tick, Tick, Tick | ✅ |
+| 46 | The Feast | ⚠️ Victims move at random, and escorting them is simplified. |
+| 47 | Worm Ouroboros | ⚠️ The body does not slow heroes; the heads are the traitor's. |
+| 48 | Stacked Like Cordwood | ✅ |
+| 49 | You Wear It Well | ⚠️ Souls do not pass through walls; the traitor is not stunned and physical damage is not turned mental. |
+| 50 | Treasure Hunt | ⚠️ Clues cannot be traded; the protection from being reduced to the skull in combat is missing. |
 
 ## The real deck
 
@@ -362,4 +316,4 @@ A floor with no free doorway and rooms left is rearranged by the active player, 
 ## Next
 
 1. The rest of "Still not wired" above, with its tests.
-2. Build the gaps in "The 50 haunts" in the order given there, then write the haunts as `HauntDef`s with a script for each that data cannot say.
+2. The simplifications marked ⚠️ in "The 50 haunts".

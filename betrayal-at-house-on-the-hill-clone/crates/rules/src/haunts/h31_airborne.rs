@@ -1,0 +1,180 @@
+//! Haunt 31, Airborne. Nobody is the traitor, and each hero who gets out has won.
+
+use data::{Area, CardKind, Stat};
+use house::Pos;
+
+use super::{Room, heroes_win};
+use crate::game::{Game, HauntOption, HauntScript, Outcome};
+
+const PACK: &str = "parachute";
+const SPENT: &str = "spent_token";
+const SEARCH_MIND: &str = "search_parachute_knowledge";
+const SEARCH_LEGS: &str = "search_parachute_speed";
+const JUMP_MIND: &str = "jump_knowledge";
+const JUMP_NERVE: &str = "jump_sanity";
+const WRESTLE: &str = "wrestle:";
+const TRICK: &str = "trick:";
+const EXITS: [&str; 5] = [
+    "entrance_hall",
+    "balcony",
+    "tower",
+    "coal_chute",
+    "collapsed_room",
+];
+
+#[derive(Default)]
+pub(super) struct Airborne {
+    /// Parachutes not yet found.
+    hidden: usize,
+    begun: bool,
+}
+
+impl Airborne {
+    fn omen_room(game: &Game, member: usize) -> bool {
+        game.room_cards
+            .get(&game.room_id_of(member))
+            .copied()
+            .flatten()
+            == Some(CardKind::Omen)
+    }
+
+    fn searched(game: &Game, at: Room) -> bool {
+        game.tokens
+            .get(&at)
+            .is_some_and(|tokens| tokens.iter().any(|token| token == SPENT))
+    }
+}
+
+impl HauntScript for Airborne {
+    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        self.hidden = game.party.len() / 2;
+        let lift = game
+            .house
+            .find("mystic_elevator")
+            .filter(|at| at.0 != Area::Basement)
+            .or_else(|| game.build_room("mystic_elevator", rng));
+        let refuge = lift.or_else(|| game.house.find("foyer"));
+        for member in 0..game.party.len() {
+            if game
+                .room_of(member)
+                .is_some_and(|at| at.0 == Area::Basement)
+                && let Some(to) = refuge
+            {
+                game.place_explorer(member, to, rng);
+            }
+        }
+        for (_, area, pos) in game.open_rooms() {
+            if area == Area::Basement {
+                game.close_room((area, pos), "is gone");
+            }
+        }
+        self.begun = true;
+    }
+
+    /// Nothing below ground is left.
+    fn may_enter(&self, _game: &Game, _member: Option<usize>, room: (Area, Pos)) -> bool {
+        room.0 != Area::Basement
+    }
+
+    fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
+        let mut actions = Vec::new();
+        let Some(here) = game.room_of(member) else {
+            return actions;
+        };
+        if game.held(member, PACK) == 0 {
+            if self.hidden > 0
+                && Self::omen_room(game, member)
+                && !Self::searched(game, here)
+                && !game.acted(SEARCH_MIND)
+                && !game.acted(SEARCH_LEGS)
+            {
+                actions.push(HauntOption::new(SEARCH_MIND, "Search (Knowledge 4+)"));
+                actions.push(HauntOption::new(SEARCH_LEGS, "Search (Speed 4+)"));
+            }
+            if !game.attacked {
+                for other in game.heroes() {
+                    if other != member
+                        && game.room_of(other) == Some(here)
+                        && game.held(other, PACK) > 0
+                    {
+                        let name = game.name_of(other);
+                        actions.push(HauntOption::new(
+                            format!("{WRESTLE}{other}"),
+                            format!("Wrestle {name} for the Parachute (Might)"),
+                        ));
+                        actions.push(HauntOption::new(
+                            format!("{TRICK}{other}"),
+                            format!("Trick {name} out of it (Knowledge)"),
+                        ));
+                    }
+                }
+            }
+        } else if EXITS.contains(&game.room_id_of(member).as_str()) && game.moves_left > 0 {
+            actions.push(HauntOption::new(JUMP_MIND, "Jump (Knowledge 4+)"));
+            actions.push(HauntOption::new(JUMP_NERVE, "Jump (Sanity 4+)"));
+        }
+        actions
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+        match id {
+            SEARCH_MIND | SEARCH_LEGS => {
+                let stat = if id == SEARCH_MIND {
+                    Stat::Knowledge
+                } else {
+                    Stat::Speed
+                };
+                if game.trait_roll(member, stat, 0, rng) >= 4
+                    && let Some(at) = game.room_of(member)
+                {
+                    game.tokens.entry(at).or_default().push(SPENT.to_owned());
+                    self.hidden = self.hidden.saturating_sub(1);
+                    game.grant(member, PACK);
+                    game.moves_left = 0;
+                }
+            }
+            JUMP_MIND | JUMP_NERVE => {
+                let stat = if id == JUMP_MIND {
+                    Stat::Knowledge
+                } else {
+                    Stat::Sanity
+                };
+                game.moves_left = game.moves_left.saturating_sub(1);
+                if game.trait_roll(member, stat, 0, rng) >= 4 {
+                    game.escape(member);
+                }
+            }
+            _ => {
+                let (stat, other) = if let Some(other) = id.strip_prefix(WRESTLE) {
+                    (Stat::Might, other)
+                } else if let Some(other) = id.strip_prefix(TRICK) {
+                    (Stat::Knowledge, other)
+                } else {
+                    return;
+                };
+                let Ok(other) = other.parse::<usize>() else {
+                    return;
+                };
+                game.attacked = true;
+                if game.trait_roll(member, stat, 0, rng) > game.trait_roll(other, stat, 0, rng)
+                    && game.take_item(other, PACK)
+                {
+                    game.grant(member, PACK);
+                }
+                game.end_turn_soon();
+            }
+        }
+    }
+
+    fn check_win(&mut self, game: &Game) -> Option<Outcome> {
+        if !self.begun {
+            return None;
+        }
+        let out = game.escaped();
+        let spent = out.len() >= game.party.len() / 2;
+        (!out.is_empty() && (spent || game.heroes().is_empty())).then(|| {
+            let names: Vec<String> = out.iter().map(|&each| game.name_of(each)).collect();
+            heroes_win(&format!("{} got out", names.join(" and ")))
+        })
+    }
+}

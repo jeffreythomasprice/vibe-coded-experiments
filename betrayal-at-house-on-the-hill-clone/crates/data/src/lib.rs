@@ -13,6 +13,7 @@ pub use generated::*;
 
 mod cards;
 mod haunts;
+pub use haunts::MonsterArt;
 mod pose;
 pub use cards::all_effects;
 pub use pose::{Action, Facing, Frame, Pose};
@@ -379,10 +380,17 @@ mod tests {
     #[test]
     fn both_decks_have_cards_and_every_card_has_a_picture() -> Result<(), ParseError> {
         let data = real()?;
-        assert_eq!(
-            data.all_icons().len(),
-            data.icons.len() + data.cards.len() + data.tokens.len()
-        );
+        // Haunts add the pictures of their own tokens and items.
+        let icons = data.all_icons();
+        assert!(icons.len() > data.icons.len() + data.cards.len() + data.tokens.len());
+        // A raw sheet holds things and icons alike, so no id may be both.
+        for icon in &icons {
+            assert!(
+                data.things.iter().all(|thing| thing.id != icon.id),
+                "{} is a thing and an icon",
+                icon.id
+            );
+        }
         for (i, card) in data.cards.iter().enumerate() {
             let id = card.id();
             assert!(
