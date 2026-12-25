@@ -392,10 +392,15 @@ impl Game {
             return false;
         };
         let spots = self.house.spots_in(&tile, area);
-        let Some(&(_, turns)) = spots.iter().find(|&&(at, _)| at == pos) else {
+        let Some(&(_, first)) = spots.iter().find(|&&(at, _)| at == pos) else {
             self.house.return_tile(tile);
             return false;
         };
+        let turns = self
+            .chosen_turn
+            .take()
+            .filter(|turns| self.house.fitting_turns(&tile, area, pos).contains(turns))
+            .unwrap_or(first);
         let placement = house::Placement { area, pos, turns };
         match self.house.place_in(&self.data, &tile, placement, rng) {
             Ok(changed) => {

@@ -90,6 +90,26 @@ pub(crate) struct Fight {
     defence_roll: roll::Roll,
     /// Whether it is the defender's turn to use their roll aids.
     defending: bool,
+    /// Set for a contest a haunt asks for: no damage comes of it, the script is told.
+    contest: Option<Contest>,
+}
+
+/// A contest of rolls that a haunt script waits on, with roll aids for whoever holds them.
+#[derive(Debug, Clone)]
+pub(crate) struct Contest {
+    key: String,
+    args: Vec<u32>,
+    /// Who may use roll aids on each side: monsters and the game's own have none.
+    sides: [Option<usize>; 2],
+    names: [String; 2],
+}
+
+/// One side of a [`Game::start_contest`].
+pub struct ContestSide {
+    pub member: Option<usize>,
+    pub name: String,
+    pub stat: Stat,
+    pub pool: Pool,
 }
 
 /// An attack by the active character being made, a question at a time.
@@ -641,6 +661,59 @@ impl Game {
             attack_roll,
             defence_roll,
             defending: false,
+            contest: None,
+        };
+        self.offer_aids(fight, rng);
+    }
+
+    /// One side of a contest for a hero: their trait's dice and what adds to them.
+    pub fn hero_side(&self, member: usize, stat: Stat) -> ContestSide {
+        ContestSide {
+            member: Some(member),
+            name: self.foe_name(Foe::Explorer(member)),
+            stat,
+            pool: self.explorer_pool(member, stat, 0, RollKind::Trait),
+        }
+    }
+
+    /// One side of a contest for something that rolls this many dice and has no aids.
+    pub fn dice_side(&self, name: &str, stat: Stat, dice: u32) -> ContestSide {
+        ContestSide {
+            member: None,
+            name: name.to_owned(),
+            stat,
+            pool: Pool::new(dice),
+        }
+    }
+
+    /// Both sides roll; whoever holds roll aids may use them, the first side and then the
+    /// second. The script hears of the totals by [`super::HauntScript::contested`], with
+    /// `key` and `args` as given.
+    pub fn start_contest(
+        &mut self,
+        key: &str,
+        args: Vec<u32>,
+        first: ContestSide,
+        second: ContestSide,
+        rng: &mut fastrand::Rng,
+    ) {
+        let fight = Fight {
+            foe: Foe::Explorer(first.member.unwrap_or(self.active)),
+            stat: first.stat,
+            weapon_id: None,
+            attack: Attack {
+                stat: first.stat,
+                distance: false,
+            },
+            attack_roll: roll::Roll::throw(roll::Kind::Attack(first.stat), first.pool, rng),
+            defence_roll: roll::Roll::throw(roll::Kind::Defend(second.stat), second.pool, rng),
+            defending: false,
+            contest: Some(Contest {
+                key: key.to_owned(),
+                args,
+                sides: [first.member, second.member],
+                names: [first.name, second.name],
+            }),
         };
         self.offer_aids(fight, rng);
     }
@@ -666,6 +739,9 @@ impl Game {
 
     /// Whose roll aids are being asked about.
     fn aiding(&self, fight: &Fight) -> Option<usize> {
+        if let Some(contest) = &fight.contest {
+            return contest.sides[usize::from(fight.defending)];
+        }
         match (fight.defending, fight.foe) {
             (false, _) => Some(self.active),
             (true, Foe::Explorer(defender)) => Some(defender),
@@ -677,8 +753,13 @@ impl Game {
     /// or goes on to the result when there is none to use.
     fn offer_aids(&mut self, mut fight: Fight, rng: &mut fastrand::Rng) {
         // The dice are shown as they are thrown, and again when an aid changes them.
-        let attacker_name = self.foe_name(Foe::Explorer(self.active));
-        let defender_name = self.foe_name(fight.foe);
+        let (attacker_name, defender_name) = match &fight.contest {
+            Some(contest) => (contest.names[0].clone(), contest.names[1].clone()),
+            None => (
+                self.foe_name(Foe::Explorer(self.active)),
+                self.foe_name(fight.foe),
+            ),
+        };
         self.events.push(Event::Fought {
             attacker: fight.attack_roll.faces().to_vec(),
             defender: fight.defence_roll.faces().to_vec(),
@@ -807,6 +888,19 @@ impl Game {
 
     /// The result of a fight whose rolls are settled.
     fn finish_fight(&mut self, fight: Fight, rng: &mut fastrand::Rng) {
+        if let Some(contest) = &fight.contest {
+            let (first, second) = (fight.attack_roll.total(), fight.defence_roll.total());
+            self.events.push(Event::Notice(format!(
+                "{}: {first} against {}: {second}",
+                contest.names[0], contest.names[1]
+            )));
+            self.with_scripts(|script, game| {
+                script.contested(game, &contest.key, &contest.args, first, second, rng);
+            });
+            self.check_outcome();
+            self.advance(rng);
+            return;
+        }
         let Fight {
             foe,
             stat,
@@ -815,6 +909,7 @@ impl Game {
             attack_roll,
             defence_roll,
             defending: _,
+            contest: _,
         } = fight;
         let attacker = self.active;
         let outcome = combat::resolve(

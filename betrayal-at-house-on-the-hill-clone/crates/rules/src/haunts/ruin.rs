@@ -72,10 +72,27 @@ pub(super) fn ruin(game: &mut Game, at: Room, what: &str, leap: bool, rng: &mut 
             if game.party[member].dead || game.room_of(member) != Some(at) {
                 continue;
             }
-            if game.trait_roll(member, Stat::Speed, 0, rng) >= 4
-                && let Some(&to) = ways.iter().find(|&&room| !game.is_closed(room))
-            {
-                game.place_explorer(member, to, rng);
+            if game.trait_roll(member, Stat::Speed, 0, rng) < 4 {
+                continue;
+            }
+            let open: Vec<Room> = ways
+                .iter()
+                .copied()
+                .filter(|&room| !game.is_closed(room))
+                .collect();
+            // They are clear of the room at once; with a choice they may go further.
+            let Some(&first) = open.first() else {
+                continue;
+            };
+            game.place_explorer(member, first, rng);
+            if open.len() > 1 {
+                game.ask_room(
+                    member,
+                    crate::game::LEAP,
+                    "Which room do you leap into?",
+                    open,
+                    Vec::new(),
+                );
             }
         }
     }

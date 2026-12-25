@@ -19,6 +19,7 @@ const MOVE: &str = "demon_move:";
 const GOTO: &str = "demon_goto";
 const STRIKE: &str = "demon_strike:";
 const TRAITOR: &str = "traitor";
+const STRIKE_KEY: &str = "demon_strike_roll";
 
 #[derive(Default)]
 pub(super) struct Solomon {
@@ -29,6 +30,8 @@ pub(super) struct Solomon {
     struck: BTreeSet<u32>,
     /// The one being moved.
     moving: Option<u32>,
+    /// The strike being rolled for: the Demon, its mark and the trait.
+    striking: Option<(u32, Foe, Stat)>,
 }
 
 impl Solomon {
@@ -163,14 +166,22 @@ impl Solomon {
                 .and_then(|each| each.kind.stat(stat))
                 .unwrap_or(0)
         };
-        let mine = strength(game, token);
-        let mine = game.dice_roll(mine, rng);
+        let mine = game.dice_side("The Demon", stat, strength(game, token));
         let theirs = match mark {
-            Foe::Explorer(member) => game.trait_roll(member, stat, 0, rng),
+            Foe::Explorer(member) => game.hero_side(member, stat),
             Foe::Monster(other) => {
                 let dice = strength(game, other);
-                game.dice_roll(dice, rng)
+                game.dice_side("The other Demon", stat, dice)
             }
+        };
+        self.striking = Some((token, mark, stat));
+        game.start_contest(STRIKE_KEY, Vec::new(), mine, theirs, rng);
+    }
+
+    /// A strike's rolls are settled.
+    fn struck_down(&mut self, game: &mut Game, mine: u32, theirs: u32) {
+        let Some((token, mark, stat)) = self.striking.take() else {
+            return;
         };
         if mine > theirs {
             match mark {
@@ -322,6 +333,20 @@ impl HauntScript for Solomon {
                 self.struck.insert(token);
                 self.strike(game, token, mark, rng);
             }
+        }
+    }
+
+    fn contested(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _args: &[u32],
+        first: u32,
+        second: u32,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == STRIKE_KEY {
+            self.struck_down(game, first, second);
         }
     }
 

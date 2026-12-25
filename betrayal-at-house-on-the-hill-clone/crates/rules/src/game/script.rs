@@ -205,6 +205,18 @@ pub trait HauntScript {
         _rng: &mut fastrand::Rng,
     ) {
     }
+    /// A contest begun by [`Game::start_contest`] is settled, with the totals of its first
+    /// and second side once roll aids are done with.
+    fn contested(
+        &mut self,
+        _game: &mut Game,
+        _key: &str,
+        _args: &[u32],
+        _first: u32,
+        _second: u32,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
     /// The damage an explorer takes from a lost attack, given what they would.
     fn reduce_attack(&self, _game: &Game, _victim: usize, _kind: DamageKind, amount: u32) -> u32 {
         amount

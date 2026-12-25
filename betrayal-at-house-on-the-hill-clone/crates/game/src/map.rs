@@ -223,6 +223,23 @@ pub(crate) struct Map {
 }
 
 impl Map {
+    /// TODO(temporary): begins haunt `number` at once, as the first player's omen in the
+    /// entrance hall, for the `?haunt=N` development hook. Remove with it.
+    pub fn start_haunt_for_testing(&mut self, number: u32, rng: &mut fastrand::Rng) {
+        let omen = self
+            .game
+            .data
+            .haunt_chart
+            .omens
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        self.game
+            .begin_haunt(number, 0, &omen, "entrance_hall", rng);
+        self.game.step(rng);
+        self.apply_events();
+    }
+
     /// `chosen` are those playing, as places in `data.characters`, in the order they sit.
     /// The one whose birthday comes next after `today` (a day of the year) goes first, and
     /// the rest follow in their seats.

@@ -20,7 +20,23 @@ pub struct Ask {
     pub chooser: usize,
     /// Only the chooser may see it: the screen is passed to them first.
     pub secret: bool,
+    /// A room from the stack that the pick puts down: the chooser is then asked which
+    /// way round it goes, if more than one way fits.
+    pub build: Option<String>,
 }
+
+/// A room picked for building, waiting to hear which way round it goes.
+#[derive(Debug, Clone)]
+pub(crate) struct Turning {
+    ask: Ask,
+    at: (Area, Pos),
+    turns: Vec<u8>,
+}
+
+/// The question a hero is put when leaping clear of a ruined room.
+pub const LEAP: &str = "leap_clear";
+
+const TURN_KEY: &str = "which_way_round";
 
 impl Game {
     /// Puts a choice to the chooser's player. The script hears of the answer by
@@ -36,6 +52,7 @@ impl Game {
             rooms: Vec::new(),
             chooser,
             secret: false,
+            build: None,
         });
     }
 
@@ -59,6 +76,7 @@ impl Game {
             rooms,
             chooser,
             secret: false,
+            build: None,
         });
     }
 
@@ -67,6 +85,42 @@ impl Game {
         if let Some(ask) = self.asks.back_mut() {
             ask.secret = true;
         }
+    }
+
+    /// Makes the last question asked one whose pick builds this room from the stack, so
+    /// that the chooser also says which way round it goes.
+    pub fn ask_builds(&mut self, room: &str) {
+        if let Some(ask) = self.asks.back_mut() {
+            ask.build = Some(room.to_owned());
+        }
+    }
+
+    /// The ways round the room fits at this place, as its doors are then.
+    fn turn_choices(
+        &mut self,
+        room: &str,
+        (area, pos): (Area, Pos),
+        rng: &mut fastrand::Rng,
+    ) -> Vec<(u8, String)> {
+        let Some(tile) = self.house.take_tile(room, rng) else {
+            return Vec::new();
+        };
+        let choices = self
+            .house
+            .fitting_turns(&tile, area, pos)
+            .into_iter()
+            .map(|turns| {
+                let doors: Vec<String> = tile
+                    .turned(turns)
+                    .doors
+                    .iter()
+                    .map(|side| format!("{side:?}").to_lowercase())
+                    .collect();
+                (turns, format!("Doors {}", doors.join(", ")))
+            })
+            .collect();
+        self.house.return_tile(tile);
+        choices
     }
 
     /// The question on the table, if one is.
@@ -98,6 +152,19 @@ impl Game {
             return;
         };
         self.attacking = None;
+        if ask.key == TURN_KEY
+            && let Some(turning) = self.turning.take()
+        {
+            self.chosen_turn = turning.turns.get(option).copied();
+            let member = turning.ask.chooser;
+            self.with_scripts(|script, game| {
+                script.picked(game, &turning.ask.key, turning.at, member, rng);
+            });
+            self.chosen_turn = None;
+            self.check_outcome();
+            self.advance(rng);
+            return;
+        }
         if self.monster_answer(&ask, option, rng) || self.pull_answer(&ask, option) {
             self.advance(rng);
             return;
@@ -122,6 +189,35 @@ impl Game {
             return;
         };
         self.attacking = None;
+        if let Some(room) = ask.build.clone() {
+            let choices = self.turn_choices(&room, (area, pos), rng);
+            let name = room.replace('_', " ");
+            if choices.len() > 1 {
+                let turns = choices.iter().map(|&(turns, _)| turns).collect();
+                let labels = choices.into_iter().map(|(_, label)| label).collect();
+                self.turning = Some(Turning {
+                    ask: ask.clone(),
+                    at: (area, pos),
+                    turns,
+                });
+                self.asks.push_front(Ask {
+                    key: TURN_KEY.to_owned(),
+                    prompt: format!("Which way round does the {name} go?"),
+                    options: labels,
+                    rooms: Vec::new(),
+                    chooser: ask.chooser,
+                    secret: false,
+                    build: None,
+                });
+                self.advance(rng);
+                return;
+            }
+        }
+        if ask.key == LEAP {
+            self.place_explorer(ask.chooser, (area, pos), rng);
+            self.advance(rng);
+            return;
+        }
         if self.monster_picked(&ask, (area, pos), rng) {
             self.advance(rng);
             return;

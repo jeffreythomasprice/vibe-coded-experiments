@@ -3494,6 +3494,56 @@ fn an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled() -> TestResu
 }
 
 #[test]
+fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestResult {
+    use std::sync::{Arc, Mutex};
+
+    struct Listener(Arc<Mutex<Vec<(u32, u32)>>>);
+    impl HauntScript for Listener {
+        fn contested(
+            &mut self,
+            _game: &mut Game,
+            _key: &str,
+            _args: &[u32],
+            first: u32,
+            second: u32,
+            _rng: &mut fastrand::Rng,
+        ) {
+            if let Ok(mut heard) = self.0.lock() {
+                heard.push((first, second));
+            }
+        }
+    }
+
+    let mut rig = three_players()?;
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    rig.game
+        .register_script(1, Box::new(Listener(Arc::clone(&heard))));
+    let omen = rig
+        .data
+        .haunt_chart
+        .omens
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    rig.game
+        .begin_haunt(1, 0, &omen, "entrance_hall", &mut rig.rng);
+    give(&mut rig, 1, "rabbits_foot")?;
+    let first = rig.game.dice_side("The Vampire", data::Stat::Sanity, 3);
+    let second = rig.game.hero_side(1, data::Stat::Sanity);
+    rig.game
+        .start_contest("test", Vec::new(), first, second, &mut rig.rng);
+    // The second side holds an aid, so the roll waits on whether it is used.
+    let asked = rig.game.attacking.clone().ok_or("no aid question")?;
+    assert!(asked.labels.iter().any(|label| label.contains("Rabbit")));
+    assert!(heard.lock().map_err(|_| "poisoned")?.is_empty());
+    let last = asked.labels.len() - 1;
+    rig.game.attack_choose(last, &mut rig.rng);
+    assert!(rig.game.attacking.is_none());
+    assert_eq!(heard.lock().map_err(|_| "poisoned")?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn every_omen_with_a_bonus_changes_its_holders_traits_by_it_and_back() -> TestResult {
     let mut rig = three_players()?;
     let omens: Vec<String> = rig

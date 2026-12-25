@@ -6,13 +6,23 @@ use data::{Area, Stat};
 use house::Pos;
 
 use super::{Room, by_distance, far_room, heroes_win};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{ContestSide, FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 use crate::monsters::Mover;
 
 const PUSH: &str = "push_vampire";
 const PULL: &str = "pull_victim";
 const DOMINATE: &str = "dominate:";
+const DOMINATE_KEY: &str = "dominate_will";
+
+/// What follows a Vampire's win of a contest of wills.
+#[derive(Clone, Copy)]
+enum After {
+    /// The game's Vampire draws the hero into its room.
+    Draw(Room),
+    /// A player may draw the hero into the Vampire's room.
+    Offer(usize, Room),
+}
 
 #[derive(Default)]
 pub(super) struct Dracula {
@@ -24,6 +34,8 @@ pub(super) struct Dracula {
     push: Option<(Foe, usize, u32)>,
     /// Who may be pulled where by the Vampire that has bent them.
     pull: Option<(usize, Room)>,
+    /// The contest of wills under way, and what comes of the Vampire winning it.
+    dominating: Option<(usize, After)>,
     begun: bool,
 }
 
@@ -100,19 +112,30 @@ impl Dracula {
             .unwrap_or(0)
     }
 
-    /// A contest of wills. A hero who loses it loses Speed, and may be drawn to the
-    /// Vampire: `true` if so.
+    /// Begins a contest of wills, the Vampire's call against the hero's Sanity, with roll
+    /// aids for those who have them. [`Self::settle`] hears the result.
     fn dominate(
         &mut self,
         game: &mut Game,
-        call: u32,
+        call: ContestSide,
         hero: usize,
+        after: After,
         rng: &mut fastrand::Rng,
-    ) -> bool {
-        let will = game.trait_roll(hero, Stat::Sanity, 0, rng);
+    ) {
+        self.dominating = Some((hero, after));
+        let will = game.hero_side(hero, Stat::Sanity);
+        game.start_contest(DOMINATE_KEY, Vec::new(), call, will, rng);
+    }
+
+    /// A contest of wills is over. A hero who loses it loses Speed, and may be drawn to the
+    /// Vampire.
+    fn settle(&mut self, game: &mut Game, call: u32, will: u32, rng: &mut fastrand::Rng) {
+        let Some((hero, after)) = self.dominating.take() else {
+            return;
+        };
         if call <= will {
             game.notice(format!("{} resists", game.name_of(hero)));
-            return false;
+            return;
         }
         let drop = i32::try_from(call - will).unwrap_or(1);
         game.party[hero].stats.get_mut(Stat::Speed).adjust(-drop);
@@ -122,9 +145,12 @@ impl Dracula {
             if let Some(at) = game.room_of(hero) {
                 self.walked.insert(hero, at);
             }
-            return false;
+            return;
         }
-        true
+        match after {
+            After::Draw(at) => game.place_explorer(hero, at, rng),
+            After::Offer(chooser, at) => self.offer_pull(game, chooser, hero, at),
+        }
     }
 
     /// Asks whether to draw the hero into the Vampire's room.
@@ -298,10 +324,8 @@ impl HauntScript for Dracula {
         let Some(hero) = rng.choice(worth) else {
             return false;
         };
-        let call = game.dice_roll(Self::sanity(game, token), rng);
-        if self.dominate(game, call, hero, rng) {
-            game.place_explorer(hero, at, rng);
-        }
+        let call = game.dice_side("The Vampire", Stat::Sanity, Self::sanity(game, token));
+        self.dominate(game, call, hero, After::Draw(at), rng);
         true
     }
 
@@ -327,10 +351,8 @@ impl HauntScript for Dracula {
         else {
             return;
         };
-        let call = game.dice_roll(Self::sanity(game, token), rng);
-        if self.dominate(game, call, hero, rng) {
-            self.offer_pull(game, traitor, hero, at);
-        }
+        let call = game.dice_side("The Vampire", Stat::Sanity, Self::sanity(game, token));
+        self.dominate(game, call, hero, After::Offer(traitor, at), rng);
     }
 
     /// Those who have become Vampires dominate on their own turns.
@@ -363,9 +385,21 @@ impl HauntScript for Dracula {
             return;
         };
         game.attacked = true;
-        let call = game.trait_roll(member, Stat::Sanity, 0, rng);
-        if self.dominate(game, call, hero, rng) {
-            self.offer_pull(game, member, hero, at);
+        let call = game.hero_side(member, Stat::Sanity);
+        self.dominate(game, call, hero, After::Offer(member, at), rng);
+    }
+
+    fn contested(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _args: &[u32],
+        first: u32,
+        second: u32,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == DOMINATE_KEY {
+            self.settle(game, first, second, rng);
         }
     }
 

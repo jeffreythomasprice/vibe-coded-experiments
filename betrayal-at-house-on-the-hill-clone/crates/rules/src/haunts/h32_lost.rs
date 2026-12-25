@@ -137,6 +137,7 @@ impl HauntScript for Lost {
                     places,
                     Vec::new(),
                 );
+                game.ask_builds(ORGAN);
             }
             _ => {
                 game.build_room(ORGAN, rng);

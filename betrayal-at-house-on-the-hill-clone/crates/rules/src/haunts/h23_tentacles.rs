@@ -117,6 +117,7 @@ impl Tentacles {
         self.joining = Some(room);
         let prompt = format!("Where does the {} go?", room.replace('_', " "));
         game.ask_room(self.traitor, PLACE, &prompt, places, Vec::new());
+        game.ask_builds(room);
     }
 
     fn show_head(&mut self, game: &mut Game, at: Room) {
@@ -354,6 +355,7 @@ impl HauntScript for Tentacles {
                 self.head_room = Some(room);
                 let prompt = format!("Where does the {} go?", room.replace('_', " "));
                 game.ask_room(self.traitor, HEAD, &prompt, places, Vec::new());
+                game.ask_builds(room);
             }
         }
     }

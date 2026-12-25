@@ -138,7 +138,7 @@ impl HauntScript for Abyss {
             let mut places = game.places_for_room(&id, rng);
             places.retain(|&(area, _)| area == Area::Basement);
             if !places.is_empty() {
-                self.sinking = Some(id);
+                self.sinking = Some(id.clone());
                 game.ask_room(
                     traitor,
                     SINK,
@@ -146,6 +146,7 @@ impl HauntScript for Abyss {
                     places,
                     Vec::new(),
                 );
+                game.ask_builds(&id);
                 return;
             }
         }

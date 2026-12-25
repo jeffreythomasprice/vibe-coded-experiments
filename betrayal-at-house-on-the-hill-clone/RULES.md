@@ -45,7 +45,7 @@ The new pure rules live in `crates/rules`: `roll`, `damage`, `combat`, `haunt`, 
 | Match doors where you can; where you cannot, a false feature (a blocked door) | ✅ | `Board::link`, `board_up` |
 | Run out of tiles: shuffle the set-aside tiles and carry on; a floor with none left cannot be explored further | ✅ | `House::draw_for` |
 | You can't place a tile so that it seals a floor off | ✅ | `Board::seals`, checked by `Board::accepts` for every placement |
-| …and when every remaining tile would, the player rearranges the floor | ❌ | The position is boarded up instead. That can leave a floor with no way to add rooms. Not done: the player's pick of which room to move |
+| …and when every remaining tile would, the player rearranges the floor | ✅ | The active player picks a room to move and then a place, from prompts (`game/rearrange.rs`, `a_floor_with_no_free_doorway_and_rooms_left_is_asked_to_be_rearranged`) |
 | Doors are always open; the front door is locked | ✅ | `Link::Exit` |
 | Windows, and false windows that don't count | ✅ | `windows` on the five rooms the book lists, turned with the tile; `Board::has_outside_window` is false for a window facing a room or a boarded-up place (house tests) |
 | Stairs: the Grand Staircase joins the Upper Landing; the Stairs From Basement join the Foyer once found | ✅ | `StairLink` |
@@ -181,15 +181,15 @@ Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in
 | 19 | A Friend for the Ages | ✅ |
 | 20 | Ghost Bride | ✅ |
 | 21 | House of the Living Dead | ⚠️ A dead hero's player moves their Zombie in the monsters' turn, not on their own turn. |
-| 22 | The Abyss Gazes Back | ⚠️ Those leaping from a collapsing room are not asked where to. |
-| 23 | Tentacled Horror | ⚠️ The game chooses which way round a room the traitor places is turned. |
+| 22 | The Abyss Gazes Back | ✅ A hero who leaps clear is moved to the first open room at once, then asked where to if there is a choice. |
+| 23 | Tentacled Horror | ✅ |
 | 24 | Fly Away Home | ⚠️ A weapon that must pass a check first cannot swat a Bat; extra Bats are placed by the game unless the monsters are moved by hand. |
 | 25 | Voodoo | ✅ |
 | 26 | Pay the Piper | ✅ |
 | 27 | Amok Flesh | ✅ |
-| 28 | Ring of King Solomon | ⚠️ A bound Demon is sent to any room within its Speed in one go, and its fights roll no roll aids. |
+| 28 | Ring of King Solomon | ⚠️ A bound Demon is sent to any room within its Speed in one go. A hero it strikes may use roll aids; the Demon has none. |
 | 29 | Frankenstein's Legacy | ✅ |
-| 30 | Tomb of Dracula | ⚠️ Domination uses no roll aids, and the game's Vampires decide for themselves; a second player's shared win is missing. |
+| 30 | Tomb of Dracula | ⚠️ The game's Vampires decide for themselves; a second player's shared win is missing. Domination rolls offer roll aids to the hero and to a turned Vampire. |
 | 31 | Airborne | ✅ |
 | 32 | Lost | ⚠️ The game places the occupied rooms when the house is rearranged; what lay in rooms set aside goes to the Entrance Hall. |
 | 33 | An Invocation of Darkness | ✅ |
@@ -313,5 +313,5 @@ A floor with no free doorway and rooms left is rearranged by the active player, 
 
 ## Next
 
-1. The rest of "Still not wired" above, with its tests.
-2. The simplifications marked ⚠️ in "The 50 haunts".
+1. Try the haunts in a browser: nothing from the last round of fixes has been played on screen, above all the invisible traitor's hold-`P` peek and the new buttons and prompts.
+2. The simplifications marked ⚠️ in "The 50 haunts". Haunt scripts that need a roll with aids use `Game::start_contest` and hear the result in `HauntScript::contested` (28's strikes, 30's domination). The biggest left is the way round a room a Head opens is turned in 47 (random).

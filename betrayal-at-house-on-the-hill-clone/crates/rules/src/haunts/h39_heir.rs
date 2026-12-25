@@ -111,13 +111,16 @@ impl HauntScript for Heir {
         if game.house.find(THRONE).is_none() {
             let places = game.places_for_room(THRONE, rng);
             match game.traitor().filter(|_| !places.is_empty()) {
-                Some(traitor) => game.ask_room(
-                    traitor,
-                    CORRIDOR,
-                    "Where does the Statuary Corridor go?",
-                    places,
-                    Vec::new(),
-                ),
+                Some(traitor) => {
+                    game.ask_room(
+                        traitor,
+                        CORRIDOR,
+                        "Where does the Statuary Corridor go?",
+                        places,
+                        Vec::new(),
+                    );
+                    game.ask_builds(THRONE);
+                }
                 None => {
                     game.build_room(THRONE, rng);
                 }

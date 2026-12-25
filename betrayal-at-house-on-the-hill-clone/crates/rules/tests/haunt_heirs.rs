@@ -166,3 +166,36 @@ fn death_feeds_the_traitor_and_the_medallion_is_not_theirs() -> TestResult {
     assert!(fed);
     Ok(())
 }
+
+#[test]
+fn the_traitor_says_which_way_round_the_statuary_corridor_goes() -> TestResult {
+    use rules::game::Game;
+    let data: data::GameData = include_str!("../../../data.toml").parse()?;
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut game = Game::new(&data, &[0, 1, 2], 1, &mut rng)?;
+    game.tick(0.0, &mut rng);
+    let omen = data.haunt_chart.omens.first().cloned().unwrap_or_default();
+    game.begin_haunt(39, 0, &omen, "entrance_hall", &mut rng);
+    game.step(&mut rng);
+    // Questions come in turn: answer until the corridor is asked for.
+    let mut asked_way = false;
+    for _ in 0..40 {
+        let Some(ask) = game.asking().cloned() else {
+            break;
+        };
+        if ask.prompt.contains("way round") {
+            asked_way = true;
+            assert!(ask.options.len() > 1);
+            assert!(ask.options.iter().all(|option| option.starts_with("Doors")));
+            game.attack_choose(ask.options.len() - 1, &mut rng);
+            break;
+        }
+        match ask.rooms.first() {
+            Some(&(area, pos)) => game.pick_haunt_room(area, pos, &mut rng),
+            None => game.attack_choose(0, &mut rng),
+        }
+    }
+    assert!(asked_way);
+    assert!(game.house.find("statuary_corridor").is_some());
+    Ok(())
+}
