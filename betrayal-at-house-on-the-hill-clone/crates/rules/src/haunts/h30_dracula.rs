@@ -5,11 +5,12 @@ use std::collections::HashMap;
 use data::{Area, Stat};
 use house::Pos;
 
-use super::{Room, by_distance, far_room, heroes_win};
+use super::{Room, by_distance, heroes_win};
 use crate::game::{ContestSide, FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
 use crate::haunt::Role;
 use crate::monsters::Mover;
 
+const TOMB: &str = "dracula_tomb";
 const PUSH: &str = "push_vampire";
 const PULL: &str = "pull_victim";
 const DOMINATE: &str = "dominate:";
@@ -236,7 +237,7 @@ impl Dracula {
 }
 
 impl HauntScript for Dracula {
-    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+    fn setup(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
         let Some(traitor) = game.traitor() else {
             return;
         };
@@ -246,25 +247,40 @@ impl HauntScript for Dracula {
         let near: Vec<Room> = (0..game.party.len())
             .filter_map(|each| game.room_of(each))
             .collect();
-        let tomb = rng.choice(game.found(&["crypt", "graveyard"])).or_else(|| {
-            let from = near.first().copied()?;
+        let pair = game.found(&["crypt", "graveyard"]);
+        let tombs = if pair.is_empty() {
+            let from = near.first().copied();
             // How far each room is from whoever is closest to it.
-            let mut rooms: Vec<(u32, Room)> = by_distance(game, from, None)
-                .into_iter()
-                .filter(|(_, room)| !near.contains(room))
-                .map(|(_, room)| {
-                    let closest = near
-                        .iter()
-                        .filter_map(|&one| game.rooms_between(one, room))
-                        .min()
-                        .unwrap_or(u32::MAX);
-                    (closest, room)
-                })
-                .collect();
+            let mut rooms: Vec<(u32, Room)> = from.map_or_else(Vec::new, |from| {
+                by_distance(game, from, None)
+                    .into_iter()
+                    .filter(|(_, room)| !near.contains(room))
+                    .map(|(_, room)| {
+                        let closest = near
+                            .iter()
+                            .filter_map(|&one| game.rooms_between(one, room))
+                            .min()
+                            .unwrap_or(u32::MAX);
+                        (closest, room)
+                    })
+                    .collect()
+            });
             rooms.sort_by_key(|&(distance, _)| std::cmp::Reverse(distance));
-            far_room(&rooms, 4, rng)
-        });
-        if let Some((area, pos)) = tomb {
+            let farthest = rooms.first().map_or(0, |first| first.0);
+            let wanted = 4.min(farthest);
+            let far: Vec<Room> = rooms
+                .iter()
+                .filter(|&&(distance, _)| distance >= wanted)
+                .map(|&(_, room)| room)
+                .collect();
+            far
+        } else {
+            pair
+        };
+        if tombs.len() > 1 {
+            game.ask_room(traitor, TOMB, "Where does Dracula lie?", tombs, Vec::new());
+            game.ask_in_secret();
+        } else if let Some(&(area, pos)) = tombs.first() {
             game.spawn_haunt_monster("dracula", area, pos, 1);
         }
         if let Some((area, pos)) = game.room_of(traitor) {
@@ -430,6 +446,14 @@ impl HauntScript for Dracula {
         _member: usize,
         rng: &mut fastrand::Rng,
     ) {
+        if key == TOMB {
+            game.spawn_haunt_monster("dracula", at.0, at.1, 1);
+            if let Some(token) = game.living_monsters("dracula").first().copied() {
+                self.last.insert(token, at);
+            }
+            Self::wake(game, game.counter("turn") >= 2);
+            return;
+        }
         if key != PUSH {
             return;
         }

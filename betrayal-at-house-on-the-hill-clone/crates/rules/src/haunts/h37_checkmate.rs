@@ -17,10 +17,15 @@ const SEALED: [&str; 5] = [
 ];
 const SEAL: &str = "holy_seal";
 const BREAK: &str = "break_seal";
+const SEAT: &str = "death_sits_with";
 /// What Death rolls before any seal is broken.
 const SKILL: u32 = 8;
 
-pub(super) struct Checkmate;
+#[derive(Default)]
+pub(super) struct Checkmate {
+    /// The heroes the traitor may put Death with.
+    seats: Vec<usize>,
+}
 
 impl Checkmate {
     /// Death's dice, rerolling the blank ones once.
@@ -69,16 +74,43 @@ impl Checkmate {
     }
 }
 
+impl Checkmate {
+    /// Death is put in the room of the hero.
+    fn sit(game: &mut Game, hero: Option<usize>) {
+        if let Some((area, pos)) = hero.and_then(|hero| game.room_of(hero)) {
+            game.spawn_haunt_monster("death", area, pos, 1);
+        }
+    }
+}
+
 impl HauntScript for Checkmate {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let seat = rng
-            .choice(game.heroes())
-            .and_then(|hero| game.room_of(hero));
-        if let Some((area, pos)) = seat {
-            game.spawn_haunt_monster("death", area, pos, 1);
+        self.seats = game.heroes();
+        match game.traitor().filter(|_| self.seats.len() > 1) {
+            Some(traitor) => {
+                let names = self.seats.iter().map(|&hero| game.name_of(hero)).collect();
+                game.ask(traitor, SEAT, "Which hero does Death sit down with?", names);
+            }
+            None => {
+                let hero = rng.choice(self.seats.iter().copied());
+                Self::sit(game, hero);
+            }
         }
         for at in game.found(&SEALED) {
             game.drop_at(at, SEAL);
+        }
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == SEAT {
+            Self::sit(game, self.seats.get(option).copied());
         }
     }
 

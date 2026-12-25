@@ -532,6 +532,13 @@ impl Table for Scene {
     fn everyone(&self) -> Vec<usize> {
         (0..self.party.0.len()).collect()
     }
+
+    /// Everyone is in the one room.
+    fn here(&self, member: usize) -> Vec<usize> {
+        (0..self.party.0.len())
+            .filter(|&other| other != member)
+            .collect()
+    }
 }
 
 fn scene(data: &GameData, size: usize, rng: &mut fastrand::Rng) -> Scene {
@@ -811,17 +818,24 @@ fn the_dark_dice_table_gives_each_total_its_own_result() -> TestResult {
         commands.extend(resolution.answer(Answer::Roll, &mut scene, &mut rng));
         let row = resolution.rolled().and_then(|rolled| rolled.outcome);
         let total = dice::total(&resolution.rolled().ok_or("no roll")?.faces);
+        // The room to go to is the player's to pick.
+        let picked = match total {
+            6.. => Some(Target::Explorer),
+            5 => Some(Target::Adjacent { who: Some(1) }),
+            3 => Some(Target::Adjacent { who: None }),
+            _ => None,
+        };
+        if let Some(target) = &picked {
+            assert_eq!(*resolution.step(), Step::Target(target.clone()), "{total}");
+        }
         let wanted = match total {
-            6.. => Some(CommandKind::MoveToExplorer),
-            5 => Some(CommandKind::MoveOtherAdjacent),
-            3 => Some(CommandKind::MoveAdjacent),
             1 => Some(CommandKind::Draw(CardKind::Event)),
             0 => Some(CommandKind::Discard("dark_dice".to_owned())),
             _ => None,
         };
         if let Some(wanted) = wanted {
             assert!(kinds(&commands).contains(&&wanted), "{total}: {commands:?}");
-        } else {
+        } else if picked.is_none() {
             // 4 and 2 let the player raise one of two traits.
             assert!(
                 matches!(

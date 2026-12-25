@@ -4,6 +4,7 @@
 //! A haunt written as data (`data::HauntDef`) is run by a [`DataScript`]; one with code
 //! registered for its number by that. Haunts with neither only have what every haunt has.
 
+use super::asks::{FAR_ENOUGH, PLACE_TILE};
 use std::collections::{HashMap, HashSet};
 
 use data::{
@@ -1069,7 +1070,8 @@ impl Game {
                 room,
                 area,
                 far_from_revealer,
-            } => self.search_and_place(room, *area, *far_from_revealer, rng),
+                chooser,
+            } => self.search_and_place(room, *area, *far_from_revealer, *chooser, rng),
             SetupStep::GiveItem { who, item } => {
                 for member in self.members_of(*who) {
                     self.grant(member, item);
@@ -1329,9 +1331,15 @@ impl Game {
         room: &str,
         area: Option<Area>,
         far_from_revealer: bool,
+        chooser: Option<data::TileChooser>,
         rng: &mut fastrand::Rng,
     ) {
         if self.house.find(room).is_some() {
+            return;
+        }
+        if let Some(chooser) = chooser
+            && self.ask_where_tile_goes(room, area, far_from_revealer, chooser, rng)
+        {
             return;
         }
         let Some(tile) = self.house.take_tile(room, rng) else {
@@ -1374,6 +1382,52 @@ impl Game {
                 self.house.return_tile(tile);
             }
         }
+    }
+
+    /// Asks a player where the room searched out of the stack goes, and which way round, from
+    /// the places that fit (those at least 5 rooms from the revealer, or else the farthest,
+    /// when it is to be far from them). The room is built when the answer comes
+    /// ([`Game::room_picked`]). `false` if there is nowhere to ask about, or no one to ask.
+    fn ask_where_tile_goes(
+        &mut self,
+        room: &str,
+        area: Option<Area>,
+        far_from_revealer: bool,
+        chooser: data::TileChooser,
+        rng: &mut fastrand::Rng,
+    ) -> bool {
+        let Some(haunt) = &self.haunt else {
+            return false;
+        };
+        let revealer = haunt.revealer;
+        let seat = match chooser {
+            data::TileChooser::Traitor => haunt.traitor.unwrap_or(revealer),
+            data::TileChooser::Revealer => revealer,
+            data::TileChooser::LeftOfRevealer => {
+                let count = self.party.len().max(1);
+                (1..=count)
+                    .map(|step| (revealer + step) % count)
+                    .find(|&seat| !self.party[seat].dead)
+                    .unwrap_or(revealer)
+            }
+            data::TileChooser::Hero => self.hero_chooser(),
+        };
+        let from = self.room_of(revealer);
+        let mut places = self.places_for_room(room, rng);
+        places.retain(|at| area.is_none_or(|area| at.0 == area));
+        if far_from_revealer {
+            let distance = |at: &(Area, Pos)| match from {
+                Some((from_area, pos)) if from_area == at.0 => pos.distance(at.1),
+                _ => 0,
+            };
+            let farthest = places.iter().map(distance).max().unwrap_or(0);
+            let wanted = farthest.min(FAR_ENOUGH);
+            places.retain(|at| distance(at) >= wanted);
+        }
+        let name = room.replace('_', " ");
+        let prompt = format!("Where does the {name} go?");
+        let key = format!("{PLACE_TILE}{room}");
+        self.ask_build(seat, &key, &prompt, room, Some(places), rng)
     }
 
     // ------------------------------------------------------------------ monsters

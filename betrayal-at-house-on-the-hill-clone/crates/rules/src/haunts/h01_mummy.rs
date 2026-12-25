@@ -11,6 +11,7 @@ const GIRL: &str = "girl";
 const BOOK: &str = "book";
 const SARCOPHAGUS: &str = "sarcophagus_token";
 const GIRL_TOKEN: &str = "girl_token";
+const PUT_GIRL: &str = "put_girl";
 const GIVE: &str = "give_mummy:";
 /// The question of what the Mummy does with a blow of 2 or more: `rob:<victim>:<margin>`.
 const ROB: &str = "rob:";
@@ -25,6 +26,19 @@ impl Mummy {
             .iter()
             .find(|(_, tokens)| tokens.iter().any(|token| token == SARCOPHAGUS))
             .map(|(&at, _)| at)
+    }
+
+    /// The rooms at least `at_least` away, or else the farthest ones.
+    fn far_rooms(rooms: &[(u32, super::Room)], at_least: u32) -> Vec<super::Room> {
+        let Some(farthest) = rooms.first().map(|first| first.0) else {
+            return Vec::new();
+        };
+        let wanted = at_least.min(farthest);
+        rooms
+            .iter()
+            .filter(|&&(distance, _)| distance >= wanted)
+            .map(|&(_, room)| room)
+            .collect()
     }
 
     fn mummy(game: &Game) -> Option<u32> {
@@ -114,8 +128,22 @@ impl HauntScript for Mummy {
                 return;
             };
             let rooms = by_distance(game, start, Some(start.0));
-            if let Some(at) = far_room(&rooms, 5, rng) {
-                game.place_token(at, GIRL_TOKEN);
+            let far = Self::far_rooms(&rooms, 5);
+            match game.traitor().filter(|_| !far.is_empty()) {
+                Some(traitor) => {
+                    game.ask_room(
+                        traitor,
+                        PUT_GIRL,
+                        "Where does the Girl wait?",
+                        far,
+                        Vec::new(),
+                    );
+                }
+                None => {
+                    if let Some(at) = far_room(&rooms, 5, rng) {
+                        game.place_token(at, GIRL_TOKEN);
+                    }
+                }
             }
         } else if let Some(gift) = id.strip_prefix(GIVE)
             && Self::gifts(game, member).iter().any(|each| each.0 == gift)
@@ -158,6 +186,19 @@ impl HauntScript for Mummy {
     /// On a 0 or a 1 the Mummy slips through a secret passage.
     fn passage(&self, game: &Game, token: u32, moves: u32) -> bool {
         moves <= 1 && Self::mummy(game) == Some(token)
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == PUT_GIRL {
+            game.place_token(at, GIRL_TOKEN);
+        }
     }
 
     fn chose(

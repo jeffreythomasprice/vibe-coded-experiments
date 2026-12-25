@@ -7,6 +7,7 @@ use super::{Room, heroes_win, traitor_wins};
 use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
 use crate::haunt::Role;
 
+const STAIRS: &str = "stairs_from_basement";
 const SOUL: &str = "soul";
 const BODY: &str = "body_token";
 const STRIKE: &str = "strike_body:";
@@ -69,7 +70,20 @@ impl Souls {
 
 impl HauntScript for Souls {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        game.build_room("stairs_from_basement", rng);
+        // A hero puts the stairs where they like.
+        let chooser = game.hero_chooser();
+        if game.house.find(STAIRS).is_some()
+            || !game.ask_build(
+                chooser,
+                STAIRS,
+                "Where do the Stairs from Basement go?",
+                STAIRS,
+                None,
+                rng,
+            )
+        {
+            game.build_room(STAIRS, rng);
+        }
         let at = game.traitor().and_then(|traitor| game.room_of(traitor));
         if let Some((area, pos)) = at {
             game.spawn_haunt_monster("astral_spirit", area, pos, 1);
@@ -148,7 +162,9 @@ impl HauntScript for Souls {
         member: usize,
         rng: &mut fastrand::Rng,
     ) {
-        if key == DRIFT && game.moves_left > 0 {
+        if key == STAIRS {
+            game.build_room_at(STAIRS, to, rng);
+        } else if key == DRIFT && game.moves_left > 0 {
             game.moves_left -= 1;
             game.place_explorer(member, to, rng);
         }

@@ -17,6 +17,7 @@ const CHAMBER: &str = "pentagram_chamber";
 const PAINT: &str = "paint";
 const REMAINS: &str = "remains";
 const THROW: &str = "throw_paint";
+const STORE: &str = "place_store:";
 const OFFER: &str = "sacrifice:";
 
 #[derive(Default)]
@@ -57,6 +58,15 @@ impl Stars {
         }
     }
 
+    /// One can in each store in turn, round again if there are more cans than stores.
+    fn hand_out(game: &mut Game, stores: &[Room]) {
+        for can in 0..game.party.len() {
+            if let Some(&at) = stores.get(can % stores.len().max(1)) {
+                game.drop_at(at, PAINT);
+            }
+        }
+    }
+
     fn by_the_chamber(game: &Game, member: usize) -> bool {
         let (Some(at), Some(chamber)) = (game.room_of(member), game.house.find(CHAMBER)) else {
             return false;
@@ -73,14 +83,39 @@ impl HauntScript for Stars {
         }
         let mut stores: Vec<Room> = game.found(&STORES);
         if stores.is_empty() {
-            stores.extend(STORES.iter().find_map(|room| game.build_room(room, rng)));
-        }
-        for can in 0..game.party.len() {
-            if let Some(&at) = stores.get(can % stores.len().max(1)) {
-                game.drop_at(at, PAINT);
+            // A hero searches the stack for one of them and puts it in play where they like.
+            let chooser = game.hero_chooser();
+            let mut asked = false;
+            let mut options: Vec<&str> = STORES.to_vec();
+            rng.shuffle(&mut options);
+            for room in options {
+                let prompt = format!("Where does the {} go?", room.replace('_', " "));
+                if game.ask_build(chooser, &format!("{STORE}{room}"), &prompt, room, None, rng) {
+                    asked = true;
+                    break;
+                }
+            }
+            if !asked {
+                stores.extend(STORES.iter().find_map(|room| game.build_room(room, rng)));
             }
         }
+        Self::hand_out(game, &stores);
         self.begun = true;
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if let Some(room) = key.strip_prefix(STORE)
+            && game.build_room_at(room, at, rng)
+        {
+            Self::hand_out(game, &[at]);
+        }
     }
 
     fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {

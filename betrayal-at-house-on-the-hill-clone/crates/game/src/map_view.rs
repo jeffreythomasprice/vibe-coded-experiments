@@ -482,6 +482,17 @@ impl Map {
                     }
                 }
             }
+            Target::Link { .. } | Target::OneOf(_) | Target::Explorer | Target::Adjacent { .. } => {
+                for (area, pos) in self.game.target_rooms() {
+                    let Some(column) = layout.column(area) else {
+                        continue;
+                    };
+                    let room = rect(column.origin(pos), Vec2::splat(ROOM));
+                    let fill = if over(room) { PREVIEW_FILL } else { REACH_FILL };
+                    world.rect(room.min, room.max - room.min, fill, PREVIEW_LAYER);
+                    widgets::outline(world, room, theme::ACCENT, PREVIEW_LAYER);
+                }
+            }
             Target::AnyRoom => {
                 for area in [
                     data::Area::Basement,

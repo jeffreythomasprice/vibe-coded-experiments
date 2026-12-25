@@ -7,6 +7,7 @@ use crate::game::{DefeatResult, Game, HauntScript, Hit, Outcome};
 use crate::monsters::Mover;
 
 /// The rooms that mattered to the Zombies in life.
+const ZOMBIE: &str = "place_zombie";
 const DEAR: [&str; 6] = [
     "master_bedroom",
     "chapel",
@@ -23,11 +24,32 @@ pub(super) struct Family {
     begun: bool,
     /// The Zombie now moving and the hero it has seen and is going for.
     pursued: Option<(u32, usize)>,
+    /// Zombies the traitor has yet to put down, and the rooms to choose from.
+    to_place: usize,
+    omen: Vec<Room>,
+    others: Vec<Room>,
 }
 
 impl Family {
     fn zombies(game: &Game) -> Vec<u32> {
         game.living_monsters("zombie")
+    }
+
+    /// Asks the traitor for the room of the next Zombie: one with an omen symbol and no
+    /// Zombie yet, then one with no event symbol, then any of those.
+    fn ask_next(&mut self, game: &mut Game) {
+        let Some(traitor) = game.traitor().filter(|_| self.to_place > 0) else {
+            return;
+        };
+        let rooms = if !self.omen.is_empty() {
+            self.omen.clone()
+        } else if !self.others.is_empty() {
+            self.others.clone()
+        } else {
+            return;
+        };
+        let prompt = format!("Where does a Zombie rise? ({} to go)", self.to_place);
+        game.ask_room(traitor, ZOMBIE, &prompt, rooms, Vec::new());
     }
 
     /// The closest heroes in line of sight of the room.
@@ -115,6 +137,14 @@ impl HauntScript for Family {
                 _ => others.push((area, pos)),
             }
         }
+        if game.traitor().is_some() && !(omen.is_empty() && others.is_empty()) {
+            self.omen = omen;
+            self.others = others;
+            self.to_place = game.party.len();
+            self.ask_next(game);
+            self.begun = true;
+            return;
+        }
         rng.shuffle(&mut omen);
         rng.shuffle(&mut others);
         let mut rooms = omen;
@@ -125,6 +155,27 @@ impl HauntScript for Family {
             }
         }
         self.begun = true;
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key != ZOMBIE || self.to_place == 0 {
+            return;
+        }
+        self.to_place -= 1;
+        game.spawn_haunt_monster("zombie", at.0, at.1, 1);
+        // No more than one to a room until every room has one.
+        self.omen.retain(|&room| room != at);
+        if self.omen.is_empty() {
+            self.others.retain(|&room| room != at);
+        }
+        self.ask_next(game);
     }
 
     fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {

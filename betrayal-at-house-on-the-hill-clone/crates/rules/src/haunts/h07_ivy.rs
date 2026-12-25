@@ -26,6 +26,7 @@ const BEDS: [&str; 12] = [
 /// Where the Spray can be thrown to its doom.
 const PITS: [&str; 3] = ["chasm", "furnace_room", "underground_lake"];
 const SPRAY: &str = "plant_spray";
+const ROOT: &str = "place_root";
 const USE: &str = "spray_creeper";
 
 #[derive(Default)]
@@ -33,6 +34,8 @@ pub(super) struct Ivy {
     creepers: Pairs,
     /// Creepers yet to take root.
     waiting: usize,
+    /// Rooms the traitor is choosing from for the Roots there are too few for.
+    choosing: Option<Vec<Room>>,
 }
 
 impl Ivy {
@@ -40,6 +43,21 @@ impl Ivy {
         if self.waiting > 0 {
             self.waiting -= 1;
             self.creepers.spawn(game, "root", "tip", at);
+        }
+    }
+
+    /// Asks the traitor for the next room to root, while there are Roots and rooms.
+    fn ask_next(&mut self, game: &mut Game) {
+        let rooms = self.choosing.clone().unwrap_or_default();
+        match game
+            .traitor()
+            .filter(|_| self.waiting > 0 && !rooms.is_empty())
+        {
+            Some(traitor) => {
+                let prompt = format!("Which room gets a Root? ({} to go)", self.waiting);
+                game.ask_room(traitor, ROOT, &prompt, rooms, Vec::new());
+            }
+            None => self.choosing = None,
         }
     }
 
@@ -62,10 +80,37 @@ impl HauntScript for Ivy {
         }
         self.waiting = (game.party.len() * 2).min(10);
         let mut beds = game.found(&BEDS);
-        rng.shuffle(&mut beds);
-        for at in beds {
-            self.root(game, at);
+        match game.traitor() {
+            // More rooms than Roots: the traitor chooses which have them.
+            Some(_) if beds.len() > self.waiting => {
+                self.choosing = Some(beds);
+                self.ask_next(game);
+            }
+            _ => {
+                rng.shuffle(&mut beds);
+                for at in beds {
+                    self.root(game, at);
+                }
+            }
         }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key != ROOT {
+            return;
+        }
+        if let Some(left) = &mut self.choosing {
+            left.retain(|&room| room != at);
+        }
+        self.root(game, at);
+        self.ask_next(game);
     }
 
     fn on_room_discovered(
@@ -75,7 +120,7 @@ impl HauntScript for Ivy {
         pos: Pos,
         _rng: &mut fastrand::Rng,
     ) {
-        if BEDS.contains(&game.room_name(area, pos).as_str()) {
+        if self.choosing.is_none() && BEDS.contains(&game.room_name(area, pos).as_str()) {
             self.root(game, (area, pos));
         }
     }

@@ -178,6 +178,17 @@ impl Game {
                     )));
                 }
             }
+            Some(
+                Target::Link { .. } | Target::OneOf(_) | Target::Explorer | Target::Adjacent { .. },
+            ) => {
+                // A single place is taken without asking, and none says so.
+                let rooms = self.target_rooms();
+                match rooms[..] {
+                    [] => self.answer(Answer::Nowhere, rng),
+                    [only] => self.pick_target(Pick::Room(only.0, only.1), rng),
+                    _ => {}
+                }
+            }
             Some(Target::NewRoom(area)) if self.falling.is_none() => {
                 // Those who fall after the first land where it did.
                 if let Some(member) = member
@@ -433,40 +444,6 @@ impl Game {
                 }
             }
             CommandKind::UseToken(id) => self.use_token(member, &id),
-            CommandKind::MoveToAnyOf(rooms) => {
-                let found: Vec<String> = rooms
-                    .into_iter()
-                    .filter(|room| self.house.find(room).is_some())
-                    .collect();
-                if let Some(room) = rng.choice(found) {
-                    self.move_to_room(member, &room, rng);
-                }
-            }
-            CommandKind::MoveToExplorer => {
-                let others: Vec<(Area, Pos)> = (0..self.party.len())
-                    .filter(|&other| other != member && !self.party[other].dead)
-                    .filter_map(|other| self.room_of(other))
-                    .collect();
-                if let Some((area, pos)) = rng.choice(others) {
-                    self.drop_into(member, area, pos, rng);
-                }
-            }
-            CommandKind::MoveAdjacent => {
-                if let Some((area, pos)) = self.room_of(member) {
-                    self.drop_adjacent(member, area, pos, rng);
-                }
-            }
-            CommandKind::MoveOtherAdjacent => {
-                let others: Vec<usize> = (0..self.party.len())
-                    .filter(|&other| other != member && !self.party[other].dead)
-                    .filter(|&other| self.room_of(other) == self.room_of(member))
-                    .collect();
-                if let Some(other) = rng.choice(others)
-                    && let Some((area, pos)) = self.room_of(other)
-                {
-                    self.drop_adjacent(other, area, pos, rng);
-                }
-            }
             CommandKind::MustAttack => {
                 self.must_attack |= member == self.active;
             }
@@ -474,7 +451,6 @@ impl Game {
             CommandKind::PlaceRoom(room) => self.place_room(member, &room, rng),
             CommandKind::DrawRoomUntil(area) => self.draw_room_until(member, area, rng),
             CommandKind::PlaceNextRoom => self.draw_room_until(member, None, rng),
-            CommandKind::AddLink { kind, to } => self.add_link(member, kind, to, rng),
             CommandKind::CrossLink(kind) => self.cross_link(member, kind, rng),
             CommandKind::Stack {
                 op: cards::StackOp::Peek,
@@ -727,6 +703,14 @@ impl Game {
     }
 
     pub(super) fn pick_target(&mut self, pick: Pick, rng: &mut fastrand::Rng) {
+        // Rooms the board decides on, which are for whoever the card is acting on.
+        if let Pick::Room(area, pos) = pick {
+            match self.pick_listed((area, pos), rng) {
+                Some(true) => return self.answer(Answer::Targeted, rng),
+                Some(false) => return,
+                None => {}
+            }
+        }
         let member = self.card.as_ref().and_then(|card| card.resolution.member());
         let Some((index, here)) = member.and_then(|index| Some((index, self.room_of(index)?)))
         else {

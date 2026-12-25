@@ -15,6 +15,7 @@ const GEAR: [(&str, [&str; 2]); 2] = [
 ];
 
 const ARMOR: &str = "antique_armor";
+const GEAR_KEY: &str = "put_gear:";
 const ARMORED: &str = "armored";
 /// The question put to someone burning: `burn:<damage left>`.
 const BURN: &str = "burn:";
@@ -31,17 +32,36 @@ pub(super) struct Dragon {
 
 impl Dragon {
     fn put_down(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let traitor = game.traitor();
+        let mut asks = Vec::new();
         self.waiting.retain(|&gear| {
             let (item, rooms) = GEAR[gear];
             let found = game.found(&rooms);
-            match rng.choice(found) {
-                Some(at) => {
-                    game.drop_at(at, item);
+            match (found.len(), traitor) {
+                (0, _) => true,
+                // Both rooms are in the house: the traitor says which.
+                (2.., Some(traitor)) => {
+                    asks.push((traitor, gear, found));
                     false
                 }
-                None => true,
+                _ => {
+                    if let Some(at) = rng.choice(found) {
+                        game.drop_at(at, item);
+                    }
+                    false
+                }
             }
         });
+        for (traitor, gear, rooms) in asks {
+            let prompt = format!("Where does the {} lie?", GEAR[gear].0.replace('_', " "));
+            game.ask_room(
+                traitor,
+                &format!("{GEAR_KEY}{gear}"),
+                &prompt,
+                rooms,
+                Vec::new(),
+            );
+        }
     }
 
     fn dragon(game: &Game) -> Option<u32> {
@@ -112,6 +132,23 @@ impl HauntScript for Dragon {
         self.begun = true;
         self.waiting = vec![0, 1];
         self.put_down(game, rng);
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(gear) = key
+            .strip_prefix(GEAR_KEY)
+            .and_then(|gear| gear.parse::<usize>().ok())
+            && let Some(&(item, _)) = GEAR.get(gear)
+        {
+            game.drop_at(at, item);
+        }
     }
 
     fn on_room_discovered(

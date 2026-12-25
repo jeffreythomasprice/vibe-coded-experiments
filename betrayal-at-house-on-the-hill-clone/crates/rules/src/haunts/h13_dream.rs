@@ -21,6 +21,8 @@ const WAYS_OUT: [&str; 12] = [
     "tower",
     "balcony",
 ];
+const WHICH: &str = "which_way_out";
+const WHERE: &str = "place_way_out:";
 const USED: &str = "escape_token";
 const ASLEEP: &str = "asleep";
 const WAKE_SANITY: &str = "wake_sanity";
@@ -30,6 +32,8 @@ const WAKE_MIGHT: &str = "wake_might";
 pub(super) struct Dream {
     bed: Option<Room>,
     dreamer: Option<usize>,
+    /// The ways out the traitor was offered to add.
+    offered: Vec<&'static str>,
 }
 
 impl Dream {
@@ -79,6 +83,59 @@ impl Dream {
     }
 }
 
+impl Dream {
+    /// The traitor, with the house short of ways out, says which of those not yet in it is
+    /// added and where, one at a time. The count they write down stays secret, but the rooms
+    /// are there to see.
+    fn add_ways(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let (Some(traitor), true) = (self.dreamer, game.found(&WAYS_OUT).len() < game.party.len())
+        else {
+            self.finish(game);
+            return;
+        };
+        let mut rooms: Vec<&'static str> = WAYS_OUT.to_vec();
+        rooms.retain(|&room| game.house.find(room).is_none());
+        rooms.retain(|&room| !game.places_for_room(room, rng).is_empty());
+        match rooms.as_slice() {
+            [] => self.finish(game),
+            &[only] => self.ask_where(game, only, rng),
+            _ => {
+                let names = rooms.iter().map(|room| room.replace('_', " ")).collect();
+                game.ask(
+                    traitor,
+                    WHICH,
+                    "Which way out is added to the house?",
+                    names,
+                );
+                self.offered = rooms;
+            }
+        }
+    }
+
+    fn ask_where(&mut self, game: &mut Game, room: &'static str, rng: &mut fastrand::Rng) {
+        let Some(traitor) = self.dreamer else {
+            return;
+        };
+        let prompt = format!("Where does the {} go?", room.replace('_', " "));
+        if !game.ask_build(traitor, &format!("{WHERE}{room}"), &prompt, room, None, rng) {
+            if game.build_room(room, rng).is_some() {
+                self.add_ways(game, rng);
+            } else {
+                self.finish(game);
+            }
+        }
+    }
+
+    /// The ways out are all in: the traitor writes the number down, and the Nightmares come.
+    fn finish(&mut self, game: &mut Game) {
+        let ways = game.found(&WAYS_OUT).len();
+        game.set_counter("needed", i64::try_from(ways).unwrap_or(0));
+        for _ in 0..game.party.len() {
+            self.unleash(game);
+        }
+    }
+}
+
 impl HauntScript for Dream {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
         let Some(traitor) = game.traitor() else {
@@ -91,17 +148,38 @@ impl HauntScript for Dream {
         game.drop_everything(traitor);
         game.add_state(traitor, ASLEEP);
         self.bed = game.room_of(traitor);
-        let players = game.party.len();
-        for room in WAYS_OUT {
-            if game.found(&WAYS_OUT).len() >= players {
-                break;
-            }
-            game.build_room(room, rng);
+        self.add_ways(game, rng);
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == WHICH
+            && let Some(&room) = self.offered.get(option)
+        {
+            self.offered.clear();
+            self.ask_where(game, room, rng);
         }
-        let ways = game.found(&WAYS_OUT).len();
-        game.set_counter("needed", i64::try_from(ways).unwrap_or(0));
-        for _ in 0..players {
-            self.unleash(game);
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if let Some(room) = key.strip_prefix(WHERE)
+            && let Some(&room) = WAYS_OUT.iter().find(|&&each| each == room)
+        {
+            game.build_room_at(room, at, rng);
+            self.add_ways(game, rng);
         }
     }
 

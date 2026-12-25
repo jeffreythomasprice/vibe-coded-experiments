@@ -9433,7 +9433,7 @@ number = 2
 name = "The Séance"
 script = true
 setup = [
-    { do = "search_and_place_tile", room = "pentagram_chamber", area = "basement", far_from_revealer = true },
+    { do = "search_and_place_tile", room = "pentagram_chamber", area = "basement", far_from_revealer = true, chooser = "revealer" },
 ]
 counters = [
     { id = "traitor_knowledge", name = "Traitor: Knowledge", min = 0, max = 1 },
@@ -9818,7 +9818,7 @@ states = [{ id = "grabbed", name = "Grabbed", text = "A Sucker has you. You can 
 number = 24
 name = "Fly Away Home"
 script = true
-setup = [{ do = "search_and_place_tile", room = "organ_room" }]
+setup = [{ do = "search_and_place_tile", room = "organ_room", chooser = "hero" }]
 counters = [
     { id = "organ", name = "Organ started", min = 0, max = 1 },
     { id = "quiet", name = "Bats driven off", min = 0, max = 1 },

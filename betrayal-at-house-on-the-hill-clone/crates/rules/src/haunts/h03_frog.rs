@@ -11,11 +11,14 @@ const ROOTS: [&str; 3] = ["conservatory", "larder", "kitchen"];
 const ROOT: &str = "root_token";
 const FROG: &str = "frog";
 const UNFROG: &str = "unfrog";
+const WINGS: &str = "wings_of_raven";
 
 #[derive(Default)]
 pub(super) struct Frog {
     begun: bool,
     cat_out: bool,
+    /// The Witch, while her player picks where Wings of Raven takes her.
+    winging: Option<u32>,
 }
 
 impl Frog {
@@ -72,6 +75,27 @@ impl Frog {
         if let Some(hero) = seen {
             let damage = game.dice_roll(2, rng);
             game.damage(hero, DamageKind::Physical, damage);
+        } else if game.manual_monsters
+            && !prey.is_empty()
+            && let Some(traitor) = game.traitor()
+        {
+            // Any room in the house, as her player says.
+            let rooms: Vec<Room> = game
+                .open_rooms()
+                .into_iter()
+                .map(|(_, area, pos)| (area, pos))
+                .filter(|&room| room != at)
+                .collect();
+            if !rooms.is_empty() {
+                self.winging = Some(witch);
+                game.ask_room(
+                    traitor,
+                    WINGS,
+                    "Wings of Raven: which room does the Witch move to?",
+                    rooms,
+                    Vec::new(),
+                );
+            }
         } else if let Some(to) = rng.choice(prey).and_then(|hero| game.room_of(hero)) {
             game.move_monster(witch, to);
         }
@@ -95,6 +119,30 @@ impl HauntScript for Frog {
     ) {
         if ROOTS.contains(&game.room_name(area, pos).as_str()) {
             Self::root(game, (area, pos));
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == WINGS
+            && let Some(witch) = self.winging.take()
+        {
+            game.move_monster(witch, at);
+        }
+    }
+
+    /// Casting the spell takes her turn, so she does not walk from where she was.
+    fn monster_steps(&self, _game: &Game, token: u32, steps: u32) -> u32 {
+        if self.winging == Some(token) {
+            0
+        } else {
+            steps
         }
     }
 

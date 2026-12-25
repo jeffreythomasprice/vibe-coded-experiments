@@ -10,6 +10,8 @@ const BOARD: &str = "spirit_board_card";
 const SEARCH: &str = "search_grave";
 const DIG: &str = "dig_grave";
 const ASK: &str = "ask_board";
+const PLACE: &str = "place_basement_room";
+const GRAVE: &str = "choose_grave";
 /// The basement rooms there are at least to hide in.
 const ROOMS: usize = 5;
 
@@ -18,6 +20,10 @@ pub(super) struct Buried {
     grave: Option<Room>,
     /// Rooms searched this turn.
     searched: Vec<Room>,
+    /// The basement room drawn and waiting to be put down.
+    drawn: String,
+    /// A room that cannot be put anywhere: no more are drawn.
+    stuck: bool,
 }
 
 impl Buried {
@@ -27,6 +33,54 @@ impl Buried {
             .filter(|room| room.1 == Area::Basement)
             .map(|room| (room.1, room.2))
             .collect()
+    }
+
+    /// Draws the next basement room at random and has the traitor say where it goes, or,
+    /// with five there, has them write down which holds the grave.
+    fn next(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let traitor = game.traitor();
+        while !self.stuck && Self::basement(game).len() < ROOMS {
+            let Some(tile) = game.house.draw_anywhere(Area::Basement, rng) else {
+                break;
+            };
+            let room = tile.room.clone();
+            game.house.return_tile(tile);
+            self.drawn.clone_from(&room);
+            let Some(traitor) = traitor else {
+                game.build_room(&room, rng);
+                continue;
+            };
+            let places: Vec<Room> = game
+                .places_for_room(&room, rng)
+                .into_iter()
+                .filter(|place| place.0 == Area::Basement)
+                .collect();
+            let prompt = format!(
+                "Where does the {} go? ({} basement rooms so far)",
+                room.replace('_', " "),
+                Self::basement(game).len()
+            );
+            if game.ask_build(traitor, PLACE, &prompt, &room, Some(places), rng) {
+                return;
+            }
+            if game.build_room(&room, rng).is_none() {
+                break;
+            }
+        }
+        let rooms = Self::basement(game);
+        match traitor.filter(|_| !rooms.is_empty()) {
+            Some(traitor) => {
+                game.ask_room(
+                    traitor,
+                    GRAVE,
+                    "Secretly choose the room the grave is in",
+                    rooms,
+                    Vec::new(),
+                );
+                game.ask_in_secret();
+            }
+            None => self.grave = rng.choice(rooms),
+        }
     }
 
     fn found(game: &mut Game) {
@@ -40,20 +94,28 @@ impl Buried {
 
 impl HauntScript for Buried {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let ids: Vec<String> = game
-            .data
-            .rooms
-            .iter()
-            .filter(|room| room.areas.contains(&Area::Basement))
-            .map(|room| room.id.clone())
-            .collect();
-        for id in ids {
-            if Self::basement(game).len() >= ROOMS {
-                break;
+        self.next(game, rng);
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            PLACE => {
+                let drawn = self.drawn.clone();
+                if !game.build_room_at(&drawn, at, rng) && game.build_room(&drawn, rng).is_none() {
+                    self.stuck = true;
+                }
+                self.next(game, rng);
             }
-            game.build_room(&id, rng);
+            GRAVE => self.grave = Some(at),
+            _ => {}
         }
-        self.grave = rng.choice(Self::basement(game));
     }
 
     fn turn_start(

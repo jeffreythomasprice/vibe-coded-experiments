@@ -166,6 +166,14 @@ pub enum Target {
     Doorway,
     /// A place on one of these boards for the room being used to move to.
     Spot(Vec<Area>),
+    /// The room that the other end of a link goes in, for the player who made the first.
+    Link { kind: LinkKind, to: LinkTo },
+    /// One of these rooms (by id) that is in the house, to go to.
+    OneOf(Vec<String>),
+    /// The room of another explorer who is not revealed as the traitor, to go to.
+    Explorer,
+    /// A room next to the mover's, through a door: the acting explorer's own, or this one's.
+    Adjacent { who: Option<usize> },
 }
 
 /// Which room a card has the player put in the house.
@@ -261,14 +269,6 @@ pub enum CommandKind {
     MoveToRoom(String),
     /// The explorer must attack someone near, if they can.
     MustAttack,
-    /// Into a room next to this one that can be walked to.
-    MoveAdjacent,
-    /// Another explorer in the room into an adjacent room.
-    MoveOtherAdjacent,
-    /// To the room of an explorer who is not the traitor.
-    MoveToExplorer,
-    /// To one of these rooms that is in the house.
-    MoveToAnyOf(Vec<String>),
     PullCloser(Pulled),
     /// Put this room in the house, searching the stack for it, and move there.
     PlaceRoom(String),
@@ -276,10 +276,6 @@ pub enum CommandKind {
     /// move there.
     DrawRoomUntil(Option<Area>),
     PlaceNextRoom,
-    AddLink {
-        kind: LinkKind,
-        to: LinkTo,
-    },
     CrossLink(LinkKind),
     Stack {
         op: StackOp,
@@ -371,6 +367,8 @@ enum Then {
         stats: Vec<Stat>,
         max: Option<u32>,
     },
+    /// Which of these explorers is moved into an adjacent room.
+    MoveOther(Vec<usize>),
     ReturnItem(Vec<u32>),
     Give {
         serials: Vec<u32>,
@@ -994,6 +992,12 @@ impl Resolution {
                 }
                 self.run(table, rng, commands);
             }
+            Then::MoveOther(members) => match members.get(chosen) {
+                Some(&mover) => {
+                    self.step = Step::Target(Target::Adjacent { who: Some(mover) });
+                }
+                None => self.run(table, rng, commands),
+            },
             Then::ReturnItem(serials) => {
                 if let (Some(&serial), Some(holder)) = (serials.get(chosen), table.holder(member))
                     && let Some(item) = holder.inventory.remove(serial, holder.stats)
@@ -1676,10 +1680,37 @@ impl Resolution {
                 self.offer_roll(dice, table);
                 return true;
             }
-            Effect::MoveAdjacent => command!(CommandKind::MoveAdjacent),
-            Effect::MoveOtherAdjacent => command!(CommandKind::MoveOtherAdjacent),
-            Effect::MoveToExplorer => command!(CommandKind::MoveToExplorer),
-            Effect::MoveToAnyOf { rooms } => command!(CommandKind::MoveToAnyOf(rooms)),
+            Effect::MoveAdjacent => {
+                self.step = Step::Target(Target::Adjacent { who: None });
+                return true;
+            }
+            Effect::MoveOtherAdjacent => {
+                let others = table.here(who);
+                match others[..] {
+                    [] => self.notes.push("Nobody else is here".to_owned()),
+                    [only] => {
+                        self.step = Step::Target(Target::Adjacent { who: Some(only) });
+                        return true;
+                    }
+                    _ => {
+                        let options = others.iter().map(|&other| table.label(other)).collect();
+                        self.step = Step::Choose {
+                            prompt: "Who is moved?".to_owned(),
+                            options,
+                        };
+                        self.then = Some(Then::MoveOther(others));
+                        return true;
+                    }
+                }
+            }
+            Effect::MoveToExplorer => {
+                self.step = Step::Target(Target::Explorer);
+                return true;
+            }
+            Effect::MoveToAnyOf { rooms } => {
+                self.step = Step::Target(Target::OneOf(rooms));
+                return true;
+            }
             Effect::PullCloser { who: pulled } => command!(CommandKind::PullCloser(pulled)),
             Effect::PlaceRoom { room } => {
                 if self.place_by_player(Placing::Named(room), who, table, commands) {
@@ -1703,7 +1734,10 @@ impl Resolution {
                 self.step = Step::Target(Target::Spot(area.into_iter().collect()));
                 return true;
             }
-            Effect::AddLink { kind, to } => command!(CommandKind::AddLink { kind, to }),
+            Effect::AddLink { kind, to } => {
+                self.step = Step::Target(Target::Link { kind, to });
+                return true;
+            }
             Effect::CrossLink { kind } => command!(CommandKind::CrossLink(kind)),
             Effect::PeekStack { stack, count } => command!(CommandKind::Stack {
                 op: StackOp::Peek,

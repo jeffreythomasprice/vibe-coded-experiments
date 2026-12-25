@@ -38,6 +38,12 @@ pub const LEAP: &str = "leap_clear";
 
 const TURN_KEY: &str = "which_way_round";
 
+/// The start of the key of the question that puts a room searched out of the stack down.
+pub(super) const PLACE_TILE: &str = "place_tile:";
+
+/// How far from the revealer a room is to be put when it is to be far from them.
+pub(super) const FAR_ENOUGH: u32 = 5;
+
 impl Game {
     /// Puts a choice to the chooser's player. The script hears of the answer by
     /// [`super::HauntScript::chose`]. With one answer it is taken at once.
@@ -93,6 +99,51 @@ impl Game {
         if let Some(ask) = self.asks.back_mut() {
             ask.build = Some(room.to_owned());
         }
+    }
+
+    /// Who picks for the heroes when the books say only "a hero": the revealer, if they are
+    /// one, else the first living hero to the traitor's left.
+    pub fn hero_chooser(&self) -> usize {
+        let Some(haunt) = &self.haunt else {
+            return self.active;
+        };
+        if self.role(haunt.revealer) == crate::haunt::Role::Hero && !self.party[haunt.revealer].dead
+        {
+            return haunt.revealer;
+        }
+        let from = haunt.traitor.unwrap_or(haunt.anchor);
+        let count = self.party.len();
+        (1..=count)
+            .map(|step| (from + step) % count.max(1))
+            .find(|&seat| !self.party[seat].dead && self.role(seat) == crate::haunt::Role::Hero)
+            .unwrap_or(haunt.revealer)
+    }
+
+    /// Asks the chooser's player where the room, which is still in the stack, goes, and
+    /// which way round if it can go more than one. `places` are the places to choose from,
+    /// or any that it fits if `None`. The script hears of the place by
+    /// [`super::HauntScript::picked`], and puts it down with [`Game::build_room_at`], which
+    /// takes the way round that was picked. `false` if there is nowhere to put it.
+    pub fn ask_build(
+        &mut self,
+        chooser: usize,
+        key: &str,
+        prompt: &str,
+        room: &str,
+        places: Option<Vec<(Area, Pos)>>,
+        rng: &mut fastrand::Rng,
+    ) -> bool {
+        let fits = self.places_for_room(room, rng);
+        let places: Vec<(Area, Pos)> = match places {
+            Some(wanted) => wanted.into_iter().filter(|at| fits.contains(at)).collect(),
+            None => fits,
+        };
+        if places.is_empty() {
+            return false;
+        }
+        self.ask_room(chooser, key, prompt, places, Vec::new());
+        self.ask_builds(room);
+        true
     }
 
     /// The ways round the room fits at this place, as its doors are then.
@@ -157,9 +208,7 @@ impl Game {
         {
             self.chosen_turn = turning.turns.get(option).copied();
             let member = turning.ask.chooser;
-            self.with_scripts(|script, game| {
-                script.picked(game, &turning.ask.key, turning.at, member, rng);
-            });
+            self.room_picked(&turning.ask.key, turning.at, member, rng);
             self.chosen_turn = None;
             self.check_outcome();
             self.advance(rng);
@@ -223,10 +272,17 @@ impl Game {
             return;
         }
         let member = ask.chooser;
-        self.with_scripts(|script, game| {
-            script.picked(game, &ask.key, (area, pos), member, rng);
-        });
+        self.room_picked(&ask.key, (area, pos), member, rng);
         self.check_outcome();
         self.advance(rng);
+    }
+
+    /// A room has been picked for the question with this key: one that the engine asked for
+    /// is built, and the script hears of it either way.
+    fn room_picked(&mut self, key: &str, at: (Area, Pos), member: usize, rng: &mut fastrand::Rng) {
+        if let Some(room) = key.strip_prefix(PLACE_TILE) {
+            self.build_room_at(room, at, rng);
+        }
+        self.with_scripts(|script, game| script.picked(game, key, at, member, rng));
     }
 }

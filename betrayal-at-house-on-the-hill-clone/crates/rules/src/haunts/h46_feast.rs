@@ -18,6 +18,10 @@ const FETCH: &str = "see_victim_out";
 const KILL: &str = "kill_victim";
 const FEAST: &str = "feast";
 const RETURN: &str = "come_back";
+const DINING: &str = "place_dining_room";
+const ATTIC: &str = "place_attic";
+const FACING: &str = "victims_facing";
+const WAYS: [Side; 4] = [Side::North, Side::East, Side::South, Side::West];
 /// How far a Victim goes, on their own or led.
 const PACE: u32 = 2;
 
@@ -159,21 +163,77 @@ impl Feast {
     }
 }
 
-impl HauntScript for Feast {
-    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+impl Feast {
+    /// The Freaks sit down at the Dining Room, and a hero puts the Attic on the upper floor.
+    fn dining_done(&mut self, game: &mut Game, dining: Option<Room>, rng: &mut fastrand::Rng) {
         let heroes = game.heroes().len();
-        if let Some((area, pos)) = game.build_room("dining_room", rng) {
+        if let Some((area, pos)) = dining {
             let count = u32::try_from(heroes).unwrap_or(0);
             game.spawn_haunt_monster("freak", area, pos, count);
         }
-        if let Some(attic) = game.build_room("attic", rng) {
-            let facing = [Side::North, Side::East, Side::South, Side::West][rng.usize(0..4)];
-            for _ in 0..heroes {
-                add(game, attic, VICTIM);
-                self.victims.push((attic, facing));
-            }
-            game.set_counter("victims", i64::try_from(heroes).unwrap_or(0));
-            self.begun = true;
+        if let Some(attic) = game.house.find("attic") {
+            self.attic_done(game, attic);
+            return;
+        }
+        let places: Vec<Room> = game
+            .places_for_room("attic", rng)
+            .into_iter()
+            .filter(|place| place.0 == Area::SecondFloor)
+            .collect();
+        let chooser = game.hero_chooser();
+        let asked = game.ask_build(
+            chooser,
+            ATTIC,
+            "Where does the Attic go? It must be on the upper floor.",
+            "attic",
+            Some(places),
+            rng,
+        );
+        if !asked && let Some(attic) = game.build_room("attic", rng) {
+            self.attic_done(game, attic);
+        }
+    }
+
+    /// The Victims wait in the Attic, and the one who moves them says which way they face.
+    fn attic_done(&mut self, game: &mut Game, attic: Room) {
+        let heroes = game.heroes().len();
+        for _ in 0..heroes {
+            add(game, attic, VICTIM);
+            self.victims.push((attic, Side::North));
+        }
+        game.set_counter("victims", i64::try_from(heroes).unwrap_or(0));
+        self.begun = true;
+        let mover = Self::mover(game).unwrap_or_else(|| game.hero_chooser());
+        let names = WAYS.iter().map(|side| format!("{side:?}")).collect();
+        game.ask(mover, FACING, "Which way do all the Victims face?", names);
+    }
+}
+
+impl HauntScript for Feast {
+    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        if game.house.find("dining_room").is_some() {
+            self.dining_done(game, game.house.find("dining_room"), rng);
+            return;
+        }
+        // The traitor puts the Dining Room on the ground floor.
+        let places: Vec<Room> = game
+            .places_for_room("dining_room", rng)
+            .into_iter()
+            .filter(|place| place.0 == Area::GroundFloor)
+            .collect();
+        let asked = game.traitor().is_some_and(|traitor| {
+            game.ask_build(
+                traitor,
+                DINING,
+                "Where does the Dining Room go? It must be on the ground floor.",
+                "dining_room",
+                Some(places),
+                rng,
+            )
+        });
+        if !asked {
+            let at = game.build_room("dining_room", rng);
+            self.dining_done(game, at, rng);
         }
     }
 
@@ -212,6 +272,13 @@ impl HauntScript for Feast {
         member: usize,
         rng: &mut fastrand::Rng,
     ) {
+        if key == FACING
+            && let Some(&side) = WAYS.get(option)
+        {
+            for victim in &mut self.victims {
+                victim.1 = side;
+            }
+        }
         if key == RETURN
             && option == 1
             && let Some(hall) = game.house.find("entrance_hall")
@@ -228,6 +295,23 @@ impl HauntScript for Feast {
         member: usize,
         rng: &mut fastrand::Rng,
     ) {
+        if key == DINING {
+            if game.build_room_at("dining_room", to, rng) {
+                self.dining_done(game, Some(to), rng);
+            } else {
+                let at = game.build_room("dining_room", rng);
+                self.dining_done(game, at, rng);
+            }
+            return;
+        }
+        if key == ATTIC {
+            let built =
+                game.build_room_at("attic", to, rng) || game.build_room("attic", rng).is_some();
+            if built && let Some(attic) = game.house.find("attic") {
+                self.attic_done(game, attic);
+            }
+            return;
+        }
         if key != LEAD {
             return;
         }

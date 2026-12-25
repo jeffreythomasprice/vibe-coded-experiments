@@ -199,9 +199,14 @@ impl Map {
         };
         let picked = Layout::new(&self.game.house).pick(world);
         let pick = match self.game.targeting() {
-            Some(Target::Room { .. } | Target::AnyRoom) => {
-                picked.map(|(area, pos)| Pick::Room(area, pos))
-            }
+            Some(
+                Target::Room { .. }
+                | Target::AnyRoom
+                | Target::Link { .. }
+                | Target::OneOf(_)
+                | Target::Explorer
+                | Target::Adjacent { .. },
+            ) => picked.map(|(area, pos)| Pick::Room(area, pos)),
             Some(Target::NewRoom(_)) => picked.map(|(area, pos)| Pick::NewRoom(area, pos)),
             Some(Target::Doorway) => self
                 .doorways(here)

@@ -6,6 +6,7 @@ use house::Pos;
 use super::{Room, heroes_win};
 use crate::game::{Game, HauntOption, HauntScript, Outcome};
 
+const LIFT: &str = "mystic_elevator";
 const PACK: &str = "parachute";
 const SPENT: &str = "spent_token";
 const SEARCH_MIND: &str = "search_parachute_knowledge";
@@ -45,14 +46,10 @@ impl Airborne {
     }
 }
 
-impl HauntScript for Airborne {
-    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        self.hidden = game.party.len() / 2;
-        let lift = game
-            .house
-            .find("mystic_elevator")
-            .filter(|at| at.0 != Area::Basement)
-            .or_else(|| game.build_room("mystic_elevator", rng));
+impl Airborne {
+    /// Everyone in the basement is put in the lift (or the foyer, with none), and the
+    /// basement is gone.
+    fn evacuate(game: &mut Game, lift: Option<(Area, Pos)>, rng: &mut fastrand::Rng) {
         let refuge = lift.or_else(|| game.house.find("foyer"));
         for member in 0..game.party.len() {
             if game
@@ -68,7 +65,45 @@ impl HauntScript for Airborne {
                 game.close_room((area, pos), "is gone");
             }
         }
+    }
+}
+
+impl HauntScript for Airborne {
+    fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        self.hidden = game.party.len() / 2;
         self.begun = true;
+        let lift = game.house.find(LIFT).filter(|at| at.0 != Area::Basement);
+        if lift.is_none() {
+            // The revealer searches the stack for it and puts it on the ground or upper floor.
+            let revealer = game.haunt.as_ref().map_or(0, |haunt| haunt.revealer);
+            let mut places = game.places_for_room(LIFT, rng);
+            places.retain(|at| at.0 != Area::Basement);
+            if game.ask_build(
+                revealer,
+                LIFT,
+                "Where does the Mystic Elevator go?",
+                LIFT,
+                Some(places),
+                rng,
+            ) {
+                return;
+            }
+        }
+        let lift = lift.or_else(|| game.build_room(LIFT, rng));
+        Self::evacuate(game, lift, rng);
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == LIFT && game.build_room_at(LIFT, at, rng) {
+            Self::evacuate(game, Some(at), rng);
+        }
     }
 
     /// Heroes slow each other as monsters would.

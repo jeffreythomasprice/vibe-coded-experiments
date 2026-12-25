@@ -1,11 +1,12 @@
 //! Haunt 9, The Dance of Death. Nobody starts as the traitor.
 
-use data::Stat;
+use data::{Area, Stat};
 
 use super::{Room, traitor_wins};
 use crate::game::{Foe, Game, HauntOption, HauntScript};
 use crate::haunt::Role;
 
+const BUILT: [&str; 3] = [CHAMBER, "stairs_from_basement", BALLROOM];
 const SYMBOL: &str = "holy_symbol";
 const BALLROOM: &str = "ballroom";
 const CHAMBER: &str = "pentagram_chamber";
@@ -56,6 +57,40 @@ impl Dance {
         }
     }
 
+    /// The haunt revealer searches the stack for the next of the Chamber, the stairs and the
+    /// Ballroom that is not in the house, and puts it where they choose: the first two in the
+    /// basement (the Chamber as far from them as it can be), the Ballroom on the ground floor.
+    /// One at a time, as each changes where the next can go.
+    fn place_next(game: &mut Game, rng: &mut fastrand::Rng) {
+        for room in BUILT {
+            if game.house.find(room).is_some() {
+                continue;
+            }
+            let area = if room == BALLROOM {
+                Area::GroundFloor
+            } else {
+                Area::Basement
+            };
+            let mut places = game.places_for_room(room, rng);
+            places.retain(|at| at.0 == area);
+            if room == CHAMBER {
+                let from = game
+                    .haunt
+                    .as_ref()
+                    .and_then(|haunt| game.room_of(haunt.revealer));
+                let distance = |at: &Room| from.map_or(0, |(_, pos)| pos.distance(at.1));
+                let farthest = places.iter().map(distance).max().unwrap_or(0);
+                places.retain(|at| distance(at) == farthest);
+            }
+            let chooser = game.hero_chooser();
+            let prompt = format!("Where does the {} go?", room.replace('_', " "));
+            if game.ask_build(chooser, room, &prompt, room, Some(places), rng) {
+                return;
+            }
+            game.build_room(room, rng);
+        }
+    }
+
     fn here_with_symbol(game: &Game, room: Option<Room>) -> bool {
         game.holder_of(SYMBOL)
             .is_some_and(|holder| game.room_of(holder) == room)
@@ -64,8 +99,21 @@ impl Dance {
 
 impl HauntScript for Dance {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        for room in ["stairs_from_basement", CHAMBER, BALLROOM] {
-            game.build_room(room, rng);
+        Self::place_next(game, rng);
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if BUILT.contains(&key) {
+            game.build_room_at(key, at, rng);
+            // Where the next goes may depend on where this one went.
+            Self::place_next(game, rng);
         }
     }
 

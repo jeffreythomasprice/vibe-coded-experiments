@@ -524,6 +524,15 @@ impl CardLayout {
     }
 }
 
+fn link_name(kind: data::LinkKind) -> &'static str {
+    match kind {
+        data::LinkKind::SecretStairs => "secret stairs",
+        data::LinkKind::SecretPassage => "secret passage",
+        data::LinkKind::WallSwitch => "wall switch",
+        data::LinkKind::Slide => "slide",
+    }
+}
+
 /// What the player is asked to point at. `room` is the name of the room that was drawn,
 /// if one was.
 pub(crate) fn target_prompt(target: &Target, room: Option<&str>) -> String {
@@ -539,6 +548,13 @@ pub(crate) fn target_prompt(target: &Target, room: Option<&str>) -> String {
         }
         Target::AnyRoom => "Click any room in the house to go there".to_owned(),
         Target::Doorway => "Click a blocked doorway of your room (Esc: cancel)".to_owned(),
+        Target::Link { kind, .. } => format!(
+            "Click a lit room for the other end of the {}",
+            link_name(*kind)
+        ),
+        Target::OneOf(_) => "Click a lit room to go to".to_owned(),
+        Target::Explorer => "Click a lit room with an explorer to go to".to_owned(),
+        Target::Adjacent { .. } => "Click a lit room next door to move into".to_owned(),
         // Once the dice have said it moves, it has to.
         Target::Spot(_) => "Click a lit place for the room to move to".to_owned(),
         Target::NewRoom(on) => format!(

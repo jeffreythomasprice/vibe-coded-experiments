@@ -31,6 +31,7 @@ const OPENINGS: [&str; 12] = [
     "tower",
     "balcony",
 ];
+const STAIRS: &str = "stairs_from_basement";
 const HEART: [&str; 3] = ["foyer", "entrance_hall", "grand_staircase"];
 
 #[derive(Default)]
@@ -82,7 +83,22 @@ impl United {
 
 impl HauntScript for United {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        game.build_room("stairs_from_basement", rng);
+        // A hero searches the stack for the stairs and puts them in the basement.
+        let chooser = game.hero_chooser();
+        let mut basement = game.places_for_room(STAIRS, rng);
+        basement.retain(|at| at.0 == Area::Basement);
+        if game.house.find(STAIRS).is_some()
+            || !game.ask_build(
+                chooser,
+                STAIRS,
+                "Where do the Stairs from Basement go?",
+                STAIRS,
+                Some(basement),
+                rng,
+            )
+        {
+            game.build_room(STAIRS, rng);
+        }
         if let Some(traitor) = game.traitor() {
             game.add_state(traitor, MONSTROUS);
             let track = game.party[traitor].stats.get_mut(Stat::Might);
@@ -218,7 +234,9 @@ impl HauntScript for United {
         _member: usize,
         rng: &mut fastrand::Rng,
     ) {
-        if key == BURN {
+        if key == STAIRS {
+            game.build_room_at(STAIRS, at, rng);
+        } else if key == BURN {
             Self::burn(game, at, rng);
         } else if key == DRIVE
             && let Some((traitor, _)) = self.drive.take()

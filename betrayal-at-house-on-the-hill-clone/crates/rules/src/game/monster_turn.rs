@@ -7,12 +7,14 @@ use std::collections::{HashMap, VecDeque};
 use data::{Area, Stat};
 use house::Pos;
 
-use super::{Ask, Game};
+use super::{Ask, Event, Game};
 use crate::monsters::{self, Mover};
 
 /// The key of the questions asked while the monsters are moved.
 const KEY: &str = "monster_turn";
 const ELEVATOR: &str = "mystic_elevator";
+/// The key of the question of which way round a room a monster found goes.
+const TURN_KEY: &str = "monster_room_turn";
 
 /// The monsters' turn under way.
 #[derive(Debug, Clone, Default)]
@@ -37,6 +39,26 @@ pub struct MonsterPhase {
     buttons: Vec<Button>,
     /// The ids behind the buttons the haunt adds.
     offered: Vec<String>,
+    /// A room the current one has found, waiting to hear which way round it goes.
+    found: Option<FoundRoom>,
+}
+
+/// A room drawn for a monster whose player has yet to turn it.
+#[derive(Debug, Clone)]
+struct FoundRoom {
+    tile: house::Tile,
+    from: (Area, Pos),
+    pos: Pos,
+    cost: u32,
+    turns: Vec<u8>,
+}
+
+/// What came of drawing a room for a monster.
+enum Drawn {
+    /// The room is held for its way round, or already put down.
+    Asked,
+    /// No room goes there.
+    Nothing,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -316,6 +338,14 @@ impl Game {
         option: usize,
         rng: &mut fastrand::Rng,
     ) -> bool {
+        if ask.key == TURN_KEY {
+            let found = self.phase.as_mut().and_then(|phase| phase.found.take());
+            if let Some(found) = found {
+                let turns = found.turns.get(option).copied().unwrap_or(0);
+                self.monster_room_placed(found, turns, rng);
+            }
+            return true;
+        }
         if ask.key != KEY {
             return false;
         }
@@ -396,9 +426,152 @@ impl Game {
             .is_none_or(|board| board.room(to.1).is_none());
         if !empty {
             self.monsters[index].at = to;
-        } else if let Some(found) = self.monster_discovers(self.monsters[index].at, to.1, rng) {
-            self.monsters[index].at = found;
+        } else {
+            // Its player says which way round a new room goes, if more than one does.
+            let from = self.monsters[index].at;
+            match self.monster_draws_room(from, to.1, cost, ask.chooser, rng) {
+                Drawn::Asked => return true,
+                Drawn::Nothing => {}
+            }
         }
+        self.monster_arrived(index, token, cost, rng);
+        true
+    }
+
+    /// Draws a room for the monster beside `from`. With more than one way round that fits
+    /// it is held and the question asked: the move is finished once it is answered. With
+    /// one it is put down at once.
+    fn monster_draws_room(
+        &mut self,
+        from: (Area, Pos),
+        pos: Pos,
+        cost: u32,
+        chooser: usize,
+        rng: &mut fastrand::Rng,
+    ) -> Drawn {
+        let area = from.0;
+        let Some(entry) = self
+            .house
+            .board(area)
+            .and_then(|board| board.room(from.1))
+            .and_then(|room| {
+                room.tile
+                    .doors
+                    .iter()
+                    .find(|&&side| from.1.neighbor(side) == pos)
+                    .map(|side| side.opposite())
+            })
+        else {
+            return Drawn::Nothing;
+        };
+        let tile = match self.house.draw_for(area, pos, entry, rng) {
+            Ok(tile) => tile,
+            Err(house::HouseError::NeverFits) => {
+                self.house.board_up(area, pos);
+                return Drawn::Nothing;
+            }
+            Err(error) => {
+                tracing::error!(%error, "cannot draw a room for a monster");
+                return Drawn::Nothing;
+            }
+        };
+        let turns = self.house.turns_for(&tile, area, pos, entry);
+        let found = FoundRoom {
+            tile,
+            from,
+            pos,
+            cost,
+            turns: turns.clone(),
+        };
+        match turns[..] {
+            [] => {
+                self.house.return_tile(found.tile);
+                return Drawn::Nothing;
+            }
+            [only] => {
+                self.monster_room_placed(found, only, rng);
+                return Drawn::Asked;
+            }
+            _ => {}
+        }
+        let FoundRoom { tile, .. } = found;
+        let labels: Vec<String> = turns
+            .iter()
+            .map(|&turned| {
+                let doors: Vec<String> = tile
+                    .turned(turned)
+                    .doors
+                    .iter()
+                    .map(|side| format!("{side:?}").to_lowercase())
+                    .collect();
+                format!("Doors {}", doors.join(", "))
+            })
+            .collect();
+        let name = tile.room.replace('_', " ");
+        if let Some(phase) = &mut self.phase {
+            phase.found = Some(FoundRoom {
+                tile,
+                from,
+                pos,
+                cost,
+                turns,
+            });
+        }
+        self.asks.push_front(Ask {
+            key: TURN_KEY.to_owned(),
+            prompt: format!("Which way round does the {name} go?"),
+            options: labels,
+            rooms: Vec::new(),
+            chooser,
+            secret: false,
+            build: None,
+        });
+        self.open_ask();
+        Drawn::Asked
+    }
+
+    /// Puts down the room found for the monster, turned as said, and goes on with its move.
+    fn monster_room_placed(&mut self, found: FoundRoom, turns: u8, rng: &mut fastrand::Rng) {
+        let Some(token) = self.phase.as_ref().and_then(|phase| phase.current) else {
+            return;
+        };
+        let Some(index) = self.monster_index(token) else {
+            self.finish_monster(rng);
+            return;
+        };
+        let (area, pos) = (found.from.0, found.pos);
+        let entry = self
+            .house
+            .board(area)
+            .and_then(|board| board.room(found.from.1))
+            .and_then(|room| {
+                room.tile
+                    .doors
+                    .iter()
+                    .find(|&&side| found.from.1.neighbor(side) == pos)
+                    .map(|side| side.opposite())
+            });
+        if let Some(entry) = entry {
+            let placement = house::Placement { area, pos, turns };
+            match self
+                .house
+                .place(&self.data, &found.tile, placement, entry, rng)
+            {
+                Ok(changed) => {
+                    self.made_again(&changed, rng);
+                    self.add_rules(area, pos);
+                    self.events.push(Event::RoomPlaced { area, pos });
+                    self.refresh_reach();
+                    self.monsters[index].at = (area, pos);
+                }
+                Err(error) => tracing::warn!(%error, "cannot put a monster's room down"),
+            }
+        }
+        self.monster_arrived(index, token, found.cost, rng);
+    }
+
+    /// The monster has gone to a room: it has used its spaces, and goes on if it can.
+    fn monster_arrived(&mut self, index: usize, token: u32, cost: u32, rng: &mut fastrand::Rng) {
         if let Some(phase) = &mut self.phase {
             // A passage takes the whole move.
             phase.left = if std::mem::take(&mut phase.passage) {
@@ -415,7 +588,6 @@ impl Game {
         } else {
             self.ask_monster();
         }
-        true
     }
 
     fn finish_monster(&mut self, rng: &mut fastrand::Rng) {

@@ -7,6 +7,9 @@ use crate::game::{AttackInfo, AttackMods, Foe, Game, HauntScript, Outcome};
 use crate::haunt::Role;
 
 const CHAMBER: &str = "pentagram_chamber";
+const MOVE: &str = "leave_chamber";
+const PLACE: &str = "place_rat";
+const CALL: &str = "call_rat_room";
 
 #[derive(Default)]
 pub(super) struct Piper {
@@ -15,6 +18,13 @@ pub(super) struct Piper {
     /// The traitor died before getting there.
     caught: bool,
     placed: bool,
+    /// Explorers still to say which room they are put in.
+    moving: usize,
+    /// Rats the traitor has yet to place, and in which rooms they may go.
+    owed: usize,
+    pool: Vec<Room>,
+    /// Each room takes one of the owed Rats at most.
+    once: bool,
 }
 
 impl Piper {
@@ -28,6 +38,59 @@ impl Piper {
                     .any(|each| each.monster.token == rat && !each.monster.stunned)
             })
             .collect()
+    }
+
+    /// Puts the Rats down: one in each unoccupied room with a symbol, the traitor saying
+    /// where the rest go, or which rooms get one if there are fewer than rooms.
+    fn place_rats(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        let mut rooms: Vec<Room> = game
+            .open_rooms()
+            .into_iter()
+            .filter(|(id, ..)| {
+                id != CHAMBER && game.room_cards.get(id).copied().flatten().is_some()
+            })
+            .map(|(_, area, pos)| (area, pos))
+            .filter(|&at| (0..game.party.len()).all(|each| game.room_of(each) != Some(at)))
+            .collect();
+        if rooms.is_empty() {
+            rooms.extend(game.house.find("entrance_hall"));
+        }
+        let rats = game.party.len() * 2;
+        let chosen = game.traitor().is_some() && rooms.len() > 1 && rats != rooms.len();
+        if !chosen {
+            rng.shuffle(&mut rooms);
+            for index in 0..rats {
+                if let Some(&(area, pos)) = rooms.get(index % rooms.len().max(1)) {
+                    game.spawn_haunt_monster("rat", area, pos, 1);
+                }
+            }
+            self.placed = true;
+            return;
+        }
+        if rats > rooms.len() {
+            for &(area, pos) in &rooms {
+                game.spawn_haunt_monster("rat", area, pos, 1);
+            }
+            self.owed = rats - rooms.len();
+            self.once = false;
+        } else {
+            self.owed = rats;
+            self.once = true;
+        }
+        self.pool = rooms;
+        self.ask_rat(game);
+    }
+
+    /// Asks the traitor where the next Rat goes.
+    fn ask_rat(&self, game: &mut Game) {
+        let Some(traitor) = game.traitor() else {
+            return;
+        };
+        if self.owed == 0 || self.pool.is_empty() {
+            return;
+        }
+        let prompt = format!("Which room gets a Rat? ({} to place)", self.owed);
+        game.ask_room(traitor, PLACE, &prompt, self.pool.clone(), Vec::new());
     }
 
     fn safe(game: &Game, member: usize) -> bool {
@@ -44,47 +107,89 @@ impl HauntScript for Piper {
                 track.adjust(1);
             }
         }
-        // Anyone in the chamber is put next door.
+        // Anyone in the chamber is put next door, as their own player says, before the
+        // Rats go down.
         if let Some(chamber) = game.house.find(CHAMBER) {
             let beside = game.rooms_beside(chamber, true);
             for member in 0..game.party.len() {
-                if game.room_of(member) == Some(chamber)
-                    && let Some(to) = rng.choice(beside.iter().copied())
-                {
-                    game.place_explorer(member, to, rng);
+                if game.room_of(member) != Some(chamber) || beside.is_empty() {
+                    continue;
+                }
+                if beside.len() == 1 || game.party[member].dead {
+                    if let Some(&to) = beside.first() {
+                        game.place_explorer(member, to, rng);
+                    }
+                    continue;
+                }
+                let prompt = format!(
+                    "{}: which room next to the Pentagram Chamber do you go to?",
+                    game.name_of(member)
+                );
+                game.ask_room(member, MOVE, &prompt, beside.clone(), Vec::new());
+                self.moving += 1;
+            }
+        }
+        if self.moving == 0 {
+            self.place_rats(game, rng);
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            MOVE => {
+                game.place_explorer(member, at, rng);
+                self.moving = self.moving.saturating_sub(1);
+                if self.moving == 0 {
+                    self.place_rats(game, rng);
                 }
             }
-        }
-        let mut rooms: Vec<Room> = game
-            .open_rooms()
-            .into_iter()
-            .filter(|(id, ..)| {
-                id != CHAMBER && game.room_cards.get(id).copied().flatten().is_some()
-            })
-            .map(|(_, area, pos)| (area, pos))
-            .filter(|&at| (0..game.party.len()).all(|each| game.room_of(each) != Some(at)))
-            .collect();
-        rng.shuffle(&mut rooms);
-        if rooms.is_empty() {
-            rooms.extend(game.house.find("entrance_hall"));
-        }
-        let rats = game.party.len() * 2;
-        for index in 0..rats {
-            if let Some(&(area, pos)) = rooms.get(index % rooms.len().max(1)) {
-                game.spawn_haunt_monster("rat", area, pos, 1);
+            PLACE => {
+                game.spawn_haunt_monster("rat", at.0, at.1, 1);
+                if self.once {
+                    self.pool.retain(|&each| each != at);
+                }
+                self.owed = self.owed.saturating_sub(1);
+                self.ask_rat(game);
+                self.placed = self.owed == 0;
             }
+            CALL => {
+                if game.living_monsters("rat").len() < game.party.len() * 2 {
+                    game.spawn_haunt_monster("rat", at.0, at.1, 1);
+                }
+            }
+            _ => {}
         }
-        self.placed = true;
     }
 
     fn step(&mut self, game: &mut Game, id: &str, _member: usize, rng: &mut fastrand::Rng) {
         if id != "call_rat" || game.living_monsters("rat").len() >= game.party.len() * 2 {
             return;
         }
-        if let Some(chamber) = game.house.find(CHAMBER)
-            && let Some((area, pos)) = rng.choice(game.rooms_beside(chamber, true))
-        {
-            game.spawn_haunt_monster("rat", area, pos, 1);
+        let Some(chamber) = game.house.find(CHAMBER) else {
+            return;
+        };
+        let beside = game.rooms_beside(chamber, true);
+        match (game.traitor(), beside.len()) {
+            (_, 0) => {}
+            (Some(traitor), 2..) => game.ask_room(
+                traitor,
+                CALL,
+                "Which room next to the Pentagram Chamber gets the Rat?",
+                beside,
+                Vec::new(),
+            ),
+            _ => {
+                if let Some((area, pos)) = rng.choice(beside) {
+                    game.spawn_haunt_monster("rat", area, pos, 1);
+                }
+            }
         }
     }
 

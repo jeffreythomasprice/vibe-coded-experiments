@@ -34,6 +34,7 @@ impl HauntScript for Darkness {
                     room: "chapel".to_owned(),
                     area: None,
                     far_from_revealer: true,
+                    chooser: Some(data::TileChooser::LeftOfRevealer),
                 },
                 rng,
             );

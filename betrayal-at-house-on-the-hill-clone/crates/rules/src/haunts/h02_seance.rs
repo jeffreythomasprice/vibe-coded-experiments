@@ -134,13 +134,23 @@ impl HauntScript for Seance {
                         })
                         .collect();
                     let attic = game.house.find("attic");
-                    if let Some(at) = attic.or_else(|| rng.choice(empty)) {
+                    if let Some(at) = attic {
+                        game.close_room(at, "collapses");
+                    } else if let Some(traitor) = game.traitor().filter(|_| !empty.is_empty()) {
+                        game.ask_room(
+                            traitor,
+                            COLLAPSE,
+                            "Which upper room collapses first?",
+                            empty,
+                            Vec::new(),
+                        );
+                    } else if let Some(at) = rng.choice(empty) {
                         game.close_room(at, "collapses");
                     }
                 } else {
                     let rooms = Self::fallable(game);
                     let chooser = if game.party[member].dead {
-                        game.heroes().first().copied()
+                        Some(game.hero_chooser())
                     } else {
                         Some(member)
                     };

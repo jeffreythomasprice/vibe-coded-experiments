@@ -1,5 +1,7 @@
 //! What cards ask the game to do with rooms, links between rooms, stacks and monsters.
 
+use crate::haunt::Role;
+use cards::Target;
 use data::{Area, CardKind, LinkKind, LinkTo, Outcome, Pulled, Stat};
 use house::{Placement, Pos};
 
@@ -132,7 +134,12 @@ impl Game {
     }
 
     /// Where a link of this kind from the room `from` could lead.
-    fn link_ends(&self, kind: LinkKind, to: LinkTo, from: (Area, Pos)) -> Vec<(Area, Pos)> {
+    pub(super) fn link_ends(
+        &self,
+        kind: LinkKind,
+        to: LinkTo,
+        from: (Area, Pos),
+    ) -> Vec<(Area, Pos)> {
         let wanted: Vec<Area> = match to {
             LinkTo::Any => house::AREAS.to_vec(),
             LinkTo::OtherFloor => house::AREAS
@@ -164,22 +171,95 @@ impl Game {
             .collect()
     }
 
-    /// Makes a link from the member's room to another, with a token at each end.
-    pub(super) fn add_link(
+    /// The rooms that can be picked for the target the open card is waiting on, when it is
+    /// one of rooms that follow from the board: where a link's other end goes, the rooms
+    /// that can be gone to, and the room beside the one who moves. Nothing for any other.
+    pub fn target_rooms(&self) -> Vec<(Area, Pos)> {
+        let Some(card) = &self.card else {
+            return Vec::new();
+        };
+        let mover = card.resolution.acting();
+        let open = |at: &(Area, Pos)| self.haunt_area_open(at.0);
+        match self.targeting() {
+            Some(Target::Link { kind, to }) => self
+                .room_of(mover)
+                .map(|from| self.link_ends(kind, to, from))
+                .unwrap_or_default(),
+            Some(Target::OneOf(rooms)) => rooms
+                .iter()
+                .filter_map(|room| self.house.find(room))
+                .filter(open)
+                .collect(),
+            Some(Target::Explorer) => {
+                let mut rooms: Vec<(Area, Pos)> = Vec::new();
+                for other in 0..self.party.len() {
+                    if other == mover || self.party[other].dead || self.role(other) == Role::Traitor
+                    {
+                        continue;
+                    }
+                    if let Some(at) = self.room_of(other)
+                        && open(&at)
+                        && !rooms.contains(&at)
+                    {
+                        rooms.push(at);
+                    }
+                }
+                rooms
+            }
+            Some(Target::Adjacent { who }) => {
+                let Some((area, pos)) = self.room_of(who.unwrap_or(mover)) else {
+                    return Vec::new();
+                };
+                self.house
+                    .board(area)
+                    .map(|board| board.adjacent(pos, true))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|pos| (area, pos))
+                    .filter(open)
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Carries out the pick of a room for a target that [`Game::target_rooms`] lists, if it
+    /// is one of them. Whether it was.
+    pub(super) fn pick_listed(
+        &mut self,
+        (area, pos): (Area, Pos),
+        rng: &mut fastrand::Rng,
+    ) -> Option<bool> {
+        let target = self.targeting()?;
+        let mover = self.card.as_ref()?.resolution.acting();
+        if !matches!(
+            target,
+            Target::Link { .. } | Target::OneOf(_) | Target::Explorer | Target::Adjacent { .. }
+        ) {
+            return None;
+        }
+        if !self.target_rooms().contains(&(area, pos)) {
+            return Some(false);
+        }
+        match target {
+            Target::Link { kind, .. } => {
+                let from = self.room_of(mover)?;
+                self.add_link_to(mover, kind, from, (area, pos));
+            }
+            Target::Adjacent { who } => self.drop_into(who.unwrap_or(mover), area, pos, rng),
+            _ => self.drop_into(mover, area, pos, rng),
+        }
+        Some(true)
+    }
+
+    /// Makes a link from one room to another, with a token at each end.
+    pub(super) fn add_link_to(
         &mut self,
         member: usize,
         kind: LinkKind,
-        to: LinkTo,
-        rng: &mut fastrand::Rng,
+        from: (Area, Pos),
+        end: (Area, Pos),
     ) {
-        let Some(from) = self.room_of(member) else {
-            return;
-        };
-        let ends = self.link_ends(kind, to, from);
-        let Some(end) = rng.choice(ends) else {
-            self.not_yet(&format!("No room to join the {kind:?} to"));
-            return;
-        };
         let token = Link::token(kind);
         self.place_token(from, token);
         self.place_token(end, token);

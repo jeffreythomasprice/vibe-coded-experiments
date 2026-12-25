@@ -139,7 +139,10 @@ fn answer_card(game: &mut Game, rng: &mut fastrand::Rng) -> String {
 fn pick_target(game: &mut Game, card: &str, rng: &mut fastrand::Rng) -> String {
     let waiting = format!("{:?}", game.card);
     let chooser = game.who_picks().unwrap_or(game.active);
-    for (area, pos) in places(game, rng) {
+    // Those that the board says are open go first.
+    let mut listed = game.target_rooms();
+    rng.shuffle(&mut listed);
+    for (area, pos) in listed.into_iter().chain(places(game, rng)) {
         for pick in [
             Pick::Room(area, pos),
             Pick::NewRoom(area, pos),

@@ -8,6 +8,14 @@ use crate::haunt::Role;
 
 /// The weapons that may be the cursed one.
 const CURSED: [&str; 4] = ["axe", "spear", "blood_dagger", "sacrificial_dagger"];
+const FEAR: &str = "fear";
+/// The pairs of traits the fear can take a point from, as offered.
+const FEARS: [(Stat, Stat); 4] = [
+    (Stat::Sanity, Stat::Might),
+    (Stat::Sanity, Stat::Speed),
+    (Stat::Knowledge, Stat::Might),
+    (Stat::Knowledge, Stat::Speed),
+];
 const STUDY_MIGHT: &str = "study_might";
 const STUDY_KNOWLEDGE: &str = "study_knowledge";
 
@@ -50,11 +58,35 @@ impl HauntScript for Jack {
                 game.notice("Crimson Jack returns, stronger");
             }
         } else if Self::here(game, member) && game.trait_roll(member, Stat::Sanity, 0, rng) < 3 {
-            let mental = rng.choice([Stat::Sanity, Stat::Knowledge]);
-            let physical = rng.choice([Stat::Might, Stat::Speed]);
-            for stat in [mental, physical].into_iter().flatten() {
-                game.change_trait(member, stat, -1);
-            }
+            game.ask(
+                member,
+                FEAR,
+                &format!(
+                    "{}: lose a point from a mental and a physical trait",
+                    game.name_of(member)
+                ),
+                FEARS
+                    .iter()
+                    .map(|(mental, physical)| format!("{} and {}", mental.name(), physical.name()))
+                    .collect(),
+            );
+        }
+    }
+
+    /// The hero says which mental and which physical trait the fear takes a point from.
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == FEAR
+            && let Some(&(mental, physical)) = FEARS.get(option)
+        {
+            game.change_trait(member, mental, -1);
+            game.change_trait(member, physical, -1);
         }
     }
 

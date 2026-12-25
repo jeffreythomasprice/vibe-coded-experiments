@@ -151,8 +151,34 @@ impl HauntScript for Sickness {
             }
             self.traitors.push(first);
         }
-        game.build_room(LAB, rng);
+        // The revealer searches the stack for the lab and puts it in a legal place.
+        let revealer = game.haunt.as_ref().map_or(0, |haunt| haunt.revealer);
+        if game.house.find(LAB).is_none()
+            && !game.ask_build(
+                revealer,
+                LAB,
+                "Where does the Research Laboratory go?",
+                LAB,
+                None,
+                rng,
+            )
+        {
+            game.build_room(LAB, rng);
+        }
         self.begun = true;
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == LAB {
+            game.build_room_at(LAB, at, rng);
+        }
     }
 
     fn plays_when_dead(&self, game: &Game, member: usize) -> bool {

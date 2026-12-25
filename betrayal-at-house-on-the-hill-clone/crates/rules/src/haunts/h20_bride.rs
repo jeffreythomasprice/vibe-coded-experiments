@@ -1,6 +1,7 @@
 //! Haunt 20, Ghost Bride.
 
-use data::{CharacterSex, Stat};
+use data::{Area, CharacterSex, Stat};
+use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
 use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
@@ -11,6 +12,8 @@ const REMAINS: &str = "remains";
 const NAME: &str = "name_groom";
 const LOCATE: &str = "locate_body";
 const DIG: &str = "dig_body";
+const CHAPEL: &str = "place_chapel";
+const CRYPT: &str = "place_crypt";
 /// The turn of the wedding on which it is done.
 const MARRIED: i64 = 3;
 
@@ -45,6 +48,50 @@ impl Bride {
             .or_else(|| rng.choice(heroes))
     }
 
+    /// The traitor puts the Chapel where the heroes will find it hardest.
+    fn place_chapel(game: &mut Game, rng: &mut fastrand::Rng) {
+        if game.house.find("chapel").is_none() {
+            let asked = game.traitor().is_some_and(|traitor| {
+                game.ask_build(
+                    traitor,
+                    CHAPEL,
+                    "Where does the Chapel go? Make it hard for the heroes to reach.",
+                    "chapel",
+                    None,
+                    rng,
+                )
+            });
+            if asked {
+                return;
+            }
+            game.build_room("chapel", rng);
+        }
+        Self::place_crypt(game, rng);
+    }
+
+    /// A hero puts the Crypt in the basement.
+    fn place_crypt(game: &mut Game, rng: &mut fastrand::Rng) {
+        if game.house.find("crypt").is_none() {
+            let places: Vec<(Area, Pos)> = game
+                .places_for_room("crypt", rng)
+                .into_iter()
+                .filter(|place| place.0 == Area::Basement)
+                .collect();
+            let chooser = game.hero_chooser();
+            let asked = game.ask_build(
+                chooser,
+                CRYPT,
+                "Where does the Crypt go? It must be in the basement.",
+                "crypt",
+                Some(places),
+                rng,
+            );
+            if !asked {
+                game.build_room("crypt", rng);
+            }
+        }
+    }
+
     fn in_chapel(game: &Game, item: &str) -> bool {
         let chapel = game.house.find("chapel");
         game.holder_of(item)
@@ -54,8 +101,7 @@ impl Bride {
 
 impl HauntScript for Bride {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        game.build_room("chapel", rng);
-        game.build_room("crypt", rng);
+        Self::place_chapel(game, rng);
         let traitor = game.traitor();
         if let Some((area, pos)) = traitor.and_then(|traitor| game.room_of(traitor)) {
             game.spawn_haunt_monster("ghost_bride", area, pos, 1);
@@ -70,6 +116,22 @@ impl HauntScript for Bride {
         self.groom = Self::choose(game, rng);
         if let Some(groom) = self.groom {
             game.notice(format!("The Bride has chosen {}", game.name_of(groom)));
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: Room,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == CHAPEL {
+            game.build_room_at("chapel", at, rng);
+            Self::place_crypt(game, rng);
+        } else if key == CRYPT {
+            game.build_room_at("crypt", at, rng);
         }
     }
 

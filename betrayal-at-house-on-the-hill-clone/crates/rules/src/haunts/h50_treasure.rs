@@ -17,6 +17,8 @@ const POINT: &str = "point";
 const DODGE: &str = "dodge";
 const PUZZLE: &str = "puzzle";
 const SPOILS: &str = "spoils";
+/// The room whose hidden clue the puzzle box takes.
+const EXTRA: &str = "extra_clue";
 
 #[derive(Default)]
 pub(super) struct Treasure {
@@ -32,6 +34,8 @@ pub(super) struct Treasure {
     pain: Vec<(usize, u32)>,
     /// The fight being asked about: winner, loser and by how much.
     won: Option<(usize, usize, u32)>,
+    /// Who the puzzle box lets take clues, and how many more.
+    extras: Option<(usize, u32)>,
 }
 
 impl Treasure {
@@ -158,17 +162,30 @@ impl Treasure {
         }
     }
 
-    /// Takes a clue from somewhere in the house, or from those never put down.
-    fn extra(&mut self, rng: &mut fastrand::Rng) -> Option<u32> {
-        let hidden: Vec<usize> = (0..self.rooms.len())
-            .filter(|&place| !self.rooms[place].2)
-            .collect();
-        match rng.choice(hidden) {
-            Some(place) => {
-                self.rooms[place].2 = true;
-                Some(self.rooms[place].1)
+    /// Has the puzzle box's finder take the next clue from anywhere in the house: they pick
+    /// a room whose clue is still hidden, or it comes from those never put down.
+    fn take_extras(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+        while let Some((member, left)) = self.extras {
+            if left == 0 || game.party[member].dead {
+                self.extras = None;
+                return;
             }
-            None => self.spare.pop(),
+            let hidden: Vec<Room> = self
+                .rooms
+                .iter()
+                .filter(|room| !room.2)
+                .map(|room| room.0)
+                .collect();
+            if hidden.is_empty() {
+                self.extras = Some((member, left - 1));
+                if let Some(clue) = self.spare.pop() {
+                    self.found(game, member, clue, rng);
+                }
+                continue;
+            }
+            let prompt = format!("Take a hidden clue from which room? ({left} to take)");
+            game.ask_room(member, EXTRA, &prompt, hidden, Vec::new());
+            return;
         }
     }
 
@@ -332,11 +349,8 @@ impl HauntScript for Treasure {
                 };
                 self.found(game, member, clue, rng);
                 if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5 {
-                    for _ in 0..2 {
-                        if let Some(extra) = self.extra(rng) {
-                            self.found(game, member, extra, rng);
-                        }
-                    }
+                    self.extras = Some((member, 2));
+                    self.take_extras(game, rng);
                 } else {
                     self.hurt_freely(game, member, 4, rng);
                 }
@@ -363,12 +377,21 @@ impl HauntScript for Treasure {
         game: &mut Game,
         key: &str,
         at: (Area, Pos),
-        _member: usize,
+        member: usize,
         rng: &mut fastrand::Rng,
     ) {
         if key == COLLAPSE {
             ruin::ruin(game, at, "collapses", false, rng);
             Self::bury(game, rng);
+        } else if key == EXTRA
+            && let Some((who, left)) = self.extras
+            && who == member
+        {
+            self.extras = Some((who, left.saturating_sub(1)));
+            if let Some(clue) = self.take_from(Some(at)) {
+                self.found(game, who, clue, rng);
+            }
+            self.take_extras(game, rng);
         }
     }
 

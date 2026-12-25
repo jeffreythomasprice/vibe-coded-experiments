@@ -156,17 +156,17 @@ One screen is shared, so secrecy is by covers: nothing stops someone looking. Se
 
 ## The 50 haunts
 
-Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in `haunt_fixes.rs`, `haunt_choices.rs`, `haunt_flights.rs`, `haunt_heirs.rs` and `haunt_feasts.rs`), and `crates/autoplay/tests/random_play.rs` plays every one at several player counts to catch stalls and panics. `tools/simulate` plays one from a seed or a scenario (`SIMULATE.md`). ⚠️ says where it differs from the books.
+Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in `haunt_fixes.rs`, `haunt_choices.rs`, `haunt_flights.rs`, `haunt_heirs.rs` and `haunt_feasts.rs`; where the books leave a placement or a pick to a player, `haunt_picks_builds.rs`, `haunt_picks_traitor.rs`, `haunt_picks_tokens.rs` and `haunt_picks_heroes.rs`), and `crates/autoplay/tests/random_play.rs` plays every one at several player counts to catch stalls and panics. `tools/simulate` plays one from a seed or a scenario (`SIMULATE.md`). ⚠️ says where it differs from the books.
 
 | # | Haunt | |
 |---|---|---|
 | 1 | The Mummy Walks | ✅ |
 | 2 | The Séance | ✅ |
-| 3 | Frog-Leg Stew | ✅ |
+| 3 | Frog-Leg Stew | ✅ When the monsters are moved by hand, the Witch's player picks the room for Wings of Raven, and the Witch loses her walk that turn. |
 | 4 | The Web of Destiny | ✅ |
 | 5 | I Was a Teenage Lycanthrope | ⚠️ A Werewolf that shares in the win is not named apart from the traitor. |
 | 6 | The Floating Eye | ✅ |
-| 7 | Carnivorous Ivy | ✅ |
+| 7 | Carnivorous Ivy | ✅ With more Creeper rooms than Roots, the traitor picks the Root rooms; rooms found while that is asked get no Root. |
 | 8 | Wail of the Banshee | ✅ |
 | 9 | The Dance of Death | ✅ |
 | 10 | Family Gathering | ✅ |
@@ -174,7 +174,7 @@ Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in
 | 12 | Fleshwalkers | ✅ |
 | 13 | Perchance to Dream | ✅ |
 | 14 | The Stars Are Right | ✅ |
-| 15 | Here There Be Dragons | ✅ The Shield turns away the Furnace Room and Burning Man as well as the breath. |
+| 15 | Here There Be Dragons | ✅ The traitor picks which of the two rooms each of the Shield and the Armor goes in (a single room found gets it at once). The Shield turns away the Furnace Room and Burning Man as well as the breath. |
 | 16 | The Phantom's Embrace | ✅ |
 | 17 | A Breath of Wind | ✅ |
 | 18 | United We Stand | ✅ |
@@ -188,8 +188,8 @@ Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in
 | 26 | Pay the Piper | ✅ |
 | 27 | Amok Flesh | ✅ |
 | 28 | Ring of King Solomon | ⚠️ A bound Demon is sent to any room within its Speed in one go. A hero it strikes may use roll aids; the Demon has none. |
-| 29 | Frankenstein's Legacy | ✅ |
-| 30 | Tomb of Dracula | ⚠️ The game's Vampires decide for themselves; a second player's shared win is missing. Domination rolls offer roll aids to the hero and to a turned Vampire. |
+| 29 | Frankenstein's Legacy | ✅ The traitor picks the lab (or where the first to fit goes) but not which lab tile is searched for: the Research Laboratory is tried first. |
+| 30 | Tomb of Dracula | ⚠️ The traitor picks the tomb in secret. The game's Vampires decide for themselves; a second player's shared win is missing. Domination rolls offer roll aids to the hero and to a turned Vampire. |
 | 31 | Airborne | ✅ |
 | 32 | Lost | ⚠️ The game places the occupied rooms when the house is rearranged; what lay in rooms set aside goes to the Entrance Hall. |
 | 33 | An Invocation of Darkness | ✅ |
@@ -205,8 +205,8 @@ Each has tests in `crates/rules/tests/batch1.rs` to `batch6.rs` (finer points in
 | 43 | The Star-Sickness | ✅ A willing traitor who takes the Serum dies. |
 | 44 | Death Doth Find Us All | ✅ |
 | 45 | Tick, Tick, Tick | ✅ |
-| 46 | The Feast | ⚠️ The Victims' shared facing is picked at random and not drawn. A hero outside is asked each turn whether to go back in. Freaks feast by themselves, and bringing a Victim out and going back in is one button (2 moves). |
-| 47 | Worm Ouroboros | ⚠️ The game chooses which way round a room a Head opens is turned. |
+| 46 | The Feast | ⚠️ A hero outside is asked each turn whether to go back in. Freaks feast by themselves, and bringing a Victim out and going back in is one button (2 moves). |
+| 47 | Worm Ouroboros | ⚠️ With the monsters moved by hand, the traitor picks the door and which way round the new room turns; moved by the game, it chooses both. |
 | 48 | Stacked Like Cordwood | ✅ |
 | 49 | You Wear It Well | ⚠️ A Soul goes through a wall or up a shaft by a button (1 move), not by walking. Any room whose text names Might, Speed or physical damage leaves a Soul alone. |
 | 50 | Treasure Hunt | ✅ |

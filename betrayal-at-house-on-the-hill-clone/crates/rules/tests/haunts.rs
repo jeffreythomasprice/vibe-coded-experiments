@@ -794,6 +794,7 @@ icon = "a chalk mark"
             room: "kitchen".into(),
             area: Some(Area::GroundFloor),
             far_from_revealer: false,
+            chooser: None,
         },
         &mut rng,
     );
@@ -804,6 +805,49 @@ icon = "a chalk mark"
         Some(1),
         "put there once found"
     );
+    Ok(())
+}
+
+#[test]
+fn a_room_searched_for_with_a_chooser_goes_where_that_player_picks() -> TestResult {
+    let text = r#"
+number = 12
+name = "Chosen"
+traitor = { rule = "revealer" }
+setup = [{ do = "place_token", token = "mark", at = { kind = "room", room = "kitchen" } }]
+[[tokens]]
+id = "mark"
+name = "Mark"
+icon = "a chalk mark"
+"#;
+    let (mut game, mut rng, number) = game_with(3, text)?;
+    begin(&mut game, number, 0, &mut rng);
+    game.run_step(
+        &data::SetupStep::SearchAndPlaceTile {
+            room: "kitchen".into(),
+            area: Some(Area::GroundFloor),
+            far_from_revealer: false,
+            chooser: Some(data::TileChooser::LeftOfRevealer),
+        },
+        &mut rng,
+    );
+    game.step(&mut rng);
+    assert!(
+        game.house.find("kitchen").is_none(),
+        "nothing is put down yet"
+    );
+    let ask = game.asking().cloned().ok_or("nobody is asked")?;
+    assert_eq!(ask.chooser, 1, "the one to the left of the revealer");
+    let &(area, pos) = ask.rooms.last().ok_or("nowhere to put it")?;
+    game.pick_haunt_room(area, pos, &mut rng);
+    // It may then ask which way round; take the first.
+    while game.asking().is_some() {
+        game.attack_choose(0, &mut rng);
+    }
+    game.step(&mut rng);
+    assert_eq!(game.house.find("kitchen"), Some((area, pos)));
+    // And the step that was waiting for it goes on.
+    assert_eq!(game.tokens.get(&(area, pos)).map(Vec::len), Some(1));
     Ok(())
 }
 
@@ -931,6 +975,7 @@ fn a_registered_script_takes_the_place_of_the_data_and_its_hooks_are_called() ->
             room: "kitchen".into(),
             area: Some(Area::GroundFloor),
             far_from_revealer: false,
+            chooser: None,
         },
         &mut rng,
     );

@@ -607,6 +607,10 @@ impl Map {
             Some(
                 Target::Spot(_)
                 | Target::AnyRoom
+                | Target::Link { .. }
+                | Target::OneOf(_)
+                | Target::Explorer
+                | Target::Adjacent { .. }
                 | Target::NewRoom(_)
                 | Target::Room {
                     optional: false, ..
@@ -1691,6 +1695,19 @@ fixture = { trigger = "use", effects = [
     /// Starts a haunt and puts away what it gives to be read.
     fn haunt_begins(game: &mut Rig, revealer: usize) {
         game.3.game.force_haunt(revealer);
+        // Where the books leave something to a player the haunt asks them, which these
+        // tests answer with the first choice.
+        let mut rng = fastrand::Rng::with_seed(3);
+        for _ in 0..20 {
+            game.3.game.step(&mut rng);
+            let Some(ask) = game.3.game.asking().cloned() else {
+                break;
+            };
+            match ask.rooms.first() {
+                Some(&(area, pos)) => game.3.game.pick_haunt_room(area, pos, &mut rng),
+                None => game.3.game.attack_choose(0, &mut rng),
+            }
+        }
         game.3.apply_events();
         game.3.sheets.clear();
     }

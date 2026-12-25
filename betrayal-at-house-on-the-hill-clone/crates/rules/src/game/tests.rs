@@ -2366,14 +2366,11 @@ fn drawing_a_card_stops_the_moving_but_not_the_turn_while_there_is_something_to_
 #[test]
 fn a_secret_passage_links_two_rooms_and_costs_one_space() -> TestResult {
     let mut rig = three_players()?;
-    rig.game.add_link(
-        0,
-        data::LinkKind::SecretPassage,
-        data::LinkTo::Any,
-        &mut rig.rng,
-    );
-    assert_eq!(rig.game.links.len(), 1);
     let here = room_of(&rig.game, 0)?;
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    rig.game
+        .add_link_to(0, data::LinkKind::SecretPassage, here, foyer);
+    assert_eq!(rig.game.links.len(), 1);
     assert!(
         rig.game.tokens[&here]
             .iter()
@@ -2397,6 +2394,162 @@ fn a_secret_passage_links_two_rooms_and_costs_one_space() -> TestResult {
     rig.game.take_link(place, &mut rig.rng);
     assert_eq!(rig.game.room_of(0), Some(back));
     assert_eq!(rig.game.moves_left, 1);
+    Ok(())
+}
+
+/// Gets a card whose roll does `effect` open for the first player, in the Mystic Elevator.
+fn card_doing(rig: &mut Rig, effect: Effect) -> TestResult {
+    elevator_doing(rig, effect)?;
+    rig.game.answer(Answer::Roll, &mut rig.rng);
+    Ok(())
+}
+
+#[test]
+fn the_second_secret_passage_token_goes_in_the_room_the_player_picks() -> TestResult {
+    let mut rig = three_players()?;
+    let from = card_doing(
+        &mut rig,
+        Effect::AddLink {
+            kind: data::LinkKind::SecretPassage,
+            to: data::LinkTo::Any,
+        },
+    );
+    from?;
+    let game = &mut rig.game;
+    assert!(matches!(game.targeting(), Some(Target::Link { .. })));
+    assert!(game.links.is_empty(), "nothing is left to chance");
+    let rooms = game.target_rooms();
+    assert!(rooms.len() > 2, "every other room is offered: {rooms:?}");
+    let here = game.room_of(0).ok_or("nowhere")?;
+    assert!(!rooms.contains(&here));
+    // The room it is in, which is not offered, is no use.
+    game.pick(Pick::Room(here.0, here.1), &mut rig.rng);
+    assert!(game.links.is_empty());
+    let foyer = game.house.find("foyer").ok_or("no foyer")?;
+    game.pick(Pick::Room(foyer.0, foyer.1), &mut rig.rng);
+    assert_eq!(game.links.len(), 1);
+    assert_eq!((game.links[0].a, game.links[0].b), (here, foyer));
+    assert!(game.targeting().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_secret_passage_with_one_place_to_go_is_made_without_asking() -> TestResult {
+    let mut rig = three_players()?;
+    card_doing(
+        &mut rig,
+        Effect::AddLink {
+            kind: data::LinkKind::SecretPassage,
+            to: data::LinkTo::Basement,
+        },
+    )?;
+    // Only the Basement Landing is in the basement so far.
+    assert!(rig.game.targeting().is_none());
+    assert_eq!(rig.game.links.len(), 1);
+    assert_eq!(rig.game.links[0].b.0, Area::Basement);
+    Ok(())
+}
+
+#[test]
+fn the_player_chooses_which_room_to_go_to_of_those_named() -> TestResult {
+    let mut rig = three_players()?;
+    card_doing(
+        &mut rig,
+        Effect::MoveToAnyOf {
+            rooms: vec!["foyer".to_owned(), "entrance_hall".to_owned()],
+        },
+    )?;
+    assert!(matches!(rig.game.targeting(), Some(Target::OneOf(_))));
+    let hall = rig.game.house.find("entrance_hall").ok_or("no hall")?;
+    // One that is not named cannot be picked.
+    let stairs = rig
+        .game
+        .house
+        .find("grand_staircase")
+        .ok_or("no staircase")?;
+    rig.game.pick(Pick::Room(stairs.0, stairs.1), &mut rig.rng);
+    assert!(rig.game.targeting().is_some());
+    rig.game.pick(Pick::Room(hall.0, hall.1), &mut rig.rng);
+    assert_eq!(rig.game.room_of(0), Some(hall));
+    Ok(())
+}
+
+#[test]
+fn going_to_an_explorer_does_not_offer_the_revealed_traitor() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(1);
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    let cell = rig
+        .game
+        .cell_in(2, foyer.0, foyer.1, &mut rig.rng)
+        .ok_or("no cell")?;
+    rig.game.party[2].mob.teleport(cell);
+    let haunt = rig.game.haunt.as_mut().ok_or("no haunt")?;
+    haunt.roles = vec![
+        crate::haunt::Role::Hero,
+        crate::haunt::Role::Hero,
+        crate::haunt::Role::Traitor,
+    ];
+    card_doing(&mut rig, Effect::MoveToExplorer)?;
+    // Only the room of the other hero is left, so there is nothing to ask.
+    assert!(rig.game.targeting().is_none());
+    let hall = rig.game.house.find("entrance_hall").ok_or("no hall")?;
+    assert_eq!(rig.game.room_of(0), Some(hall));
+    Ok(())
+}
+
+#[test]
+fn going_to_an_explorer_asks_which_when_there_are_rooms_to_choose_from() -> TestResult {
+    let mut rig = three_players()?;
+    let foyer = rig.game.house.find("foyer").ok_or("no foyer")?;
+    let cell = rig
+        .game
+        .cell_in(2, foyer.0, foyer.1, &mut rig.rng)
+        .ok_or("no cell")?;
+    rig.game.party[2].mob.teleport(cell);
+    card_doing(&mut rig, Effect::MoveToExplorer)?;
+    assert!(matches!(rig.game.targeting(), Some(Target::Explorer)));
+    assert_eq!(rig.game.target_rooms().len(), 2);
+    rig.game.pick(Pick::Room(foyer.0, foyer.1), &mut rig.rng);
+    assert_eq!(rig.game.room_of(0), Some(foyer));
+    Ok(())
+}
+
+#[test]
+fn the_player_picks_which_explorer_is_moved_to_an_adjacent_room() -> TestResult {
+    let mut rig = three_players()?;
+    let here = elevator_doing(&mut rig, Effect::MoveOtherAdjacent)?;
+    for other in [1, 2] {
+        let cell = rig
+            .game
+            .cell_in(other, here.0, here.1, &mut rig.rng)
+            .ok_or("no cell")?;
+        rig.game.party[other].mob.teleport(cell);
+    }
+    rig.game.answer(Answer::Roll, &mut rig.rng);
+    let Some(card) = &rig.game.card else {
+        return Err("no card".into());
+    };
+    assert!(
+        matches!(card.resolution.step(), cards::Step::Choose { prompt, .. } if prompt == "Who is moved?")
+    );
+    rig.game.answer(Answer::Option(1), &mut rig.rng);
+    // The elevator joins only the hall, so that is taken at once.
+    let hall = rig.game.house.find("entrance_hall").ok_or("no hall")?;
+    assert_eq!(rig.game.room_of(2), Some(hall));
+    assert_eq!(rig.game.room_of(1), Some(here));
+    assert_eq!(rig.game.room_of(0), Some(here));
+    Ok(())
+}
+
+#[test]
+fn moving_into_an_adjacent_room_is_the_players_pick_among_those_with_a_door() -> TestResult {
+    let mut rig = three_players()?;
+    card_doing(&mut rig, Effect::MoveAdjacent)?;
+    // The elevator joins only the hall, so that is taken at once.
+    let hall = rig.game.house.find("entrance_hall").ok_or("no hall")?;
+    assert!(rig.game.targeting().is_none());
+    assert_eq!(rig.game.room_of(0), Some(hall));
     Ok(())
 }
 

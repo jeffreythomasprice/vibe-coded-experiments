@@ -1,6 +1,6 @@
 //! Haunt 29, Frankenstein's Legacy.
 
-use data::Stat;
+use data::{Area, Stat};
 
 use super::heroes_win;
 use crate::game::{AttackInfo, AttackMods, FightReport, Foe, Game, HauntOption, HauntScript};
@@ -9,8 +9,14 @@ use crate::haunt::Role;
 const LABS: [&str; 2] = ["research_laboratory", "operating_laboratory"];
 const THROW: &str = "throw_torch";
 const PUSH: &str = "push_monster";
+const WHICH: &str = "monster_lab";
+const BUILD: &str = "build_lab";
 
-pub(super) struct Frankenstein;
+#[derive(Default)]
+pub(super) struct Frankenstein {
+    /// The laboratory being put in the house.
+    lab: &'static str,
+}
 
 impl Frankenstein {
     fn monster(game: &Game) -> Option<u32> {
@@ -30,11 +36,64 @@ impl Frankenstein {
 
 impl HauntScript for Frankenstein {
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let at = rng
-            .choice(game.found(&LABS))
-            .or_else(|| LABS.iter().find_map(|room| game.build_room(room, rng)));
-        if let Some((area, pos)) = at {
-            game.spawn_haunt_monster("monster", area, pos, 1);
+        let labs = game.found(&LABS);
+        let traitor = game.traitor();
+        match (labs.len(), traitor) {
+            (0, _) => {
+                // The traitor puts the first laboratory from the stack on the upper level.
+                for lab in LABS {
+                    let places: Vec<_> = game
+                        .places_for_room(lab, rng)
+                        .into_iter()
+                        .filter(|place| place.0 == Area::SecondFloor)
+                        .collect();
+                    if let Some(chooser) = traitor.filter(|_| !places.is_empty()) {
+                        self.lab = lab;
+                        let prompt = format!(
+                            "Where does the {} go? The Monster starts there.",
+                            lab.replace('_', " ")
+                        );
+                        if game.ask_build(chooser, BUILD, &prompt, lab, Some(places), rng) {
+                            return;
+                        }
+                    }
+                }
+                if let Some((area, pos)) = LABS.iter().find_map(|room| game.build_room(room, rng)) {
+                    game.spawn_haunt_monster("monster", area, pos, 1);
+                }
+            }
+            (1, _) | (_, None) => {
+                if let Some(&(area, pos)) = labs.first() {
+                    game.spawn_haunt_monster("monster", area, pos, 1);
+                }
+            }
+            (_, Some(traitor)) => {
+                game.ask_room(
+                    traitor,
+                    WHICH,
+                    "Which laboratory does the Monster start in?",
+                    labs,
+                    Vec::new(),
+                );
+            }
+        }
+    }
+
+    fn picked(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        at: (Area, house::Pos),
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        let placed = match key {
+            WHICH => true,
+            BUILD => game.build_room_at(self.lab, at, rng),
+            _ => return,
+        };
+        if placed {
+            game.spawn_haunt_monster("monster", at.0, at.1, 1);
         }
     }
 

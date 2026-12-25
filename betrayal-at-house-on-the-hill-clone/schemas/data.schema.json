@@ -3541,6 +3541,16 @@
         "active"
       ]
     },
+    "TileChooser": {
+      "description": "Whose player picks where a room searched out of the stack goes, and which way round (with `far_from_revealer`, from the places at least 5 rooms from the revealer's, or the farthest if none is). Without one the game puts it at the first place it fits.",
+      "type": "string",
+      "enum": [
+        "traitor",
+        "revealer",
+        "left_of_revealer",
+        "hero"
+      ]
+    },
     "RoleName": {
       "description": "What an explorer can be made.",
       "type": "string",
@@ -4405,6 +4415,9 @@
             "far_from_revealer": {
               "type": "boolean",
               "default": false
+            },
+            "chooser": {
+              "$ref": "#/definitions/TileChooser"
             }
           }
         },

@@ -31,6 +31,8 @@ const SWAT: &str = "swat";
 const SWAT_WITH: &str = "swat:";
 const ROOST: &str = "roost";
 const ENTRY: &str = "bat_entry";
+/// The start of the key of the question of whom a Bat goes after, ending in its token.
+const PREY: &str = "bat_prey:";
 const ORGAN_WAYS: [&str; 2] = ["play_organ", "play_organ_music"];
 /// Where the first Bats are, three in one of each pair.
 const ROOSTS: [[&str; 2]; 2] = [["tower", "attic"], ["chasm", "catacombs"]];
@@ -47,6 +49,8 @@ pub(super) struct Bats {
     /// The Bats still to be let in by hand, and the rooms given one this time round.
     coming: u32,
     given: Vec<Room>,
+    /// The heroes each Bat that waits for the traitor's word could go after.
+    choices: Vec<(u32, Vec<usize>)>,
 }
 
 impl Bats {
@@ -113,6 +117,15 @@ impl Bats {
             .collect();
         let prompt = format!("Which way does a Bat get in? {} to come", self.coming);
         game.ask_room(traitor, ENTRY, &prompt, free, Vec::new());
+    }
+
+    /// The Bat tries to latch onto the hero.
+    fn latch(&mut self, game: &mut Game, bat: u32, hero: usize, rng: &mut fastrand::Rng) {
+        if game.dice_roll(1, rng) == 2 {
+            game.kill_monster(bat);
+            self.clinging[hero] += 1;
+            game.notice(format!("A Bat latches onto {}", game.name_of(hero)));
+        }
     }
 
     fn musician(game: &Game, member: usize) -> bool {
@@ -236,13 +249,47 @@ impl HauntScript for Bats {
                 .into_iter()
                 .filter(|&hero| game.room_of(hero) == Some(at))
                 .collect();
-            if let Some(hero) = rng.choice(prey)
-                && game.dice_roll(1, rng) == 2
-            {
-                game.kill_monster(bat);
-                self.clinging[hero] += 1;
-                game.notice(format!("A Bat latches onto {}", game.name_of(hero)));
+            match (prey.len(), game.traitor()) {
+                (2.., Some(traitor)) if game.manual_monsters => {
+                    // The traitor's player says which hero it goes after.
+                    let names = prey.iter().map(|&hero| game.name_of(hero)).collect();
+                    let prompt = format!(
+                        "Which hero does the Bat in {} go after?",
+                        game.room_name(at.0, at.1)
+                    );
+                    game.ask(traitor, &format!("{PREY}{bat}"), &prompt, names);
+                    self.choices.push((bat, prey));
+                }
+                _ => {
+                    if let Some(hero) = rng.choice(prey) {
+                        self.latch(game, bat, hero, rng);
+                    }
+                }
             }
+        }
+        self.count(game);
+    }
+
+    fn chose(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        option: usize,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        let Some(bat) = key.strip_prefix(PREY).and_then(|id| id.parse::<u32>().ok()) else {
+            return;
+        };
+        let Some(place) = self.choices.iter().position(|each| each.0 == bat) else {
+            return;
+        };
+        let (_, prey) = self.choices.remove(place);
+        if let Some(&hero) = prey.get(option)
+            && !game.party[hero].dead
+            && game.living_monsters("bat").contains(&bat)
+        {
+            self.latch(game, bat, hero, rng);
         }
         self.count(game);
     }
