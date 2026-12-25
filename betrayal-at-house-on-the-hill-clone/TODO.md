@@ -1,8 +1,5 @@
 in flight:
 
-secret passage seems to be assigned at random, but I think in game the player that revealed it would pick the location
-
-
 
 todo:
 
