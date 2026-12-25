@@ -5,6 +5,7 @@
 //! what needs a click on the map comes in as a [`Pick`].
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use cards::{Decks, Inventory};
 use data::{Area, CardKind, Fixture, GameData};
@@ -39,6 +40,7 @@ mod stuck;
 mod token_figures;
 mod turn;
 mod types;
+mod view;
 mod walk;
 
 #[cfg(test)]
@@ -60,6 +62,7 @@ pub use script::{
 pub use states::Effects;
 pub use token_figures::{Object, Standing, TokenFigure};
 pub use types::{Explorer, Falling, Lasting, OpenCard, Opening, Origin, Reveal, Source};
+pub use view::{GameView, Viewer};
 pub use walk::{Checkpoint, Walk};
 
 #[derive(Debug, thiserror::Error)]
@@ -73,7 +76,7 @@ pub enum GameError {
 }
 
 /// Something that happened in the rules which the screen has to show or take note of.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     /// The turn passed to the explorer at this place in the party; the view goes to them.
     TurnStarted(usize),
@@ -123,7 +126,7 @@ pub enum Event {
 }
 
 /// A place picked on the map for what the open card is waiting for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pick {
     /// A room in play.
     Room(Area, Pos),
@@ -138,7 +141,7 @@ pub enum Pick {
 /// The state of a game, and its rules.
 pub struct Game {
     /// What the rooms and their printed rules are.
-    pub data: GameData,
+    pub data: Arc<GameData>,
     pub house: House,
     /// In turn order.
     pub party: Vec<Explorer>,
@@ -327,7 +330,7 @@ impl Game {
             .collect::<Result<Vec<_>, MobError>>()?;
 
         let mut game = Self {
-            data: data.clone(),
+            data: Arc::new(data.clone()),
             house,
             party,
             active: 0,

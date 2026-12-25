@@ -12,13 +12,16 @@ atlas = { path = "crates/atlas" }
 autoplay = { path = "crates/autoplay" }
 camera = { path = "crates/camera" }
 cards = { path = "crates/cards" }
+client = { path = "crates/client" }
 data = { path = "crates/data" }
 game = { path = "crates/game" }
 house = { path = "crates/house" }
 mobs = { path = "crates/mobs" }
+protocol = { path = "crates/protocol" }
 rooms = { path = "crates/rooms" }
 rules = { path = "crates/rules" }
 schema-gen = { path = "crates/schema-gen" }
+server = { path = "crates/server" }
 stats = { path = "crates/stats" }
 
 bytemuck = { version = "1", features = ["derive"] }
@@ -43,6 +46,7 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-web = "0.1"
+uuid = { version = "1", default-features = false, features = ["serde"] }
 typify = { version = "0.11", default-features = false }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

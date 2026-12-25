@@ -8,7 +8,7 @@ use house::Pos;
 use super::Game;
 
 /// A card that was drawn.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct CardRecord {
     /// The card's id.
     pub card: String,

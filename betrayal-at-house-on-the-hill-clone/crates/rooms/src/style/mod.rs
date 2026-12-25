@@ -97,7 +97,7 @@ pub(crate) fn build(
     Ok(Some(RoomPlan {
         room: room.id.clone(),
         name: room.name.clone(),
-        style: room.layout.style(),
+        style: room.layout.style().to_owned(),
         floor,
         wall,
         fill,

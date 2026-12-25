@@ -5,6 +5,7 @@
 
 use camera::Rect;
 use glam::{Vec2, vec2};
+use protocol::Command;
 
 use super::Map;
 use crate::ui::layout;
@@ -150,40 +151,29 @@ impl Map {
     }
 
     /// Does what a button asks.
-    pub(super) fn do_action(&mut self, action: Action, rng: &mut fastrand::Rng) {
+    pub(super) fn do_action(&mut self, action: Action) {
         match action {
-            Action::Attack => self.game.begin_attack(),
-            Action::Decline => self.game.decline_card(rng),
-            Action::BasementStairs => self.game.place_basement_stairs(rng),
-            Action::RevealTraitor => {
-                if let Err(refused) = self.game.reveal_traitor(self.game.active) {
-                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
-                }
+            Action::Attack => self.send(Command::BeginAttack),
+            Action::Decline => self.send(Command::DeclineCard),
+            Action::BasementStairs => self.send(Command::PlaceBasementStairs),
+            Action::RevealTraitor => self.send(Command::RevealTraitor),
+            Action::Exchange(with) => self.send(Command::ExchangeTokens { with }),
+            Action::Help(victim, condition) => {
+                self.send(Command::FreeOther { victim, condition });
             }
-            Action::Exchange(index) => {
-                if let Err(refused) = self.game.exchange_tokens(index, rng) {
-                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
-                }
-            }
-            Action::Help(victim, id) => self.game.free_other(victim, id, rng),
-            Action::Link(place) => self.game.take_link(place, rng),
-            Action::Take(place) => {
-                if let Err(refused) = self.game.pick_up(&[place]) {
-                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
-                }
-            }
-            Action::Choose(place) => self.game.attack_choose(place, rng),
-            Action::GiveTo(index) => {
-                if let Some(serial) = self.giving.take()
-                    && let Err(refused) = self.game.give_item(serial, index)
-                {
-                    self.notice = Some((refused.to_string(), super::reveal::NOTICE_TIME));
+            Action::Link(place) => self.send(Command::TakeLink { place }),
+            Action::Take(place) => self.send(Command::PickUp { place }),
+            Action::Choose(place) => self.send(Command::AttackChoose { place }),
+            Action::GiveTo(to) => {
+                if let Some(serial) = self.giving.take() {
+                    self.send(Command::GiveItem { serial, to });
                 }
             }
             Action::Back => self.giving = None,
             Action::Haunt(place) => {
                 if let Some(option) = self.game.haunt_actions().get(place) {
-                    self.game.do_haunt_action(&option.id, rng);
+                    let id = option.id.clone();
+                    self.send(Command::HauntAction { id });
                 }
             }
             Action::HauntPage => self.open_haunt_pages(),

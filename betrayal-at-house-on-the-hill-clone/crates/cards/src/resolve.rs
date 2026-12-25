@@ -23,7 +23,7 @@ pub struct Holder<'a> {
 }
 
 /// What a haunt shields an explorer from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Guard {
     pub no_physical: bool,
     pub no_mental: bool,
@@ -153,7 +153,7 @@ pub struct DiceMod {
 }
 
 /// Something the players pick on the map.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Target {
     /// A placed room to move to, on this board or else the member's own. With `optional`
     /// it can be given up on.
@@ -177,7 +177,7 @@ pub enum Target {
 }
 
 /// Which room a card has the player put in the house.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Placing {
     /// The room with this id, taken out of the stack.
     Named(String),
@@ -186,7 +186,7 @@ pub enum Placing {
 }
 
 /// What the resolution is waiting for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Step {
     /// To take the card up or leave it.
     Offer,
@@ -219,7 +219,7 @@ pub enum Step {
     Done,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Answer {
     Accept,
     Decline,
@@ -240,7 +240,7 @@ pub enum Answer {
 }
 
 /// What a stack operation does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum StackOp {
     Peek,
     Arrange,
@@ -310,7 +310,7 @@ pub struct Command {
 }
 
 /// The last roll of a check.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Rolled {
     pub member: usize,
     pub faces: Vec<u8>,
@@ -319,7 +319,7 @@ pub struct Rolled {
 }
 
 /// What a throw of the dice is for.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 enum Purpose {
     /// The face's own chart.
     Chart,
@@ -339,7 +339,7 @@ enum Purpose {
 }
 
 /// The state of `roll_each_trait`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 struct Each {
     remaining: VecDeque<Stat>,
     at_least: u32,
@@ -349,7 +349,7 @@ struct Each {
 }
 
 /// What to do with the answer to a [`Step::Choose`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 enum Then {
     /// Before a roll: use one of these, write-down number or roll.
     PreRoll {
@@ -388,13 +388,13 @@ enum Then {
 }
 
 /// One thing still to do, to one member.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 struct Todo {
     who: usize,
     job: Job,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 enum Job {
     Do(Effect),
     /// The next roll of `roll_each_trait`, or its end.
@@ -402,7 +402,7 @@ enum Job {
 }
 
 /// One face being carried out for one or more members in turn.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Resolution {
     face: Face,
     /// The one being resolved for is at the front.

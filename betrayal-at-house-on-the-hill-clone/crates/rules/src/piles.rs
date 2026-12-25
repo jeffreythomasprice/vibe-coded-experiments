@@ -38,7 +38,7 @@ impl Handling {
 }
 
 /// What is done with an item on a turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 pub enum Act {
     Use,
     Trade,
@@ -62,7 +62,7 @@ pub enum Refused {
 /// Once a turn an explorer can trade an item, drop any number, and pick up from a pile.
 /// And each item can have only one thing done with it in a turn, so an explorer could not
 /// attack with the Spear and then trade it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 pub struct ItemLedger {
     acts: HashSet<Act>,
     items: HashSet<u32>,
@@ -108,9 +108,15 @@ pub fn permits(handling: Handling, act: Act) -> Result<(), Refused> {
 
 /// What is on the floor of each room: the item piles (a pentagonal Item Pile token marks
 /// each), and companions left behind by their dead holders.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(bound(
+    serialize = "R: serde::Serialize, T: serde::Serialize",
+    deserialize = "R: Hash + Eq + serde::Deserialize<'de>, T: serde::Deserialize<'de>"
+))]
 pub struct Floors<R, T> {
+    #[serde(with = "data::pairs")]
     piles: HashMap<R, Vec<T>>,
+    #[serde(with = "data::pairs")]
     companions: HashMap<R, Vec<T>>,
 }
 

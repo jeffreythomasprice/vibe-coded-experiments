@@ -4,6 +4,7 @@
 use ::rules::game::MonsterToken;
 use data::{HauntPage, Winner};
 use glam::Vec2;
+use protocol::Command;
 
 use super::{GLIDE_SPEED, Key, Map, PlayerCharacter, Spot};
 use crate::gfx::{DrawList, SpriteTable};
@@ -244,7 +245,7 @@ impl Map {
     }
 
     /// Takes a click on the map while a haunt's question waits for a room.
-    pub(super) fn pick_asked_room(&mut self, world: Vec2, rng: &mut fastrand::Rng) {
+    pub(super) fn pick_asked_room(&mut self, world: Vec2) {
         let Some((area, pos)) = Layout::new(&self.game.house).pick(world) else {
             return;
         };
@@ -252,7 +253,7 @@ impl Map {
             return;
         };
         if ask.rooms.contains(&(area, pos)) {
-            self.game.pick_haunt_room(area, pos, rng);
+            self.send(Command::PickHauntRoom { area, pos });
         } else {
             let room = self.game.room_name(area, pos);
             if !room.is_empty() {

@@ -3,7 +3,7 @@
 use data::Stat;
 
 /// Who moves a monster.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Mover {
     /// The traitor's player, or the game when there is none to.
     #[default]
@@ -14,7 +14,7 @@ pub enum Mover {
 }
 
 /// What a monster can do and be, unless a haunt says otherwise.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Kind {
     pub name: String,
     /// The stats it has, with their values. A monster may have only some of the four; it
@@ -96,7 +96,7 @@ impl Kind {
 }
 
 /// One monster token.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Monster {
     /// Numbered for easy tracking.
     pub token: u32,
@@ -183,7 +183,7 @@ pub fn room_text_applies(harmful: bool, raises_a_trait: bool) -> bool {
 /// Which side of a "once during each traitor and monster set of turns" action: the
 /// Mystic Elevator moves the first time either the traitor or a monster enters it each
 /// round.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize, serde::Serialize)]
 pub struct VillainRound {
     elevator_moved: bool,
 }

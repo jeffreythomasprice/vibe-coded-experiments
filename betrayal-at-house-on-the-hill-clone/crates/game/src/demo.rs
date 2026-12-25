@@ -2,8 +2,10 @@
 
 use std::f32::consts::TAU;
 
+use client::Client;
 use data::GameData;
 use glam::{Vec2, vec2};
+use server::{LocalHost, Server};
 
 use crate::gfx::{Camera, DrawList, FontId, SpriteTable, WHITE};
 use crate::map::{Key, Map};
@@ -18,6 +20,16 @@ enum Phase {
     Loading,
     Selecting(CharacterSelect),
     Playing(Box<Map>),
+}
+
+#[derive(Debug, thiserror::Error)]
+enum StartError {
+    #[error(transparent)]
+    Server(#[from] server::ServerError),
+    #[error(transparent)]
+    Client(#[from] client::ClientError),
+    #[error(transparent)]
+    Map(#[from] crate::map::MapError),
 }
 
 pub struct Demo {
@@ -37,6 +49,20 @@ impl Demo {
         })
     }
 
+    /// Starts a server for those chosen, in this program, with one seat that plays them
+    /// all, and a screen connected to it.
+    fn start_game(&mut self, table: &mut SpriteTable, chosen: &[usize]) -> Result<Map, StartError> {
+        let (server, seat) = Server::new(
+            &self.data,
+            chosen,
+            today(),
+            fastrand::Rng::with_seed(self.rng.u64(..)),
+        )?;
+        let connection = LocalHost::new(server).connect(seat);
+        let client = Client::new(Box::new(connection), &self.data)?;
+        Ok(Map::new(&self.data, table, self.font, chosen, client)?)
+    }
+
     /// Asks who is playing; call once the sprites are there.
     pub fn start(&mut self, table: &mut SpriteTable) {
         self.phase = Phase::Selecting(CharacterSelect::new(&self.data, table, self.font));
@@ -51,8 +77,8 @@ impl Demo {
 
     pub fn update(&mut self, dt: f32, viewport: Vec2, table: &mut SpriteTable) {
         if let Phase::Playing(map) = &mut self.phase {
-            map.update(dt, viewport, &mut self.rng);
-            map.step_reveal(table, viewport, &mut self.rng);
+            map.update(dt, viewport);
+            map.show_new_rooms(table);
         }
     }
 
@@ -72,20 +98,13 @@ impl Demo {
                 let Some(chosen) = select.click(viewport) else {
                     return;
                 };
-                match Map::new(
-                    &self.data,
-                    table,
-                    self.font,
-                    &chosen,
-                    today(),
-                    &mut self.rng,
-                ) {
+                match self.start_game(table, &chosen) {
                     Ok(map) => self.phase = Phase::Playing(Box::new(map)),
-                    Err(error) => tracing::error!(%error, "cannot start the map"),
+                    Err(error) => tracing::error!(%error, "cannot start the game"),
                 }
             }
             Phase::Playing(map) => {
-                if let Err(error) = map.click(table, &mut self.rng, viewport) {
+                if let Err(error) = map.click(table, viewport) {
                     tracing::error!(%error, "cannot handle the click");
                 }
             }
@@ -114,7 +133,7 @@ impl Demo {
 
     pub fn key(&mut self, key: Key, pressed: bool, repeat: bool, viewport: Vec2) {
         if let Phase::Playing(map) = &mut self.phase {
-            map.key(key, pressed, repeat, viewport, &mut self.rng);
+            map.key(key, pressed, repeat, viewport);
         }
     }
 

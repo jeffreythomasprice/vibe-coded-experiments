@@ -37,7 +37,7 @@ pub enum HauntError {
 }
 
 /// A step that has to wait until a room is in the house.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Waiting {
     pub room: String,
     pub step: SetupStep,
@@ -81,6 +81,103 @@ pub struct HauntRuntime {
     /// The haunt's own code, run besides its data.
     pub(super) extra: Option<Box<dyn HauntScript>>,
     watching: bool,
+}
+
+/// What of a [`HauntRuntime`] can be copied and sent: everything but its code, which is
+/// made again from the haunt's number.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct RuntimeView {
+    pub def: Option<HauntDef>,
+    pub counters: Counters,
+    pub track: Option<Track>,
+    pub secrets: Option<Secrets>,
+    pub players: usize,
+    pub heroes_at_start: usize,
+    pub rounds: u32,
+    pub escaped: HashSet<usize>,
+    pub converted: HashSet<usize>,
+    pub destroyed: HashSet<String>,
+    pub pending: Vec<Waiting>,
+    pub free_attack: Option<usize>,
+    pub outcome: Option<Outcome>,
+    pub acted_this_turn: HashSet<String>,
+    pub done_actions: HashSet<String>,
+    pub done_rooms: HashSet<(String, (Area, Pos))>,
+    actor: Option<usize>,
+    pub exit_open: bool,
+    known_rooms: HashSet<String>,
+    last_rooms: Vec<Option<(Area, Pos)>>,
+    last_items: Vec<Vec<String>>,
+    watching: bool,
+}
+
+impl HauntRuntime {
+    /// A copy that can be sent.
+    pub fn view(&self) -> RuntimeView {
+        RuntimeView {
+            def: self.def.clone(),
+            counters: self.counters.clone(),
+            track: self.track.clone(),
+            secrets: self.secrets.clone(),
+            players: self.players,
+            heroes_at_start: self.heroes_at_start,
+            rounds: self.rounds,
+            escaped: self.escaped.clone(),
+            converted: self.converted.clone(),
+            destroyed: self.destroyed.clone(),
+            pending: self.pending.clone(),
+            free_attack: self.free_attack,
+            outcome: self.outcome.clone(),
+            acted_this_turn: self.acted_this_turn.clone(),
+            done_actions: self.done_actions.clone(),
+            done_rooms: self.done_rooms.clone(),
+            actor: self.actor,
+            exit_open: self.exit_open,
+            known_rooms: self.known_rooms.clone(),
+            last_rooms: self.last_rooms.clone(),
+            last_items: self.last_items.clone(),
+            watching: self.watching,
+        }
+    }
+}
+
+impl RuntimeView {
+    /// The runtime again, with the code of haunt `number` made anew.
+    pub fn restore(self, number: Option<u32>) -> HauntRuntime {
+        let script: Option<Box<dyn HauntScript>> = self
+            .def
+            .clone()
+            .map(|def| Box::new(DataScript::new(def)) as _);
+        let extra = number
+            .filter(|_| self.def.as_ref().is_some_and(|def| def.script))
+            .and_then(crate::haunts::script_for);
+        HauntRuntime {
+            def: self.def,
+            counters: self.counters,
+            track: self.track,
+            secrets: self.secrets,
+            players: self.players,
+            heroes_at_start: self.heroes_at_start,
+            rounds: self.rounds,
+            escaped: self.escaped,
+            converted: self.converted,
+            destroyed: self.destroyed,
+            pending: self.pending,
+            free_attack: self.free_attack,
+            outcome: self.outcome,
+            acted_this_turn: self.acted_this_turn,
+            done_actions: self.done_actions,
+            done_rooms: self.done_rooms,
+            actor: self.actor,
+            exit_open: self.exit_open,
+            known_rooms: self.known_rooms,
+            last_rooms: self.last_rooms,
+            last_items: self.last_items,
+            script,
+            extra,
+            watching: self.watching,
+        }
+    }
 }
 
 /// How a haunt is fitted out when it begins.
@@ -528,7 +625,9 @@ impl Game {
             track = def.track.as_ref().map(Track::new);
             for token in &def.tokens {
                 if self.data.token(&token.id).is_none() {
-                    self.data.tokens.push(token.clone());
+                    std::sync::Arc::make_mut(&mut self.data)
+                        .tokens
+                        .push(token.clone());
                 }
             }
         }

@@ -23,7 +23,7 @@ const _: () = assert!(ROOM_SIZE.is_multiple_of(2) && ROOM_SIZE >= 6);
 /// How often a layout is rolled again when its signature thing does not fit.
 const ATTEMPTS: u32 = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Cell {
     /// The outer wall.
     Wall,
@@ -40,7 +40,7 @@ impl Cell {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct PlacedThing {
     pub id: String,
     pub placement: Placement,
@@ -53,11 +53,11 @@ pub struct PlacedThing {
     pub walkable: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct RoomPlan {
     pub room: String,
     pub name: String,
-    pub style: &'static str,
+    pub style: String,
     /// Texture ids.
     pub floor: String,
     pub wall: String,

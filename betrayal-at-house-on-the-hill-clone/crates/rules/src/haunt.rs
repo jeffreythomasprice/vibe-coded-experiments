@@ -19,7 +19,7 @@ pub fn starts(total: u32, omens_drawn: u32) -> bool {
 
 /// Which haunt each omen and room make, from the chart in the Traitor's Tome: omens across
 /// the top, rooms down the side, a haunt number in each place.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Chart {
     omens: Vec<String>,
     rooms: Vec<String>,
@@ -272,7 +272,7 @@ pub fn hidden_traitor(tokens: &[u32]) -> Option<usize> {
 }
 
 /// What an explorer is once the haunt has begun.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Role {
     Hero,
     Traitor,

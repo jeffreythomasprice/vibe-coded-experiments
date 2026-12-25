@@ -7,7 +7,7 @@ use data::{Hindrance, Trigger, Who};
 use super::{Event, Game, Origin, Reveal, Source};
 
 /// Where passing the turn has got to.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
 pub(crate) enum Passing {
     /// The turn's end is done, and the next has not begun.
     Turn,

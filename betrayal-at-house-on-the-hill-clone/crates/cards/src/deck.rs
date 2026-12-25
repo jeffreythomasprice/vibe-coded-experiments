@@ -2,7 +2,7 @@
 
 use data::{Card, CardKind, GameData};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 struct Pile {
     /// Drawn from the end; places in [`Decks::cards`].
     draw: Vec<usize>,
@@ -10,7 +10,7 @@ struct Pile {
 }
 
 /// The event, item and omen decks.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Decks {
     cards: Vec<Card>,
     events: Pile,
@@ -19,6 +19,21 @@ pub struct Decks {
 }
 
 impl Decks {
+    /// The same decks with no telling what comes next: how many cards each pile holds
+    /// stays, but not which.
+    pub fn hidden(&self) -> Self {
+        let blank = |pile: &Pile| Pile {
+            draw: vec![0; pile.draw.len()],
+            discard: pile.discard.clone(),
+        };
+        Self {
+            cards: self.cards.clone(),
+            events: blank(&self.events),
+            items: blank(&self.items),
+            omens: blank(&self.omens),
+        }
+    }
+
     pub fn new(data: &GameData, rng: &mut fastrand::Rng) -> Self {
         let mut events = Pile::default();
         let mut items = Pile::default();

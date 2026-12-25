@@ -13,7 +13,9 @@ use rooms::{Cell, PlacedThing, ROOM_SIZE, Side};
 use crate::{Board, House, Link, PlacedRoom, Pos};
 
 /// A cell of a placed room.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct Location {
     pub area: Area,
     pub pos: Pos,
@@ -47,7 +49,7 @@ pub struct Portal {
 }
 
 /// One part of a path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Step {
     /// To a neighbouring cell.
     Walk(Location),

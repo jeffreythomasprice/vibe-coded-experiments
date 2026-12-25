@@ -3,6 +3,39 @@ in flight:
 
 todo:
 
+we need an end of game screen, currently after the haunt is completed we still show the game board as if we were going to keep playing
+
+
+when we're about to do a haunt we should say clearly who is the traitor and who is the heros
+when passing to heroes we should list the heroes, like "Pass to the heroes:\n<name 1>\n<name 2>"
+when passing to the traitor we should say who the traitor is like "Pass to the traitor:\n<name>"
+also, we should list who is a hero and traitor on their portraits popover text
+
+
+things like "ask the spirit board" or "grope for the traitor" when dealing with the invisible traitor haunt should be dice rolls, but it looks like we just skip the dice roll graphics and just show "there is nothing here" or similar
+we should always show dice rolls whenever that is being used for random chance in all circumstances, including giving the player a button to press to roll dice
+
+
+when a dialog is really long we currently put a "more" and "back" button
+it would be nice instead if we supported a scrollbar and had the text be scrollable, either either clicking or dragging on the scrollbar in the right place, or via the mouse wheel
+then we can get rid of the "more" and "back" buttons
+
+
+when automatically panning the camera we should double the pan speed
+
+
+when using the spirit board it shows the item card (good) and the name of the room on top (also good), but doesn't give the full details of that room
+we should also show the room on top as another modal dialog
+maybe we can show spirit board and the next room side by side, spirit board on the left and the next room on the right, in one big modal, with a single "Continue" button below
+
+
+when we have items we could potentially use, we should show a "Use Item" button next to the "End Turn" button
+this could present a modal dialog with all the items we have that are usable and we could click on them
+this modal could also have the "drop item" button next to each
+currently when you hover over a portrait you see the list of items, clicking on items here enters an item interaction mode where they can either use or drop an item; let's replace this mechanic with a link to the new item modal
+now, clicking on an item sprite in the character portrait hover actually just trigger the item interaction modal
+
+
 event log
 view all cards drawn, dice rolls and their results, items or omens gained or lost, etc.
 if a person gained or lost stats the previouis, delta, and new values should all be part of the event log (e.g. "<Character> gained 1 might (2 -> 3)")
@@ -17,8 +50,13 @@ if enabled lets you:
 - undo/redo from the event log, or go directly back to a particular event
 
 
-keep track of players as well as characters
-different players control different characters?
-shared-screen, multiple players on one computer
-network play, multiple players across multiple computers
-when multiple players are at the same screen give a warning before giving private info, like haunt details to others can look away
+currently we have a client-server architecture, but we only support one client and the server is local
+we should also support a proper server and multiple clients at once
+each client (or seat) can should be able to support 0 or more characters, as long as the restrictions on number of total characters are met across all clients
+we'll need to make sure that hidden information is preserved in multi-seat mode the same as it is for single seat mode
+e.g. if a particular seat has no traitor characters, and we're presenting private information for traitors we can display something on screen like "traitors are receiving information, please wait"
+when information is being displayed that relates to another seat taking action that won't be dismissable, and it will dismiss automatically when the other seat completes their action
+we don't need to be robust to disconnects yet, if a seat disconnects we can just warn everybody and prevent the game from continuing
+
+
+make sure we have decent logging, especially server and client operations (e.g. "received update X", "sent command Y")

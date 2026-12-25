@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use ::rules::game::{Game, GameError};
 use camera::{Camera, CameraController, Rect};
 use cards::{Answer, Target};
+use client::{Client, ClientError};
 use data::{Area, Facing, GameData, Pose, TokenShown};
 use glam::{Vec2, vec2};
 use house::{HouseError, Location, Pos};
 use mobs::{Mob, Motion};
+use protocol::Command;
 
 use crate::card_view::{CardContext, CardLayout, Control};
 use crate::colors;
@@ -78,7 +79,7 @@ impl Key {
 #[derive(Debug, thiserror::Error)]
 pub enum MapError {
     #[error(transparent)]
-    Game(#[from] GameError),
+    Client(#[from] ClientError),
     #[error("character {0} is not in the data")]
     UnknownCharacter(String),
 }
@@ -164,8 +165,12 @@ impl Spot {
 }
 
 pub(crate) struct Map {
-    /// The rules, and the state of the game they work on.
-    pub(crate) game: Game,
+    /// The line to the server, and the copy of the game it has sent. Changes go through it
+    /// as commands.
+    pub(crate) game: Client,
+    /// The server, for a test to arrange what no player could.
+    #[cfg(test)]
+    pub(crate) host: Option<server::LocalHost>,
     /// How each of `game.party` looks, in the same order.
     pub(crate) looks: Vec<Look>,
     pub(crate) font: FontId,
@@ -223,20 +228,15 @@ pub(crate) struct Map {
 }
 
 impl Map {
-    /// `chosen` are those playing, as places in `data.characters`, in the order they sit.
-    /// The one whose birthday comes next after `today` (a day of the year) goes first, and
-    /// the rest follow in their seats.
+    /// `chosen` are those playing, as places in `data.characters`, in the order they sit,
+    /// and `game` is the line to the server that has them playing.
     pub fn new(
         data: &GameData,
         table: &mut SpriteTable,
         font: FontId,
         chosen: &[usize],
-        today: u32,
-        rng: &mut fastrand::Rng,
+        game: Client,
     ) -> Result<Self, MapError> {
-        let mut game = Game::new(data, chosen, today, rng)?;
-        // The traitor's player moves the monsters.
-        game.manual_monsters = true;
         let shades = colors::party_colors(data, chosen);
         let colored: HashMap<&str, Color> = chosen
             .iter()
@@ -267,6 +267,8 @@ impl Map {
         let girl = ("girl_token".to_owned(), table.resolve("icons/girl"));
         let mut map = Self {
             game,
+            #[cfg(test)]
+            host: None,
             looks,
             font,
             boards: table.resolve("things/blocked_door"),
@@ -339,7 +341,7 @@ impl Map {
     }
 
     /// Moves the camera and the party; `dt` is the seconds since the last call.
-    pub fn update(&mut self, dt: f32, viewport: Vec2, rng: &mut fastrand::Rng) {
+    pub fn update(&mut self, dt: f32, viewport: Vec2) {
         self.follow(&Layout::new(&self.game.house));
         if !self.fitted {
             self.camera.fit(viewport);
@@ -353,8 +355,9 @@ impl Map {
         }
         let direction: Vec2 = self.held.iter().map(|key| key.direction()).sum();
         self.camera.pan(direction, dt, viewport);
-        self.game.tick(dt, rng);
-        self.apply_events();
+        let before = Layout::new(&self.game.house);
+        self.game.pump(dt);
+        self.apply_events_in(Some((&before, viewport)));
         self.watch_monster();
         self.age_notice(dt);
         if let Some(dice) = &mut self.dice {
@@ -527,14 +530,7 @@ impl Map {
     }
 
     /// `repeat` is set for the presses the system makes while a key is held.
-    pub fn key(
-        &mut self,
-        key: Key,
-        pressed: bool,
-        repeat: bool,
-        viewport: Vec2,
-        rng: &mut fastrand::Rng,
-    ) {
+    pub fn key(&mut self, key: Key, pressed: bool, repeat: bool, viewport: Vec2) {
         if !pressed {
             self.held.remove(&key);
             return;
@@ -563,9 +559,9 @@ impl Map {
             Key::TurnLeft | Key::TurnRight => {}
             // Puts away what is being read, and does not end the turn under it.
             Key::EndTurn if !repeat && self.reading.is_some() => self.reading = None,
-            Key::EndTurn if !repeat => self.end_turn(rng),
+            Key::EndTurn if !repeat => self.end_turn(),
             Key::EndTurn => {}
-            Key::Cancel if !repeat => self.cancel(rng),
+            Key::Cancel if !repeat => self.cancel(),
             Key::Cancel => {}
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Peek => {
                 self.held.insert(key);
@@ -574,14 +570,14 @@ impl Map {
     }
 
     /// Ends the turn as soon as nothing is left to deal with.
-    fn end_turn(&mut self, rng: &mut fastrand::Rng) {
-        self.game.end_turn(rng);
+    fn end_turn(&mut self) {
+        self.send(Command::EndTurn);
         self.apply_events();
     }
 
     /// Closes what is on top: a pick being asked for, then a held panel, then a card
     /// that has been resolved.
-    fn cancel(&mut self, rng: &mut fastrand::Rng) {
+    fn cancel(&mut self) {
         if self.reading.is_some() {
             return self.stop_reading_one_step();
         }
@@ -601,17 +597,17 @@ impl Map {
             ) => {
                 return;
             }
-            Some(_) => return self.answer(Answer::Cancel, rng),
+            Some(_) => return self.answer(Answer::Cancel),
             None => {}
         }
         if self.game.attacking.is_some() {
-            self.game.cancel_attack();
+            self.send(Command::CancelAttack);
         } else if self.giving.take().is_some() {
         } else if self.pinned.is_some() {
             self.pinned = None;
             self.peek = None;
         } else {
-            self.dismiss(rng);
+            self.dismiss();
         }
     }
 
@@ -674,7 +670,7 @@ impl Map {
 
     /// A click while a panel shows: on it, on a portrait, or elsewhere while it is held.
     /// Returns whether that was all the click was.
-    fn click_panel(&mut self, cursor: Vec2, viewport: Vec2, rng: &mut fastrand::Rng) -> bool {
+    fn click_panel(&mut self, cursor: Vec2, viewport: Vec2) -> bool {
         if self.on_panel(cursor, viewport)
             && let Some(index) = self.shown_panel()
         {
@@ -692,15 +688,15 @@ impl Map {
                 .iter()
                 .find(|slot| slot.give.is_some_and(|give| ui::contains(give, at)));
             if let Some(slot) = dropped {
-                if let Err(refused) = self.game.drop_item(slot.serial) {
-                    self.notice = Some((refused.to_string(), reveal::NOTICE_TIME));
-                }
+                self.send(Command::DropItem {
+                    serial: slot.serial,
+                });
             } else if let Some(slot) = given {
                 self.giving = Some(slot.serial);
             } else if index == self.game.active
                 && let Some(slot) = slots.iter().find(|slot| ui::contains(slot.rect, at))
             {
-                self.use_item(slot.serial, rng);
+                self.use_item(slot.serial);
             }
             return true;
         }
@@ -720,13 +716,7 @@ impl Map {
     }
 
     /// A click while a card is open: one of its buttons, or off it to put it away.
-    fn click_card(
-        &mut self,
-        table: &SpriteTable,
-        cursor: Vec2,
-        viewport: Vec2,
-        rng: &mut fastrand::Rng,
-    ) {
+    fn click_card(&mut self, table: &SpriteTable, cursor: Vec2, viewport: Vec2) {
         let Some(layout) = self.card_layout(table, viewport) else {
             return;
         };
@@ -736,10 +726,10 @@ impl Map {
             return;
         }
         match layout.control_at(at) {
-            Some(Control::Answer(answer)) => self.answer(answer, rng),
+            Some(Control::Answer(answer)) => self.answer(answer),
             Some(Control::Share(share)) => self.split = share,
-            Some(Control::Continue) => self.dismiss(rng),
-            None if !layout.covers(at) => self.dismiss(rng),
+            Some(Control::Continue) => self.dismiss(),
+            None if !layout.covers(at) => self.dismiss(),
             // Only on a card being read again, which is not this one.
             Some(Control::Back) | None => {}
         }
@@ -749,13 +739,8 @@ impl Map {
     /// the minimap or the map. There, it sends whoever's turn it is to the room clicked,
     /// or else starts discovering a room at the empty position clicked (see `reveal`),
     /// which ends their turn. Moving costs speed, and running out of it ends the turn too.
-    pub fn click(
-        &mut self,
-        table: &mut SpriteTable,
-        rng: &mut fastrand::Rng,
-        viewport: Vec2,
-    ) -> Result<(), HouseError> {
-        let result = self.click_at_cursor(table, rng, viewport);
+    pub fn click(&mut self, table: &mut SpriteTable, viewport: Vec2) -> Result<(), HouseError> {
+        let result = self.click_at_cursor(table, viewport);
         self.apply_events();
         self.add_views(table);
         result
@@ -764,7 +749,6 @@ impl Map {
     fn click_at_cursor(
         &mut self,
         table: &mut SpriteTable,
-        rng: &mut fastrand::Rng,
         viewport: Vec2,
     ) -> Result<(), HouseError> {
         let Some(cursor) = self.cursor else {
@@ -781,10 +765,10 @@ impl Map {
         if self.game.targeting().is_none()
             && let Some(action) = self.action_at(cursor, viewport)
         {
-            self.do_action(action, rng);
+            self.do_action(action);
             return Ok(());
         }
-        if self.click_panel(cursor, viewport, rng) {
+        if self.click_panel(cursor, viewport) {
             return Ok(());
         }
         let minimap = self.minimap(viewport);
@@ -795,15 +779,15 @@ impl Map {
         }
         let under = self.camera().screen_to_world(cursor, viewport);
         if self.game.targeting().is_some() {
-            self.pick_target(table, under, rng);
+            self.pick_target(table, under);
             return Ok(());
         }
         if self.game.card.is_some() {
-            self.click_card(table, cursor, viewport, rng);
+            self.click_card(table, cursor, viewport);
             return Ok(());
         }
         if self.game.asking().is_some() {
-            self.pick_asked_room(under, rng);
+            self.pick_asked_room(under);
             return Ok(());
         }
         if self.game.everyone_dead() {
@@ -817,14 +801,14 @@ impl Map {
             return Ok(());
         }
         if self.on_end_turn(cursor, viewport) {
-            self.end_turn(rng);
+            self.end_turn();
             return Ok(());
         }
         let at = cursor / ui_scale(viewport);
         let fixture = self.fixture_buttons(viewport).into_iter();
         let mut fixture = fixture.filter(|(_, _, rect)| ui::contains(*rect, at));
         if let Some((id, ..)) = fixture.next() {
-            self.game.use_fixture(id, rng);
+            self.send(Command::UseFixture { id });
             return Ok(());
         }
         let layout = Layout::new(&self.game.house);
@@ -842,10 +826,10 @@ impl Map {
             if here || self.game.move_cost(area, pos).is_none() {
                 self.read_room(self.game.room_name(area, pos));
             } else {
-                self.game.move_to(area, pos, rng);
+                self.send(Command::MoveTo { area, pos });
             }
         } else if let Some(opening) = self.game.opening_at(area, pos) {
-            self.game.begin_reveal(opening, rng);
+            self.send(Command::BeginReveal(opening));
         }
         Ok(())
     }
@@ -913,6 +897,42 @@ fixture = { trigger = "use", effects = [
         format!("{}\n{SYNTHETIC_CARDS}", include_str!("../../../data.toml")).parse()
     }
 
+    /// A map of `chosen`, with a server of its own that the test can arrange things on.
+    fn new_map(
+        data: &GameData,
+        table: &mut SpriteTable,
+        font: FontId,
+        chosen: &[usize],
+        rng: &mut fastrand::Rng,
+    ) -> Result<Map, Box<dyn std::error::Error>> {
+        let (server, seat) =
+            server::Server::new(data, chosen, TODAY, fastrand::Rng::with_seed(rng.u64(..)))?;
+        let host = server::LocalHost::new(server);
+        let client = Client::new(Box::new(host.connect(seat)), data)?;
+        let mut map = Map::new(data, table, font, chosen, client)?;
+        map.host = Some(host);
+        Ok(map)
+    }
+
+    impl Map {
+        /// Changes the game data, on the server and in the copy.
+        fn tamper_data(&mut self, change: impl Fn(&mut GameData)) {
+            self.tamper(|game, _| change(std::sync::Arc::make_mut(&mut game.data)));
+            change(self.game.data_mut());
+        }
+
+        /// Arranges the game as no player could, then lets the copy catch up. What the
+        /// server said as a result is kept for the next `apply_events`.
+        fn tamper<T>(
+            &mut self,
+            change: impl FnOnce(&mut ::rules::game::Game, &mut fastrand::Rng) -> T,
+        ) -> Option<T> {
+            let result = self.host.as_ref().map(|host| host.director(change));
+            self.game.receive();
+            result
+        }
+    }
+
     const VIEWPORT: Vec2 = vec2(1600.0, 900.0);
     /// The first of January.
     const TODAY: u32 = 1;
@@ -925,15 +945,15 @@ fixture = { trigger = "use", effects = [
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
+        map.update(0.0, VIEWPORT);
         map.wheel(10.0, VIEWPORT);
 
         let minimap = map.minimap(VIEWPORT);
         let before = map.camera().center;
         let corner = minimap.rect.min * 2.0 + Vec2::ONE;
         map.cursor_moved(Some(corner), VIEWPORT);
-        map.click(&mut table, &mut rng, VIEWPORT)?;
+        map.click(&mut table, VIEWPORT)?;
         let after = map.camera().center;
         assert!(after.cmplt(before).all(), "{before} {after}");
         // Pulled in from the corner that was clicked.
@@ -949,15 +969,15 @@ fixture = { trigger = "use", effects = [
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
+        map.update(0.0, VIEWPORT);
         map.wheel(10.0, VIEWPORT);
 
         let rect = map.minimap(VIEWPORT).rect;
         let left = vec2(rect.min.x, rect.center().y) * 2.0 + Vec2::X;
         let right = vec2(rect.max.x, rect.center().y) * 2.0 - Vec2::X;
         map.cursor_moved(Some(left), VIEWPORT);
-        map.click(&mut table, &mut rng, VIEWPORT)?;
+        map.click(&mut table, VIEWPORT)?;
         let start = map.camera().center;
         map.cursor_moved(Some(right), VIEWPORT);
         let dragged = map.camera().center;
@@ -982,8 +1002,8 @@ fixture = { trigger = "use", effects = [
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
+        map.update(0.0, VIEWPORT);
 
         let portraits = map.portraits(VIEWPORT);
         assert_eq!(portraits.len(), 3);
@@ -993,7 +1013,7 @@ fixture = { trigger = "use", effects = [
             let on_screen = (min + Vec2::splat(size / 2.0)) * ui_scale(VIEWPORT);
             map.cursor_moved(Some(on_screen), VIEWPORT);
             assert_eq!(map.pointer_on_map(VIEWPORT), None);
-            map.click(&mut table, &mut rng, VIEWPORT)?;
+            map.click(&mut table, VIEWPORT)?;
 
             let member = map.game.party.get(index).ok_or("no such member")?;
             let spot = Spot::of(&Layout::new(&map.game.house), &member.mob).ok_or("off the map")?;
@@ -1020,7 +1040,7 @@ fixture = { trigger = "use", effects = [
     /// Lets long enough pass for any walk to finish.
     fn settle(map: &mut Map, rng: &mut fastrand::Rng) {
         for _ in 0..3000 {
-            map.update(1.0 / 60.0, VIEWPORT, rng);
+            map.update(1.0 / 60.0, VIEWPORT);
         }
     }
 
@@ -1032,13 +1052,15 @@ fixture = { trigger = "use", effects = [
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &[0, 1], TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &[0, 1], &mut rng)?;
+        map.update(0.0, VIEWPORT);
 
         for area in [Area::GroundFloor, Area::SecondFloor] {
             // Clicking one's own room, the first of these, reads it.
             map.reading = None;
-            map.game.moves_left = 100;
+            map.tamper(|game, _| {
+                game.moves_left = 100;
+            });
             let layout = Layout::new(&map.game.house);
             let column = layout.column(area).ok_or("no column")?;
             let middle = column.origin(Pos::ORIGIN) + Vec2::splat(ROOM / 2.0);
@@ -1046,7 +1068,7 @@ fixture = { trigger = "use", effects = [
             map.camera.center_on(middle, VIEWPORT);
             let on_screen = map.camera().world_to_screen(middle, VIEWPORT);
             map.cursor_moved(Some(on_screen), VIEWPORT);
-            map.click(&mut table, &mut rng, VIEWPORT)?;
+            map.click(&mut table, VIEWPORT)?;
             settle(&mut map, &mut rng);
             assert_eq!(room_of(&map, 0)?, (area, Pos::ORIGIN));
             assert_eq!(
@@ -1065,8 +1087,8 @@ fixture = { trigger = "use", effects = [
         table.install(&test_bundle(&["white", "missing"]));
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
-        let mut map = Map::new(&data, &mut table, font, &[0, 1, 2], TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &[0, 1, 2], &mut rng)?;
+        map.update(0.0, VIEWPORT);
         Ok((data, table, rng, map))
     }
 
@@ -1074,13 +1096,19 @@ fixture = { trigger = "use", effects = [
     /// rules, so that nothing moves anyone about or holds a turn up, and every new room
     /// ends the turn as one with a card does.
     fn omens_only(map: &mut Map) {
-        for kind in map.game.room_cards.values_mut() {
-            *kind = Some(CardKind::Omen);
-        }
-        for room in &mut map.game.data.rooms {
-            room.rules.clear();
-        }
-        map.game.fixtures.clear();
+        map.tamper(|game, _| {
+            for kind in game.room_cards.values_mut() {
+                *kind = Some(CardKind::Omen);
+            }
+        });
+        map.tamper_data(|data| {
+            for room in &mut data.rooms {
+                room.rules.clear();
+            }
+        });
+        map.tamper(|game, _| {
+            game.fixtures.clear();
+        });
     }
 
     /// Puts the pointer on the middle of a position, with the view moved to show it.
@@ -1102,11 +1130,13 @@ fixture = { trigger = "use", effects = [
             let speed = map.game.party[map.game.active].stats.speed.value();
             assert_eq!(Some(map.game.moves_left), speed);
             let mover = map.game.active;
-            map.game.moves_left = 0;
-            map.key(Key::EndTurn, true, false, VIEWPORT, &mut rng);
+            map.tamper(|game, _| {
+                game.moves_left = 0;
+            });
+            map.key(Key::EndTurn, true, false, VIEWPORT);
             assert_eq!(map.game.active, (mover + 1) % 3);
             // Holding the key does not skip anyone else.
-            map.key(Key::EndTurn, true, true, VIEWPORT, &mut rng);
+            map.key(Key::EndTurn, true, true, VIEWPORT);
             assert_eq!(map.game.active, (mover + 1) % 3);
         }
         Ok(())
@@ -1137,7 +1167,7 @@ fixture = { trigger = "use", effects = [
         assert_eq!(rooms_in_play(&game.3), 5);
         // Nor can the turn be ended with a room in hand.
         let (_, _, rng, map) = &mut game;
-        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        map.key(Key::EndTurn, true, false, VIEWPORT);
         assert!(turning(map));
         assert_eq!(map.game.active, 0);
         Ok(())
@@ -1150,7 +1180,7 @@ fixture = { trigger = "use", effects = [
         let middle = (button.min + button.max) / 2.0 * ui_scale(VIEWPORT);
         map.cursor_moved(Some(middle), VIEWPORT);
         assert_eq!(map.pointer_on_map(VIEWPORT), None);
-        map.click(&mut table, &mut rng, VIEWPORT)?;
+        map.click(&mut table, VIEWPORT)?;
         assert_eq!((map.game.active, rooms_in_play(&map)), (1, 5));
         Ok(())
     }
@@ -1192,24 +1222,31 @@ fixture = { trigger = "use", effects = [
             pos,
             turns,
         };
-        map.game
-            .house
-            .place(data, &elevator, placement, entry, rng)?;
+        map.tamper(|game, rng| game.house.place(data, &elevator, placement, entry, rng))
+            .ok_or("no server")??;
         map.add_views(table);
-        map.game.add_rules(hall.0, pos);
+        map.tamper(|game, _| {
+            game.add_rules(hall.0, pos);
+        });
         let here = (hall.0, pos);
         assert_eq!(map.game.fixtures[&here].len(), 1);
-        if let Some(fixtures) = map.game.fixtures.get_mut(&here) {
-            fixtures[0].rule.outcomes = vec![data::Outcome {
-                at_least: 0,
-                effects: vec![effect],
-                text: None,
-            }];
-        }
+        map.tamper(|game, _| {
+            if let Some(fixtures) = game.fixtures.get_mut(&here) {
+                fixtures[0].rule.outcomes = vec![data::Outcome {
+                    at_least: 0,
+                    effects: vec![effect],
+                    text: None,
+                }];
+            }
+        });
         let cell = map.game.cell_in(0, here.0, here.1, rng).ok_or("no cell")?;
-        map.game.party[0].mob.teleport(cell);
+        map.tamper(|game, _| {
+            game.party[0].mob.teleport(cell);
+        });
         let id = map.game.fixtures[&here][0].id;
-        map.game.use_fixture(id, rng);
+        map.tamper(|game, rng| {
+            game.use_fixture(id, rng);
+        });
         assert!(map.game.card.is_some());
         Ok(here)
     }
@@ -1219,8 +1256,8 @@ fixture = { trigger = "use", effects = [
         let mut game = three_players()?;
         elevator_to(&mut game, vec![Area::SecondFloor])?;
         let (_, _, rng, map) = &mut game;
-        map.answer(Answer::Roll, rng);
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.answer(Answer::Roll);
+        map.key(Key::Cancel, true, false, VIEWPORT);
         assert!(matches!(map.game.targeting(), Some(cards::Target::Spot(_))));
         // The dice are kept to show beside the pick, with what they came to.
         assert!(map.dice.is_some());
@@ -1234,7 +1271,7 @@ fixture = { trigger = "use", effects = [
     fn the_view_glides_to_whoever_a_card_moved_once_it_is_put_away() -> TestResult {
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
-        map.update(0.0, VIEWPORT, rng);
+        map.update(0.0, VIEWPORT);
         map.camera.zoom_by(4.0, VIEWPORT / 2.0, VIEWPORT);
         fall_into_basement(&mut game)?;
         let (_, _, rng, map) = &mut game;
@@ -1245,11 +1282,11 @@ fixture = { trigger = "use", effects = [
         let mut far = map.camera().center.distance(goal);
         assert!(far > 100.0, "{far}");
         // Not at once, but steadily.
-        map.update(0.1, VIEWPORT, rng);
+        map.update(0.1, VIEWPORT);
         let step = map.camera().center.distance(goal);
         assert!(step < far && step > 0.0, "{step} {far}");
         for _ in 0..600 {
-            map.update(0.1, VIEWPORT, rng);
+            map.update(0.1, VIEWPORT);
             let now = map.camera().center.distance(goal);
             assert!(now <= far + 1e-3, "{now} {far}");
             far = now;
@@ -1262,15 +1299,19 @@ fixture = { trigger = "use", effects = [
     fn a_death_is_announced_on_the_status_line_for_a_while() -> TestResult {
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
-        map.game.party[1].stats.might.adjust(-100);
+        map.tamper(|game, _| {
+            game.party[1].stats.might.adjust(-100);
+        });
         let name = map.game.party[1].name.clone();
-        map.game.bury();
+        map.tamper(|game, _| {
+            game.bury();
+        });
         map.apply_events();
         assert!(map.game.party[1].dead);
         let said = map.notice().ok_or("no notice")?;
         assert!(said.starts_with(&format!("{name} has died: ")), "{said}");
         // It goes some time after.
-        map.update(100.0, VIEWPORT, rng);
+        map.update(100.0, VIEWPORT);
         assert_eq!(map.notice(), None);
         Ok(())
     }
@@ -1285,7 +1326,7 @@ fixture = { trigger = "use", effects = [
             },
         )?;
         let (_, table, rng, map) = game;
-        map.answer(Answer::Roll, rng);
+        map.answer(Answer::Roll);
         assert_eq!(
             map.game.targeting(),
             Some(cards::Target::NewRoom(Area::Basement))
@@ -1294,18 +1335,24 @@ fixture = { trigger = "use", effects = [
         let spots = map.game.house.spots_in(&tile, Area::Basement);
         let &(spot, _) = spots.first().ok_or("nowhere to put it")?;
         point_at(map, Area::Basement, spot)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         let card = map.game.card.as_ref().ok_or("no card")?;
         assert!(card.resolution.is_done());
         // The new room may have a card of its own and rules for when the turn ends, which
         // are not what is looked at here.
-        map.game.queue.clear();
-        map.game.lingering = false;
-        map.game.moves_left = 3;
+        map.tamper(|game, _| {
+            game.queue.clear();
+        });
+        map.tamper(|game, _| {
+            game.lingering = false;
+        });
+        map.tamper(|game, _| {
+            game.moves_left = 3;
+        });
         for _ in 0..100 {
-            map.update(0.1, VIEWPORT, rng);
+            map.update(0.1, VIEWPORT);
         }
-        map.dismiss(rng);
+        map.dismiss();
         assert!(map.game.card.is_none());
         Ok((Area::Basement, spot))
     }
@@ -1320,8 +1367,8 @@ fixture = { trigger = "use", effects = [
             },
         )?;
         let (_, table, rng, map) = &mut game;
-        map.answer(Answer::Roll, rng);
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.answer(Answer::Roll);
+        map.key(Key::Cancel, true, false, VIEWPORT);
         assert_eq!(
             map.game.targeting(),
             Some(cards::Target::NewRoom(Area::Basement))
@@ -1333,7 +1380,7 @@ fixture = { trigger = "use", effects = [
             .board(Area::Basement)
             .map_or(0, |b| b.rooms().count());
         point_at(map, Area::Basement, Pos::ORIGIN)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert!(map.game.falling.is_some());
         let now = map
             .game
@@ -1342,7 +1389,7 @@ fixture = { trigger = "use", effects = [
             .map_or(0, |b| b.rooms().count());
         assert_eq!(now, rooms);
         // The room can be turned only to ways that fit.
-        map.key(Key::TurnRight, true, false, VIEWPORT, rng);
+        map.key(Key::TurnRight, true, false, VIEWPORT);
         let fitting = {
             let tile = &map.game.falling.as_ref().ok_or("gone")?.tile;
             map.game
@@ -1365,10 +1412,8 @@ fixture = { trigger = "use", effects = [
         // Use up every room that could be drawn for the basement.
         while game
             .3
-            .game
-            .house
-            .draw_anywhere(Area::Basement, &mut game.2)
-            .is_some()
+            .tamper(|game, rng| game.house.draw_anywhere(Area::Basement, rng).is_some())
+            == Some(true)
         {}
         elevator_doing(
             &mut game,
@@ -1377,17 +1422,17 @@ fixture = { trigger = "use", effects = [
             },
         )?;
         let (_, table, rng, map) = &mut game;
-        map.answer(Answer::Roll, rng);
+        map.answer(Answer::Roll);
         let basement = cards::Target::Room {
             area: Some(Area::Basement),
             optional: false,
         };
         assert_eq!(map.game.targeting(), Some(basement));
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT);
         assert!(map.game.targeting().is_some());
         let landing = (Area::Basement, Pos::ORIGIN);
         point_at(map, landing.0, landing.1)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert_eq!(map.game.room_of(0), Some(landing));
         Ok(())
     }
@@ -1400,8 +1445,8 @@ fixture = { trigger = "use", effects = [
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(5);
         let everyone: Vec<usize> = (0..data.characters.len()).collect();
-        let mut map = Map::new(&data, &mut table, font, &everyone, TODAY, &mut rng)?;
-        map.update(0.0, VIEWPORT, &mut rng);
+        let mut map = new_map(&data, &mut table, font, &everyone, &mut rng)?;
+        map.update(0.0, VIEWPORT);
         assert_eq!(map.hovered_portrait(VIEWPORT), None);
 
         let window = VIEWPORT / ui_scale(VIEWPORT);
@@ -1425,7 +1470,7 @@ fixture = { trigger = "use", effects = [
     fn click_at(game: &mut Rig, at: Vec2) -> Result<(), HouseError> {
         let (_, table, rng, map) = game;
         map.cursor_moved(Some(at * ui_scale(VIEWPORT)), VIEWPORT);
-        map.click(table, rng, VIEWPORT)
+        map.click(table, VIEWPORT)
     }
 
     fn click_middle(game: &mut Rig, rect: Rect) -> Result<(), HouseError> {
@@ -1434,13 +1479,13 @@ fixture = { trigger = "use", effects = [
 
     fn escape(game: &mut Rig) {
         let (_, _, rng, map) = game;
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT);
     }
 
     /// Lets the dice come to rest.
     fn wait(game: &mut Rig) {
         let (_, _, rng, map) = game;
-        map.update(1.0, VIEWPORT, rng);
+        map.update(1.0, VIEWPORT);
     }
 
     /// Clicks the card's button for `control`.
@@ -1457,8 +1502,8 @@ fixture = { trigger = "use", effects = [
     fn frames(game: &mut Rig, count: usize) {
         let (_, table, rng, map) = game;
         for _ in 0..count {
-            map.update(1.0 / 60.0, VIEWPORT, rng);
-            map.step_reveal(table, VIEWPORT, rng);
+            map.update(1.0 / 60.0, VIEWPORT);
+            map.show_new_rooms(table);
         }
     }
 
@@ -1481,8 +1526,12 @@ fixture = { trigger = "use", effects = [
     /// fixed order.
     fn openings(game: &mut Rig) -> Vec<Opening> {
         let map = &mut game.3;
-        map.game.moves_left = 100;
-        map.game.refresh_reach();
+        map.tamper(|game, _| {
+            game.moves_left = 100;
+        });
+        map.tamper(|game, _| {
+            game.refresh_reach();
+        });
         let mut openings = map.game.openings();
         openings.sort_by_key(|o| (o.area as u8, o.pos, o.cost));
         openings
@@ -1492,7 +1541,7 @@ fixture = { trigger = "use", effects = [
     fn spot(game: &mut Rig, area: Area, pos: Pos) -> TestResult {
         let (_, table, rng, map) = game;
         point_at(map, area, pos)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         Ok(())
     }
 
@@ -1510,10 +1559,12 @@ fixture = { trigger = "use", effects = [
             data::Card::Item { .. } => CardKind::Item,
             data::Card::Omen { .. } => CardKind::Omen,
         };
-        for deck in game.3.game.room_cards.values_mut() {
-            *deck = Some(kind);
-        }
-        assert!(game.3.game.decks.stack(card));
+        game.3.tamper(|game, _| {
+            for deck in game.room_cards.values_mut() {
+                *deck = Some(kind);
+            }
+            assert!(game.decks.stack(card));
+        });
         // Somewhere there is a room that fits.
         let all = openings(game);
         let opening = all.first().copied().ok_or("nothing to reveal")?;
@@ -1528,10 +1579,13 @@ fixture = { trigger = "use", effects = [
         let (data, _, _, map) = game;
         let item = data.card(card).and_then(cards::Item::from_card);
         let item = item.ok_or("not an item")?;
-        let member = map.game.party.get_mut(member).ok_or("no such member")?;
-        member.inventory.add(item, &mut member.stats);
-        let held = member.inventory.items().last();
-        held.map(cards::Item::serial).ok_or("nothing held")
+        map.tamper(|game, _| {
+            let member = game.party.get_mut(member).ok_or("no such member")?;
+            member.inventory.add(item, &mut member.stats);
+            let held = member.inventory.items().last();
+            held.map(cards::Item::serial).ok_or("nothing held")
+        })
+        .ok_or("no server")?
     }
 
     fn pin(game: &mut Rig, index: usize) -> TestResult {
@@ -1557,7 +1611,7 @@ fixture = { trigger = "use", effects = [
         escape(&mut game);
         click_at(&mut game, vec2(5.0, 440.0))?;
         let (_, _, rng, map) = &mut game;
-        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        map.key(Key::EndTurn, true, false, VIEWPORT);
         assert!(map.game.card.is_some());
         assert_eq!(map.game.active, 0);
 
@@ -1628,8 +1682,12 @@ fixture = { trigger = "use", effects = [
     fn the_stats_of_the_dead_can_still_be_looked_at() -> TestResult {
         let mut game = three_players()?;
         give(&mut game, 1, "holy_symbol")?;
-        game.3.game.party[1].stats.sanity.adjust(-100);
-        game.3.game.bury();
+        game.3.tamper(|game, _| {
+            game.party[1].stats.sanity.adjust(-100);
+        });
+        game.3.tamper(|game, _| {
+            game.bury();
+        });
         game.3.apply_events();
         assert!(game.3.game.party[1].dead);
         pin(&mut game, 1)?;
@@ -1641,7 +1699,9 @@ fixture = { trigger = "use", effects = [
         let mut game = three_players()?;
         give(&mut game, 0, "healing_salve")?;
         let healthy = game.3.game.party[0].stats.might.level();
-        game.3.game.party[0].stats.might.adjust(-2);
+        game.3.tamper(|game, _| {
+            game.party[0].stats.might.adjust(-2);
+        });
         pin(&mut game, 0)?;
         let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
         click_middle(&mut game, panel.slots[0].rect)?;
@@ -1677,19 +1737,23 @@ fixture = { trigger = "use", effects = [
     /// The button with this action, if there is one.
     /// Starts a haunt and puts away what it gives to be read.
     fn haunt_begins(game: &mut Rig, revealer: usize) {
-        game.3.game.force_haunt(revealer);
+        game.3.tamper(|game, _| {
+            game.force_haunt(revealer);
+        });
         // Where the books leave something to a player the haunt asks them, which these
         // tests answer with the first choice.
         let mut rng = fastrand::Rng::with_seed(3);
         for _ in 0..20 {
-            game.3.game.step(&mut rng);
+            game.3.tamper(|game, rng| {
+                game.step(rng);
+            });
             let Some(ask) = game.3.game.asking().cloned() else {
                 break;
             };
-            match ask.rooms.first() {
-                Some(&(area, pos)) => game.3.game.pick_haunt_room(area, pos, &mut rng),
-                None => game.3.game.attack_choose(0, &mut rng),
-            }
+            game.3.tamper(|game, rng| match ask.rooms.first() {
+                Some(&(area, pos)) => game.pick_haunt_room(area, pos, rng),
+                None => game.attack_choose(0, rng),
+            });
         }
         game.3.apply_events();
         game.3.sheets.clear();
@@ -1731,7 +1795,9 @@ fixture = { trigger = "use", effects = [
     fn a_dropped_item_is_picked_up_with_a_button_and_the_pile_is_marked() -> TestResult {
         let mut game = three_players()?;
         let candle = give(&mut game, 0, "candle")?;
-        game.3.game.drop_item(candle)?;
+        game.3
+            .tamper(|game, _| game.drop_item(candle))
+            .ok_or("no server")??;
         assert_eq!(game.3.game.pile_here().len(), 1);
         // Once a turn is spent dropping, picking up is a different allowance.
         click_action(&mut game, actions::Action::Take(0))?;
@@ -1768,7 +1834,9 @@ fixture = { trigger = "use", effects = [
     fn each_side_reads_its_page_before_play_goes_on() -> TestResult {
         use crate::sheet_view::{Sheet, SheetControl};
         let mut game = three_players()?;
-        game.3.game.force_haunt(0);
+        game.3.tamper(|game, _| {
+            game.force_haunt(0);
+        });
         game.3.apply_events();
         let mut covers = 0;
         let mut read = 0;
@@ -1804,9 +1872,9 @@ fixture = { trigger = "use", effects = [
         use crate::sheet_view::Sheet;
         let mut game = three_players()?;
         // Haunt 43 deals two tokens to everyone.
-        game.3
-            .game
-            .begin_haunt(43, 0, "bite", "entrance_hall", &mut game.2);
+        game.3.tamper(|game, rng| {
+            game.begin_haunt(43, 0, "bite", "entrance_hall", rng);
+        });
         game.3.apply_events();
         let sheets: Vec<&Sheet> = game.3.sheets.iter().collect();
         let private: Vec<&[&Sheet]> = sheets
@@ -1826,7 +1894,9 @@ fixture = { trigger = "use", effects = [
     #[test]
     fn the_haunt_shows_its_banner_on_the_status_line() -> TestResult {
         let mut game = three_players()?;
-        game.3.game.force_haunt(0);
+        game.3.tamper(|game, _| {
+            game.force_haunt(0);
+        });
         game.3.apply_events();
         let banner = game.3.game.haunt_banner().ok_or("no banner")?;
         assert!(banner.starts_with("Haunt "));
@@ -1851,11 +1921,13 @@ counters = [{ id = "task", name = "Task" }]
 "#,
         )?;
         // In place of the haunt of that number in the data.
-        game.3.game.data.haunt_defs.retain(|each| each.number != 1);
-        game.3.game.data.haunt_defs.push(def);
-        game.3
-            .game
-            .begin_haunt(1, 0, "bite", "entrance_hall", &mut game.2);
+        game.3.tamper_data(|data| {
+            data.haunt_defs.retain(|each| each.number != 1);
+            data.haunt_defs.push(def.clone());
+        });
+        game.3.tamper(|game, rng| {
+            game.begin_haunt(1, 0, "bite", "entrance_hall", rng);
+        });
         game.3.apply_events();
         assert_eq!(
             game.3.status_text(),
@@ -1898,7 +1970,9 @@ counters = [{ id = "task", name = "Task" }]
         haunt_begins(&mut game, 1);
         let here = game.3.game.room_of(0).ok_or("nowhere")?;
         let kind = ::rules::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
-        game.3.game.spawn_monster(kind, here.0, here.1);
+        game.3.tamper(|game, _| {
+            game.spawn_monster(kind, here.0, here.1);
+        });
         click_action(&mut game, actions::Action::Attack)?;
         let ghoul = game
             .3
@@ -2016,7 +2090,9 @@ counters = [{ id = "task", name = "Task" }]
         let mut game = three_players()?;
         let map = &mut game.3;
         let at = map.game.room_of(0).ok_or("nowhere")?;
-        map.game.place_token(at, "skeletons_token");
+        map.tamper(|game, _| {
+            game.place_token(at, "skeletons_token");
+        });
 
         let buttons = map.fixture_buttons(VIEWPORT);
         let (_, label, rect) = buttons.first().ok_or("no button")?;
@@ -2032,10 +2108,18 @@ counters = [{ id = "task", name = "Task" }]
         let map = &mut game.3;
         let at = look_into_the_hall(map)?;
         // One with nothing to do, one with a use, and one that stands on the floor.
-        map.game.place_token(at, "blessing_token");
-        map.game.place_token(at, "blessing_token");
-        map.game.place_token(at, "closet_token");
-        map.game.place_token(at, "safe_token");
+        map.tamper(|game, _| {
+            game.place_token(at, "blessing_token");
+        });
+        map.tamper(|game, _| {
+            game.place_token(at, "blessing_token");
+        });
+        map.tamper(|game, _| {
+            game.place_token(at, "closet_token");
+        });
+        map.tamper(|game, _| {
+            game.place_token(at, "safe_token");
+        });
 
         let tokens: Vec<_> = map
             .wall_markers(VIEWPORT)
@@ -2079,15 +2163,19 @@ counters = [{ id = "task", name = "Task" }]
         assert_eq!(text.first(), Some(&name), "{text:?}");
         assert!(text.iter().any(|line| line.contains("Might")), "{text:?}");
 
-        map.game.drop_at(at, "girl");
+        map.tamper(|game, _| {
+            game.drop_at(at, "girl");
+        });
         let pile = map.stood(VIEWPORT).first().ok_or("no pile")?.rect;
         let text = hover_ui(map, (pile.min + pile.max) / 2.0);
         assert_eq!(text, ["Items on the floor", "Girl"]);
 
-        map.game.data.tokens = map.game.data.every_token().cloned().collect();
+        map.tamper_data(|data| data.tokens = data.every_token().cloned().collect());
         let foyer = map.game.house.find("foyer").ok_or("no foyer")?;
-        map.game.place_token(foyer, "victim_token");
-        map.update(0.0, VIEWPORT, rng);
+        map.tamper(|game, _| {
+            game.place_token(foyer, "victim_token");
+        });
+        map.update(0.0, VIEWPORT);
         let figure = map.game.figures.first().ok_or("no figure")?;
         let world = spot_of(&figure.mob)?.center();
         assert!(map.monster_looks.contains_key("monster_victim"));
@@ -2101,12 +2189,16 @@ counters = [{ id = "task", name = "Task" }]
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
         // Haunt 43 has a hidden traitor.
-        map.game.begin_haunt(43, 0, "bite", "entrance_hall", rng);
+        map.tamper(|game, rng| {
+            game.begin_haunt(43, 0, "bite", "entrance_hall", rng);
+        });
         map.apply_events();
         map.sheets.clear();
         let at = look_into_the_hall(map)?;
-        map.game.spawn_haunt_monster("star_alien", at.0, at.1, 1);
-        map.update(0.0, VIEWPORT, rng);
+        map.tamper(|game, _| {
+            game.spawn_haunt_monster("star_alien", at.0, at.1, 1);
+        });
+        map.update(0.0, VIEWPORT);
 
         let token = map.game.monsters.first().ok_or("no monster")?;
         let number = token.monster.token;
@@ -2123,15 +2215,23 @@ counters = [{ id = "task", name = "Task" }]
             !text.iter().any(|line| line.contains("Music Box")),
             "{text:?}"
         );
-        map.game.grant(0, "music_box_card");
-        let inventory = &mut map.game.party[0].inventory;
-        let serial = inventory
-            .items()
-            .iter()
-            .find(|item| item.id == "music_box_card")
-            .map(cards::Item::serial)
+        map.tamper(|game, _| {
+            game.grant(0, "music_box_card");
+        });
+        let serial = map
+            .tamper(|game, _| {
+                let inventory = &mut game.party[0].inventory;
+                let serial = inventory
+                    .items()
+                    .iter()
+                    .find(|item| item.id == "music_box_card")
+                    .map(cards::Item::serial)?;
+                inventory.toggle(serial);
+                Some(serial)
+            })
+            .flatten()
             .ok_or("no Music Box")?;
-        inventory.toggle(serial);
+        let _ = serial;
         let text = hover_at(map, world);
         assert!(
             text.iter().any(|line| line.contains("Music Box")),
@@ -2159,7 +2259,9 @@ counters = [{ id = "task", name = "Task" }]
                 return Ok(());
             }
             map.sheets.clear();
-            map.game.end_turn(rng);
+            map.tamper(|game, rng| {
+                game.end_turn(rng);
+            });
             map.apply_events();
         }
         (map.game.active == member)
@@ -2172,7 +2274,9 @@ counters = [{ id = "task", name = "Task" }]
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
         // Haunt 41 makes its revealer invisible.
-        map.game.begin_haunt(41, 0, "bite", "entrance_hall", rng);
+        map.tamper(|game, rng| {
+            game.begin_haunt(41, 0, "bite", "entrance_hall", rng);
+        });
         map.apply_events();
         let traitor = map.game.traitor().ok_or("no traitor")?;
         assert!(map.unseen(traitor));
@@ -2180,13 +2284,13 @@ counters = [{ id = "task", name = "Task" }]
         turn_of(map, before, rng)?;
         map.sheets.clear();
         // Long enough for the view to finish gliding to them.
-        map.update(10.0, VIEWPORT, rng);
+        map.update(10.0, VIEWPORT);
         assert!(map.hidden_now(traitor));
         let view = map.camera().center;
 
         turn_of(map, traitor, rng)?;
         map.sheets.clear();
-        map.update(1.0, VIEWPORT, rng);
+        map.update(1.0, VIEWPORT);
         assert!(map.veiled() && map.hidden_now(traitor));
         assert_eq!(map.camera().center, view, "the view did not go to them");
         assert!(map.action_buttons(VIEWPORT).is_empty());
@@ -2196,15 +2300,17 @@ counters = [{ id = "task", name = "Task" }]
             map.status_text()
         );
 
-        map.key(Key::Peek, true, false, VIEWPORT, rng);
+        map.key(Key::Peek, true, false, VIEWPORT);
         assert!(!map.veiled() && !map.hidden_now(traitor));
-        map.key(Key::Peek, false, false, VIEWPORT, rng);
+        map.key(Key::Peek, false, false, VIEWPORT);
         assert!(map.veiled());
 
         // Wherever they leave the view, it goes back, behind a cover.
         map.camera.zoom_by(1000.0, VIEWPORT / 2.0, VIEWPORT);
         map.camera.center_on(view + Vec2::splat(ROOM), VIEWPORT);
-        map.game.end_turn(rng);
+        map.tamper(|game, rng| {
+            game.end_turn(rng);
+        });
         map.apply_events();
         assert_eq!(map.camera().center, view);
         assert!(matches!(
@@ -2219,12 +2325,16 @@ counters = [{ id = "task", name = "Task" }]
         let mut game = three_players()?;
         let (_, _, rng, map) = &mut game;
         // Haunt 10's zombies are drawn as haunt 21's, which have the same id.
-        map.game.begin_haunt(10, 0, "bite", "entrance_hall", rng);
+        map.tamper(|game, rng| {
+            game.begin_haunt(10, 0, "bite", "entrance_hall", rng);
+        });
         map.apply_events();
         map.sheets.clear();
         let at = look_into_the_hall(map)?;
-        map.game.spawn_haunt_monster("zombie", at.0, at.1, 1);
-        map.update(0.0, VIEWPORT, rng);
+        map.tamper(|game, _| {
+            game.spawn_haunt_monster("zombie", at.0, at.1, 1);
+        });
+        map.update(0.0, VIEWPORT);
 
         let tags = map.monster_tags(VIEWPORT);
         assert!(!tags.is_empty());
@@ -2241,7 +2351,7 @@ counters = [{ id = "task", name = "Task" }]
         let at = game.3.game.room_of(0).ok_or("nowhere")?;
         game.3.fitted = false;
         let (_, _, rng, map) = &mut game;
-        map.update(0.0, VIEWPORT, rng);
+        map.update(0.0, VIEWPORT);
 
         let markers = map.wall_markers(VIEWPORT);
         let [marker] = &markers[..] else {
@@ -2289,7 +2399,9 @@ counters = [{ id = "task", name = "Task" }]
         let (text, _) = map.tip_at(VIEWPORT).ok_or("nothing said")?;
         assert_eq!(text, ["Candle Shrine", "+1 Sanity, your turn ends"]);
 
-        map.game.fixtures.clear();
+        map.tamper(|game, _| {
+            game.fixtures.clear();
+        });
         assert!(map.wall_markers(VIEWPORT).is_empty());
         assert!(map.tip_at(VIEWPORT).is_none());
         Ok(())
@@ -2322,7 +2434,7 @@ counters = [{ id = "task", name = "Task" }]
         let (_, table, rng, map) = game;
         let middle = (rect.min + rect.max) / 2.0 * ui_scale(VIEWPORT);
         map.cursor_moved(Some(middle), VIEWPORT);
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         Ok(())
     }
 
@@ -2351,18 +2463,20 @@ counters = [{ id = "task", name = "Task" }]
         let (_, table, rng, map) = &mut game;
         // Their own room.
         point_at(map, Area::GroundFloor, Pos::ORIGIN)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert_eq!(reading(map), Some(("entrance_hall", None)));
         map.reading = None;
         // One that is cut off.
         point_at(map, Area::Basement, Pos::ORIGIN)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert_eq!(reading(map), Some(("basement_landing", None)));
         map.reading = None;
         // One in reach is walked to.
-        map.game.moves_left = 100;
+        map.tamper(|game, _| {
+            game.moves_left = 100;
+        });
         point_at(map, Area::SecondFloor, Pos::ORIGIN)?;
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert_eq!(reading(map), None);
         assert_eq!(room_of(map, 0)?, (Area::SecondFloor, Pos::ORIGIN));
         Ok(())
@@ -2374,11 +2488,11 @@ counters = [{ id = "task", name = "Task" }]
         game.3.read_room("foyer".to_owned());
         let (_, table, rng, map) = &mut game;
         map.cursor_moved(Some(vec2(5.0, VIEWPORT.y / 2.0)), VIEWPORT);
-        map.click(table, rng, VIEWPORT)?;
+        map.click(table, VIEWPORT)?;
         assert_eq!(reading(map), None);
 
         map.read_room("foyer".to_owned());
-        map.key(Key::EndTurn, true, false, VIEWPORT, rng);
+        map.key(Key::EndTurn, true, false, VIEWPORT);
         assert_eq!(reading(map), None);
         assert_eq!(map.game.active, 0);
         Ok(())
@@ -2396,8 +2510,8 @@ counters = [{ id = "task", name = "Task" }]
                 break;
             }
             let (_, table, rng, map) = &mut game;
-            map.update(1.0 / 60.0, VIEWPORT, rng);
-            map.step_reveal(table, VIEWPORT, rng);
+            map.update(1.0 / 60.0, VIEWPORT);
+            map.show_new_rooms(table);
         }
         let room = game
             .3
@@ -2407,7 +2521,9 @@ counters = [{ id = "task", name = "Task" }]
             .ok_or("nothing drawn")?
             .room
             .clone();
-        game.3.game.card = None;
+        game.3.tamper(|game, _| {
+            game.card = None;
+        });
         game.3.read_room(room.clone());
 
         let (_, table, ..) = &game;
@@ -2428,9 +2544,9 @@ counters = [{ id = "task", name = "Task" }]
             reading.card = Some(0);
         }
         let (_, _, rng, map) = &mut game;
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT);
         assert_eq!(reading(map), Some((room.as_str(), None)));
-        map.key(Key::Cancel, true, false, VIEWPORT, rng);
+        map.key(Key::Cancel, true, false, VIEWPORT);
         assert_eq!(reading(map), None);
         Ok(())
     }
@@ -2447,15 +2563,17 @@ counters = [{ id = "task", name = "Task" }]
             .take(30)
             .map(|card| card.id().to_owned())
             .collect();
-        for card in &cards {
-            game.3.game.history.push(::rules::game::CardRecord {
-                card: card.clone(),
-                kind: CardKind::Item,
-                room: "foyer".to_owned(),
-                drawer: 0,
-                resolution: None,
-            });
-        }
+        game.3.tamper(|game, _| {
+            for card in &cards {
+                game.history.push(::rules::game::CardRecord {
+                    card: card.clone(),
+                    kind: CardKind::Item,
+                    room: "foyer".to_owned(),
+                    drawer: 0,
+                    resolution: None,
+                });
+            }
+        });
         game.3.read_room("foyer".to_owned());
         let window = VIEWPORT / ui_scale(VIEWPORT);
         let mut shown = 0;
@@ -2482,15 +2600,21 @@ counters = [{ id = "task", name = "Task" }]
     #[test]
     fn a_room_with_nothing_to_draw_says_so() -> TestResult {
         let mut game = three_players()?;
-        for kind in game.3.game.room_cards.values_mut() {
-            *kind = None;
-        }
-        for room in &mut game.3.game.data.rooms {
-            room.rules.clear();
-            room.barrier = None;
-            room.text = None;
-        }
-        game.3.game.fixtures.clear();
+        game.3.tamper(|game, _| {
+            for kind in game.room_cards.values_mut() {
+                *kind = None;
+            }
+        });
+        game.3.tamper_data(|data| {
+            for room in &mut data.rooms {
+                room.rules.clear();
+                room.barrier = None;
+                room.text = None;
+            }
+        });
+        game.3.tamper(|game, _| {
+            game.fixtures.clear();
+        });
         let first = openings(&mut game).first().copied().ok_or("nothing")?;
         open_onto(&mut game, first)?;
         spot(&mut game, first.area, first.pos)?;
@@ -2499,8 +2623,8 @@ counters = [{ id = "task", name = "Task" }]
                 break;
             }
             let (_, table, rng, map) = &mut game;
-            map.update(1.0 / 60.0, VIEWPORT, rng);
-            map.step_reveal(table, VIEWPORT, rng);
+            map.update(1.0 / 60.0, VIEWPORT);
+            map.show_new_rooms(table);
         }
         let map = &game.3;
         assert!(map.reading.is_some());

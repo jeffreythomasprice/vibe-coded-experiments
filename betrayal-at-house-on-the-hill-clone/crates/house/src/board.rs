@@ -8,7 +8,9 @@ use rooms::{GenError, RoomPlan, Side};
 use crate::Tile;
 
 /// A room's place on a board, with y pointing down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct Pos {
     pub x: i32,
     pub y: i32,
@@ -32,7 +34,7 @@ impl Pos {
 }
 
 /// What a door would lead to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Link {
     /// A neighbour's door.
     Connects,
@@ -44,16 +46,17 @@ pub enum Link {
     Exit,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PlacedRoom {
     /// Already turned.
     pub tile: Tile,
     pub plan: RoomPlan,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Board {
     area: Area,
+    #[serde(with = "data::pairs")]
     rooms: BTreeMap<Pos, PlacedRoom>,
     /// The side of the room at the origin that the front door is on.
     exit: Option<Side>,

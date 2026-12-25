@@ -13,7 +13,7 @@ const PULL: &str = "spirit_board_pull";
 
 /// A way from one room to another that is not by doors or stairs: secret stairs, a secret
 /// passage, a wall switch. Each end has a token of its kind.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Link {
     pub kind: LinkKind,
     pub a: (Area, Pos),

@@ -28,6 +28,7 @@ pub struct Standing {
 }
 
 /// The figure of one token that walks and idles.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct TokenFigure {
     /// The id of the token it is.
     pub token: String,
@@ -253,7 +254,7 @@ mod tests {
         let data: GameData = include_str!("../../../../data.toml").parse()?;
         let mut rng = fastrand::Rng::with_seed(7);
         let mut game = Game::new(&data, &[0, 1, 2], 1, &mut rng)?;
-        game.data.tokens = data.every_token().cloned().collect();
+        std::sync::Arc::make_mut(&mut game.data).tokens = data.every_token().cloned().collect();
         let hall = game.house.find("entrance_hall").ok_or("no entrance hall")?;
         let foyer = game.house.find("foyer").ok_or("no foyer")?;
         Ok((game, rng, [hall, foyer]))

@@ -140,7 +140,7 @@ fn omens_only(game: &mut Game) {
     for kind in game.room_cards.values_mut() {
         *kind = Some(CardKind::Omen);
     }
-    for room in &mut game.data.rooms {
+    for room in &mut std::sync::Arc::make_mut(&mut game.data).rooms {
         room.rules.clear();
         room.barrier = None;
         room.no_end_turn = false;
@@ -1660,7 +1660,7 @@ fn the_chart_and_the_traitor_rule_choose_the_haunt_and_the_traitor() -> TestResu
 fn a_hidden_traitor_haunt_only_flags_the_role() -> TestResult {
     let mut rig = three_players()?;
     let number = 1;
-    for haunt in &mut rig.game.data.haunts {
+    for haunt in &mut std::sync::Arc::make_mut(&mut rig.game.data).haunts {
         if haunt.number == number {
             haunt.traitor = data::TraitorRule::Hidden;
         }
@@ -2208,7 +2208,7 @@ fn only_the_first_to_discover_the_collapsed_room_rolls() -> TestResult {
     let here = room_of(&rig.game, 0)?;
     // Pretend the hall's room is the collapsed room discovered by member 0.
     let name = rig.game.room_name(here.0, here.1);
-    for room in &mut rig.game.data.rooms {
+    for room in &mut std::sync::Arc::make_mut(&mut rig.game.data).rooms {
         if room.id == name {
             room.first_discoverer_only = true;
         }
@@ -2239,7 +2239,7 @@ fn the_vault_lands_you_outside_its_door() -> TestResult {
         .and_then(|board| board.adjacent(here.1, false).first().copied())
         .ok_or("no neighbour")?;
     let vault = rig.game.room_name(here.0, next);
-    for room in &mut rig.game.data.rooms {
+    for room in &mut std::sync::Arc::make_mut(&mut rig.game.data).rooms {
         if room.id == vault {
             room.lands_outside = true;
         }
@@ -2329,7 +2329,7 @@ fn a_room_nobody_may_end_a_turn_in_sends_them_on() -> TestResult {
     let mut rig = three_players()?;
     let here = room_of(&rig.game, 0)?;
     let name = rig.game.room_name(here.0, here.1);
-    for room in &mut rig.game.data.rooms {
+    for room in &mut std::sync::Arc::make_mut(&mut rig.game.data).rooms {
         if room.id == name {
             room.no_end_turn = true;
         }

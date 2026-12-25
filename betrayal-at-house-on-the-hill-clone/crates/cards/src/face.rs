@@ -6,7 +6,7 @@ use data::{Card, Condition, Effect, Fixture, ItemUse, Outcome, Redirect, Stat, W
 use crate::Item;
 
 /// What sort of thing is being resolved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Banner {
     Event,
     Item,
@@ -32,7 +32,7 @@ impl Banner {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Face {
     pub banner: Banner,
     pub name: String,

@@ -21,13 +21,13 @@ const BREATH: f32 = 0.6;
 /// The part of a step, in its middle, that shows a foot off the ground.
 const STRIDE: std::ops::Range<f32> = 0.2..0.8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum MobKind {
     Player,
     Monster,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum Motion {
     At(Location),
     Moving {
@@ -45,7 +45,7 @@ pub enum MobError {
     NowhereToStand,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Mob {
     kind: MobKind,
     motion: Motion,

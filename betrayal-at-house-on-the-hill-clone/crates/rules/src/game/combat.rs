@@ -15,7 +15,7 @@ use crate::piles::Act;
 use crate::roll::{self, Pool};
 
 /// A monster on the board.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct MonsterToken {
     pub monster: Monster,
     pub kind: Kind,
@@ -30,7 +30,7 @@ pub struct MonsterToken {
 }
 
 /// Who or what is attacked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Foe {
     Explorer(usize),
     /// A monster, by its token number.
@@ -38,7 +38,7 @@ pub enum Foe {
 }
 
 /// One answer to the attack prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Choice {
     Foe(Foe),
     /// A weapon by its serial, or none.
@@ -80,7 +80,7 @@ pub enum Choice {
 }
 
 /// A fight whose dice are thrown, while the attacker decides whether to use a roll aid.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Fight {
     foe: Foe,
     stat: Stat,
@@ -95,7 +95,7 @@ pub(crate) struct Fight {
 }
 
 /// A contest of rolls that a haunt script waits on, with roll aids for whoever holds them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Contest {
     key: String,
     args: Vec<u32>,
@@ -113,7 +113,7 @@ pub struct ContestSide {
 }
 
 /// An attack by the active character being made, a question at a time.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Attacking {
     pub prompt: String,
     pub choices: Vec<Choice>,

@@ -7,7 +7,7 @@ use house::Pos;
 use super::{Attacking, Choice, Game};
 
 /// Who the question is about or for, and how it is answered.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Ask {
     /// Told to the script with the answer.
     pub key: String,
@@ -26,7 +26,7 @@ pub struct Ask {
 }
 
 /// A room picked for building, waiting to hear which way round it goes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Turning {
     ask: Ask,
     at: (Area, Pos),

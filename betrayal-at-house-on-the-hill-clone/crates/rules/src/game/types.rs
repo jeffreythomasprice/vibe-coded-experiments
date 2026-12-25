@@ -11,7 +11,7 @@ use rooms::Side;
 use stats::Stats;
 
 /// Something a card left behind, in a room or on a character.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Lasting<T> {
     /// Told apart from all the others.
     pub id: u32,
@@ -30,7 +30,7 @@ pub struct Lasting<T> {
 }
 
 /// A room drawn for someone to fall into, which the player is putting down.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Falling {
     pub tile: Tile,
     /// How far it is turned, in clockwise quarter turns.
@@ -38,7 +38,7 @@ pub struct Falling {
 }
 
 /// Where the open card came from, for what ends with it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub enum Origin {
     /// Drawn from a deck.
     Card(String),
@@ -56,7 +56,7 @@ pub enum Origin {
 }
 
 /// A card waiting its turn to be shown. What it rolls is only settled then.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub enum Source {
     Draw {
         kind: CardKind,
@@ -73,7 +73,7 @@ pub enum Source {
 }
 
 /// The card on screen.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct OpenCard {
     pub resolution: Resolution,
     pub origin: Origin,
@@ -82,6 +82,7 @@ pub struct OpenCard {
 }
 
 /// One of those playing, as far as the rules go: who they are and where they are.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct Explorer {
     /// The character's name.
     pub name: String,
@@ -246,7 +247,7 @@ impl Table for Party<'_> {
 }
 
 /// An empty position that the active character can open a door onto.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Opening {
     pub area: Area,
     pub pos: Pos,
@@ -266,7 +267,7 @@ impl Opening {
 }
 
 /// How far along discovering a room is.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub enum Reveal {
     /// Walking into the room beside the position. Nothing is drawn yet.
     Approach(Opening),

@@ -11,14 +11,14 @@ use super::{Event, Game};
 const PAGE: usize = 9;
 
 /// Which stack is being worked on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub(super) enum Which {
     Cards(CardKind),
     Rooms,
 }
 
 /// A stack effect being carried out, a question at a time.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct StackJob {
     op: StackOp,
     count: usize,

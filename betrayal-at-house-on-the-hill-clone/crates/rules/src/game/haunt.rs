@@ -10,7 +10,7 @@ use crate::framework::Secrets;
 use crate::haunt::{self, Role, Seat, Traitor};
 
 /// An omen drawn, whose haunt roll comes at the end of the turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct RevealedOmen {
     /// Who drew it.
     pub member: usize,
@@ -21,7 +21,7 @@ pub struct RevealedOmen {
 }
 
 /// The haunt, once it has begun.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct HauntState {
     /// The number in the Traitor's Tome, and its name.
     pub number: u32,

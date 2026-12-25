@@ -24,6 +24,8 @@ pub enum ScenarioError {
     Parse(Box<toml::de::Error>),
     #[error("a scenario needs a haunt number or a player count")]
     Nothing,
+    #[error(transparent)]
+    Play(#[from] crate::play::PlayError),
     #[error("{MIN} to {MAX_PLAYERS} can play, not {0}", MIN = rules::turns::MIN_PLAYERS)]
     Players(usize),
     #[error("{field}: there is no {what} `{id}`")]

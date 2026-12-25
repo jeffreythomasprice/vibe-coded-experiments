@@ -16,7 +16,7 @@ pub use nav::{Location, Portal, Step};
 pub const AREAS: [Area; 3] = [Area::Basement, Area::GroundFloor, Area::SecondFloor];
 
 /// A staircase from one room to another, read from the data.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct StairLink {
     /// The id of the room with the stairs.
     pub from: String,
@@ -29,7 +29,7 @@ pub struct StairLink {
 }
 
 /// A room card: its doors are fixed, but it may be turned before it is placed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Tile {
     /// The room's id.
     pub room: String,
@@ -90,7 +90,7 @@ pub enum HouseError {
     Generate(#[from] GenError),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct House {
     boards: [Board; 3],
     links: Vec<StairLink>,

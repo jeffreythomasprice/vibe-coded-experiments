@@ -8,6 +8,7 @@ use cards::{Answer, Target};
 use data::Area;
 use glam::{Vec2, vec2};
 use house::Pos;
+use protocol::{Command, ServerMessage};
 
 use super::reveal::NOTICE_TIME;
 use super::{GLIDE_SPEED, Map};
@@ -23,6 +24,29 @@ impl Map {
         !self.dice.as_ref().is_some_and(DiceRoll::tumbling)
     }
 
+    /// Asks the server for something. If it refuses, the reason comes back as a message and
+    /// is shown by the next `apply_events`.
+    pub(super) fn send(&mut self, command: Command) {
+        self.game.send(command);
+    }
+
+    /// What the server has said since last asked, as the events to show. A refusal is put
+    /// on the status line.
+    fn messages(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        for message in self.game.poll() {
+            match message {
+                ServerMessage::Events(more) => events.extend(more),
+                ServerMessage::Rejected { reason } => {
+                    self.notice = Some((reason, super::reveal::NOTICE_TIME));
+                }
+                // The link has put the state into its copy of the game already.
+                ServerMessage::Welcome { .. } | ServerMessage::State(_) => {}
+            }
+        }
+        events
+    }
+
     /// Takes what the rules report and shows it: where the view goes, the dice, what is
     /// said on the status line, and whose pictures are out of date.
     pub(super) fn apply_events(&mut self) {
@@ -32,7 +56,7 @@ impl Map {
     /// As `apply_events`; `placed` is the layout from before a room was put down and how
     /// large the viewport is, so that the view can stay where it was.
     pub(super) fn apply_events_in(&mut self, placed: Option<(&Layout, Vec2)>) {
-        for event in self.game.take_events() {
+        for event in self.messages() {
             match event {
                 Event::TurnStarted(member) => {
                     // Back to the view from before an unseen turn, so that where it
@@ -134,26 +158,29 @@ impl Map {
         } else {
             None
         };
-        self.game.turn(quarter_turns, hovered);
+        self.send(Command::Turn {
+            quarter_turns,
+            hovered,
+        });
     }
 
     /// Passes a player's decision to the open card.
-    pub(super) fn answer(&mut self, answer: Answer, rng: &mut fastrand::Rng) {
+    pub(super) fn answer(&mut self, answer: Answer) {
         self.split = 0;
-        self.game.answer(answer, rng);
+        self.send(Command::Answer(answer));
         self.apply_events();
     }
 
     /// Puts away the open card, if it has been resolved and its dice have been seen.
-    pub(super) fn dismiss(&mut self, rng: &mut fastrand::Rng) {
+    pub(super) fn dismiss(&mut self) {
         if self.settled() {
-            self.game.dismiss(rng);
+            self.send(Command::Dismiss);
             self.apply_events();
         }
     }
 
-    pub(super) fn use_item(&mut self, serial: u32, rng: &mut fastrand::Rng) {
-        self.game.use_item(serial, rng);
+    pub(super) fn use_item(&mut self, serial: u32) {
+        self.send(Command::UseItem { serial });
         self.apply_events();
     }
 
@@ -183,12 +210,7 @@ impl Map {
 
     /// Takes a click at `world` as the pick the open card is waiting for, and adds the
     /// pictures of any room that comes of it.
-    pub(super) fn pick_target(
-        &mut self,
-        table: &mut SpriteTable,
-        world: Vec2,
-        rng: &mut fastrand::Rng,
-    ) {
+    pub(super) fn pick_target(&mut self, table: &mut SpriteTable, world: Vec2) {
         let member = self
             .game
             .card
@@ -217,7 +239,7 @@ impl Map {
             None => None,
         };
         if let Some(pick) = pick {
-            self.game.pick(pick, rng);
+            self.send(Command::Pick(pick));
             self.apply_events();
             self.add_views(table);
         }

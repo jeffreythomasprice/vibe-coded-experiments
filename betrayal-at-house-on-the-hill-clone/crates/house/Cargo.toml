@@ -8,5 +8,6 @@ publish.workspace = true
 data.workspace = true
 fastrand.workspace = true
 rooms.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

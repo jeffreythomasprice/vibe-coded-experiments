@@ -11,7 +11,7 @@ use stats::kind_of;
 use crate::roll::{MAX_DICE, Pool};
 
 /// Which of the two in a fight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Side {
     Attacker,
     Defender,
@@ -43,7 +43,7 @@ impl Fighter {
 }
 
 /// How an attack is made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Attack {
     /// The stat both sides roll. Might, unless a card or monster says otherwise.
     pub stat: Stat,
@@ -112,7 +112,7 @@ pub fn at_the_limit(pool: Pool) -> bool {
 }
 
 /// What an attack comes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Outcome {
     /// Who rolled less. `None` on a tie, when no one is hurt.
     pub loser: Option<Side>,

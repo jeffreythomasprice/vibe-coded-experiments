@@ -6,8 +6,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use data::{Area, GameData, Stat, Winner};
 use house::Pos;
+use protocol::Command;
 use rules::game::{Event, Game};
 
+use crate::play::Play;
 use crate::player::{act, name, room_at, settle, title};
 use crate::scenario::{CharacterSetup, Scenario, ScenarioError};
 
@@ -106,8 +108,11 @@ impl Record {
     }
 
     /// Takes down what the game has to tell, and where the monsters have got to.
-    fn observe(&mut self, game: &mut Game) {
-        for event in game.take_events() {
+    fn observe(&mut self, play: &mut Play) {
+        play.refresh();
+        let events = std::mem::take(&mut play.events);
+        let game: &Game = &play.client;
+        for event in events {
             match event {
                 Event::TurnStarted(member) => {
                     let at = game
@@ -283,12 +288,12 @@ fn busy(game: &Game) -> bool {
 }
 
 /// One move of exploring, with the house's own haunt held off.
-fn explore(game: &mut Game, rng: &mut fastrand::Rng, record: &mut Record) {
-    game.omens_drawn = 0;
-    let line = act(game, rng);
+fn explore(play: &mut Play, record: &mut Record) {
+    play.director(|game, _| game.omens_drawn = 0);
+    let line = act(play);
     record.say(line);
-    settle(game, rng);
-    record.observe(game);
+    settle(play);
+    record.observe(play);
 }
 
 /// The party's place for this character.
@@ -433,147 +438,167 @@ fn place_tokens(
 }
 
 /// Builds the house and party, explores it a while, and starts the haunt the scenario
-/// names.
+/// names. What a player could not do is done as the director: straight on the game.
 fn set_up(
     data: &GameData,
     scenario: &Scenario,
     seed: u64,
-    rng: &mut fastrand::Rng,
     record: &mut Record,
-) -> Result<Game, ScenarioError> {
-    let chosen = cast(data, scenario, rng)?;
-    let mut game = Game::new(data, &chosen, 1, rng)?;
+) -> Result<Play, ScenarioError> {
+    let mut rng = fastrand::Rng::with_seed(seed);
+    let chosen = cast(data, scenario, &mut rng)?;
+    let mut game = Game::new(data, &chosen, 1, &mut rng)?;
     game.manual_monsters = scenario
         .manual_monsters
         .unwrap_or_else(|| seed.is_multiple_of(2));
-    game.tick(0.0, rng);
+    game.tick(0.0, &mut rng);
+    let mut play = Play::new(game, rng)?;
     record.say(format!(
         "seed {seed}: {}",
-        game.party
+        play.client
+            .party
             .iter()
             .map(|member| member.name.as_str())
             .collect::<Vec<_>>()
             .join(", ")
     ));
-    record.observe(&mut game);
+    record.observe(&mut play);
 
     let start = scenario.start(data)?;
-    if let (Some(start), Some(haunt)) = (&start, &scenario.haunt) {
-        // A room of the chart's that does not fit is only its name; one asked for by name
-        // has to be there.
-        if game.build_room(&start.room, rng).is_none() && haunt.room.is_some() {
-            return Err(ScenarioError::NoFit {
-                field: "haunt.room",
-                room: start.room.clone(),
-            });
+    play.director(|game, rng| {
+        if let (Some(start), Some(haunt)) = (&start, &scenario.haunt) {
+            // A room of the chart's that does not fit is only its name; one asked for by
+            // name has to be there.
+            if game.build_room(&start.room, rng).is_none() && haunt.room.is_some() {
+                return Err(ScenarioError::NoFit {
+                    field: "haunt.room",
+                    room: start.room.clone(),
+                });
+            }
         }
-    }
-    for room in &scenario.rooms {
-        build(&mut game, "rooms", room, rng)?;
-    }
-    for setup in &scenario.characters {
-        if let Some(room) = &setup.at {
-            build(&mut game, "characters.at", room, rng)?;
+        for room in &scenario.rooms {
+            build(game, "rooms", room, rng)?;
         }
-        for item in &setup.items {
-            reserve(&mut game, item, rng)?;
+        for setup in &scenario.characters {
+            if let Some(room) = &setup.at {
+                build(game, "characters.at", room, rng)?;
+            }
+            for item in &setup.items {
+                reserve(game, item, rng)?;
+            }
         }
-    }
+        Ok(())
+    })?;
 
     let (Some(start), Some(haunt)) = (start, &scenario.haunt) else {
-        equip(&mut game, scenario, rng)?;
-        place_tokens(&mut game, scenario, rng)?;
-        game.step(rng);
-        record.observe(&mut game);
-        return Ok(game);
+        play.director(|game, rng| {
+            equip(game, scenario, rng)?;
+            place_tokens(game, scenario, rng)?;
+            game.step(rng);
+            Ok::<(), ScenarioError>(())
+        })?;
+        record.observe(&mut play);
+        return Ok(play);
     };
 
     let omen_given = scenario
         .characters
         .iter()
         .any(|setup| setup.items.contains(&start.omen));
-    if !omen_given {
-        reserve(&mut game, &start.omen, rng)?;
-    }
-    let warm_up = scenario.warm_up.unwrap_or_else(|| rng.u32(40..200));
+    let warm_up = play.director(|game, rng| {
+        if !omen_given {
+            reserve(game, &start.omen, rng)?;
+        }
+        Ok::<u32, ScenarioError>(scenario.warm_up.unwrap_or_else(|| rng.u32(40..200)))
+    })?;
     record.say(format!("-- exploring for {warm_up} moves"));
     for _ in 0..warm_up {
-        explore(&mut game, rng, record);
+        explore(&mut play, record);
     }
     for _ in 0..30 {
-        if !busy(&game) {
+        if !busy(&play.client) {
             break;
         }
-        explore(&mut game, rng, record);
+        explore(&mut play, record);
     }
 
-    let wanted = haunt.revealer.as_deref().and_then(|id| seat(&game, id));
+    let wanted = haunt
+        .revealer
+        .as_deref()
+        .and_then(|id| seat(&play.client, id));
     if let Some(wanted) = wanted {
         for _ in 0..200 {
-            if busy(&game) {
-                explore(&mut game, rng, record);
-            } else if game.active == wanted {
+            if busy(&play.client) {
+                explore(&mut play, record);
+            } else if play.client.active == wanted {
                 break;
             } else {
-                game.omens_drawn = 0;
-                game.end_turn(rng);
-                settle(&mut game, rng);
-                record.observe(&mut game);
+                play.director(|game, _| game.omens_drawn = 0);
+                if let Err(reason) = play.send(Command::EndTurn) {
+                    tracing::warn!(reason, "the turn could not be ended");
+                }
+                settle(&mut play);
+                record.observe(&mut play);
             }
         }
     }
-    let revealer = wanted.unwrap_or(game.active);
+    let revealer = wanted.unwrap_or(play.client.active);
 
     record.say(format!(
         "-- the haunt: {} reveals it",
-        name(&game, revealer)
+        name(&play.client, revealer)
     ));
-    equip(&mut game, scenario, rng)?;
-    if !omen_given {
-        game.grant(revealer, &start.omen);
-    }
-    let placed = scenario
-        .characters
-        .iter()
-        .any(|setup| setup.at.is_some() && seat(&game, &setup.id) == Some(revealer));
-    if !placed && let Some(at) = game.house.find(&start.room) {
-        game.place_explorer(revealer, at, rng);
-    }
-    let held = game
-        .party
-        .iter()
-        .flat_map(|member| member.inventory.items())
-        .filter(|item| item.omen)
-        .count() as u32;
-    game.omens_drawn = held.max(1);
-    game.begin_haunt(haunt.number, revealer, &start.omen, &start.room, rng);
-    game.step(rng);
-    record.observe(&mut game);
-    Ok(game)
+    play.director(|game, rng| {
+        equip(game, scenario, rng)?;
+        if !omen_given {
+            game.grant(revealer, &start.omen);
+        }
+        let placed = scenario
+            .characters
+            .iter()
+            .any(|setup| setup.at.is_some() && seat(game, &setup.id) == Some(revealer));
+        if !placed && let Some(at) = game.house.find(&start.room) {
+            game.place_explorer(revealer, at, rng);
+        }
+        let held = game
+            .party
+            .iter()
+            .flat_map(|member| member.inventory.items())
+            .filter(|item| item.omen)
+            .count() as u32;
+        game.omens_drawn = held.max(1);
+        game.begin_haunt(haunt.number, revealer, &start.omen, &start.room, rng);
+        game.step(rng);
+        Ok::<(), ScenarioError>(())
+    })?;
+    record.observe(&mut play);
+    Ok(play)
 }
 
 /// Adds what the scenario puts in once the haunt has begun.
 fn add_to_haunt(
-    game: &mut Game,
+    play: &mut Play,
     scenario: &Scenario,
-    rng: &mut fastrand::Rng,
     record: &mut Record,
 ) -> Result<(), ScenarioError> {
     let Some(haunt) = &scenario.haunt else {
         return Ok(());
     };
-    place_tokens(game, scenario, rng)?;
-    // In order, as setting one can end the haunt.
-    let counters: BTreeMap<_, _> = haunt.counters.iter().collect();
-    for (id, &value) in counters {
-        game.set_counter(id, value);
-    }
-    for monster in &haunt.monsters {
-        let (area, pos) = build(game, "haunt.monsters.room", &monster.room, rng)?;
-        game.spawn_haunt_monster(&monster.id, area, pos, monster.count.unwrap_or(1));
-    }
-    game.step(rng);
-    record.observe(game);
+    play.director(|game, rng| {
+        place_tokens(game, scenario, rng)?;
+        // In order, as setting one can end the haunt.
+        let counters: BTreeMap<_, _> = haunt.counters.iter().collect();
+        for (id, &value) in counters {
+            game.set_counter(id, value);
+        }
+        for monster in &haunt.monsters {
+            let (area, pos) = build(game, "haunt.monsters.room", &monster.room, rng)?;
+            game.spawn_haunt_monster(&monster.id, area, pos, monster.count.unwrap_or(1));
+        }
+        game.step(rng);
+        Ok::<(), ScenarioError>(())
+    })?;
+    record.observe(play);
     Ok(())
 }
 
@@ -583,20 +608,19 @@ fn run(
     seed: u64,
     record: &mut Record,
 ) -> Result<Ending, ScenarioError> {
-    let mut rng = fastrand::Rng::with_seed(seed);
-    let mut game = set_up(data, scenario, seed, &mut rng, record)?;
+    let mut play = set_up(data, scenario, seed, record)?;
     let mut limit = scenario.max_moves.unwrap_or(MAX_MOVES);
     let mut begun = false;
     let mut last = String::new();
     let mut same = 0;
     let mut moves = 0;
-    while !game.is_over() {
+    while !play.client.is_over() {
         // Once the haunt is there and has asked what it has to.
-        let opening = game.card.is_some() || game.asking().is_some();
-        if !begun && game.haunt_started() && !opening {
+        let opening = play.client.card.is_some() || play.client.asking().is_some();
+        if !begun && play.client.haunt_started() && !opening {
             begun = true;
-            record.take_start(&game);
-            add_to_haunt(&mut game, scenario, &mut rng, record)?;
+            record.take_start(&play.client);
+            add_to_haunt(&mut play, scenario, record)?;
             // A game played from the start has its moves counted anew for the haunt.
             limit = limit.saturating_add(moves);
             continue;
@@ -605,21 +629,21 @@ fn run(
             return Ok(Ending::MoveLimit);
         }
         moves += 1;
-        let line = act(&mut game, &mut rng);
+        let line = act(&mut play);
         record.say(line);
-        settle(&mut game, &mut rng);
-        record.observe(&mut game);
-        let now = fingerprint(&game);
+        settle(&mut play);
+        record.observe(&mut play);
+        let now = fingerprint(&play.client);
         same = if now == last { same + 1 } else { 0 };
         last = now;
         if same >= STUCK {
-            return Ok(Ending::Stuck(diagnosis(&game)));
+            return Ok(Ending::Stuck(diagnosis(&play.client)));
         }
     }
     if !begun {
-        record.take_start(&game);
+        record.take_start(&play.client);
     }
-    Ok(match game.outcome() {
+    Ok(match play.client.outcome() {
         Some(outcome) => Ending::Won {
             side: outcome.winners,
             reason: outcome.reason.clone(),

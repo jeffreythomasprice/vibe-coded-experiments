@@ -228,15 +228,18 @@ name = "autoplay"
 version = "0.1.0"
 dependencies = [
  "cards",
+ "client",
  "data",
  "fastrand",
  "house",
  "json-serde",
+ "protocol",
  "rooms",
  "rules",
  "schema-gen",
  "serde",
  "serde_json",
+ "server",
  "thiserror 2.0.21",
  "toml",
  "tracing",
@@ -413,6 +416,7 @@ version = "0.1.0"
 dependencies = [
  "data",
  "fastrand",
+ "serde",
  "stats",
  "toml",
  "tracing",
@@ -500,6 +504,17 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "client"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "protocol",
+ "rules",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "codespace"
@@ -956,15 +971,18 @@ dependencies = [
  "bytemuck",
  "camera",
  "cards",
+ "client",
  "data",
  "fastrand",
  "glam",
  "house",
  "js-sys",
  "mobs",
+ "protocol",
  "rooms",
  "rules",
  "serde_json",
+ "server",
  "stats",
  "thiserror 2.0.21",
  "toml",
@@ -1132,6 +1150,7 @@ dependencies = [
  "data",
  "fastrand",
  "rooms",
+ "serde",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -1610,6 +1629,7 @@ dependencies = [
  "fastrand",
  "house",
  "rooms",
+ "serde",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -2252,6 +2272,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "protocol"
+version = "0.1.0"
+dependencies = [
+ "cards",
+ "data",
+ "fastrand",
+ "house",
+ "rules",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2460,6 +2493,7 @@ version = "0.1.0"
 dependencies = [
  "data",
  "fastrand",
+ "serde",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -2474,6 +2508,8 @@ dependencies = [
  "house",
  "mobs",
  "rooms",
+ "serde",
+ "serde_json",
  "stats",
  "thiserror 2.0.21",
  "toml",
@@ -2672,6 +2708,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "cards",
+ "data",
+ "fastrand",
+ "house",
+ "protocol",
+ "rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "sha2"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2823,6 +2875,7 @@ version = "0.1.0"
 dependencies = [
  "data",
  "fastrand",
+ "serde",
 ]
 
 [[package]]
@@ -3228,6 +3281,15 @@ name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
+name = "uuid"
+version = "1.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "uuid-simd"

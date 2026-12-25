@@ -1,0 +1,117 @@
+//! A server in the same program as its clients.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use protocol::{Command, Connection, SeatId, ServerMessage};
+
+use crate::Server;
+
+/// A server that clients in this program connect to. Cloning gives another way to the same
+/// server.
+#[derive(Clone)]
+pub struct LocalHost {
+    server: Rc<RefCell<Server>>,
+}
+
+impl LocalHost {
+    pub fn new(server: Server) -> Self {
+        Self {
+            server: Rc::new(RefCell::new(server)),
+        }
+    }
+
+    /// A connection for a seat.
+    pub fn connect(&self, seat: SeatId) -> LocalConnection {
+        LocalConnection {
+            server: Rc::clone(&self.server),
+            seat,
+        }
+    }
+
+    /// For a scenario or a test to arrange what no player could, straight on the game.
+    #[cfg(feature = "tamper")]
+    pub fn director<T>(
+        &self,
+        change: impl FnOnce(&mut rules::game::Game, &mut fastrand::Rng) -> T,
+    ) -> T {
+        let mut server = self.server.borrow_mut();
+        let (game, rng) = server.director();
+        change(game, rng)
+    }
+
+    /// Looks at the whole game, which no client may.
+    #[cfg(feature = "inspect")]
+    pub fn inspect<T>(&self, look: impl FnOnce(&rules::game::Game) -> T) -> T {
+        look(self.server.borrow().game())
+    }
+
+    /// Runs `f` with the server's dice, for a scenario that shares one source of chance
+    /// between itself and the game.
+    #[cfg(feature = "tamper")]
+    pub fn with_dice<T>(&self, rng: &mut fastrand::Rng, f: impl FnOnce() -> T) -> T {
+        std::mem::swap(self.server.borrow_mut().rng_mut(), rng);
+        let result = f();
+        std::mem::swap(self.server.borrow_mut().rng_mut(), rng);
+        result
+    }
+}
+
+/// A seat's line to a [`LocalHost`]. In debug builds every command is written out as JSON
+/// and read back, and so is every message that comes with something that happened, to
+/// prove that it could cross a wire.
+pub struct LocalConnection {
+    server: Rc<RefCell<Server>>,
+    seat: SeatId,
+}
+
+impl Connection for LocalConnection {
+    fn send(&mut self, command: Command) {
+        #[cfg(debug_assertions)]
+        let command = round_trip(command);
+        // A refusal is also said in a message, so the error is not needed here.
+        if let Err(error) = self.server.borrow_mut().handle(self.seat, command) {
+            tracing::debug!(%error, "the server refused");
+        }
+    }
+
+    fn poll(&mut self) -> Vec<ServerMessage> {
+        let messages = self.server.borrow_mut().poll(self.seat);
+        // Writing the whole game out as JSON every frame would be slow, so in debug
+        // builds it is only done when something happened.
+        #[cfg(debug_assertions)]
+        let messages = {
+            let happened = messages
+                .iter()
+                .any(|message| matches!(message, ServerMessage::Events(_)));
+            messages
+                .into_iter()
+                .map(|message| match message {
+                    ServerMessage::State(_) if !happened => message,
+                    other => round_trip(other),
+                })
+                .collect()
+        };
+        messages
+    }
+
+    fn pump(&mut self, dt: f32) {
+        self.server.borrow_mut().tick(dt);
+    }
+}
+
+/// Writes a message as JSON and reads it back.
+#[cfg(debug_assertions)]
+fn round_trip<T>(message: T) -> T
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug,
+{
+    let sent = match serde_json::to_string(&message) {
+        Ok(text) => text,
+        Err(error) => panic!("{message:?} cannot be written as JSON: {error}"),
+    };
+    match serde_json::from_str::<T>(&sent) {
+        Ok(read) => read,
+        Err(error) => panic!("{sent} cannot be read back: {error}"),
+    }
+}

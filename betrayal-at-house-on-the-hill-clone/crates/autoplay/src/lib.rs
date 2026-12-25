@@ -3,6 +3,7 @@
 //! happened. A seed always plays out the same way. See `SIMULATE.md`.
 
 mod expect;
+mod play;
 mod player;
 mod run;
 mod scenario;

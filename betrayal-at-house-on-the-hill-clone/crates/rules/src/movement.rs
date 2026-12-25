@@ -66,7 +66,7 @@ pub fn monster_moves(rolled: u32) -> u32 {
 }
 
 /// The two parts of a barrier room (the Chasm, Catacombs, Vault and Tower).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 pub enum Part {
     One,
     Two,

@@ -13,7 +13,7 @@ use crate::framework::{self, Snapshot};
 use crate::haunt::Role;
 
 /// How a haunt ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Outcome {
     pub winners: Winner,
     /// Who won, when the haunt has winners of its own rather than a side.

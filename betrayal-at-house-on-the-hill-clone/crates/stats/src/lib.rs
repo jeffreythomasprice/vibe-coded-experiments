@@ -24,7 +24,7 @@ pub fn kind_of(stat: Stat) -> DamageKind {
 }
 
 /// The values a stat can take, and where on them it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Track {
     /// Above death, never decreasing.
     values: Vec<u32>,
@@ -153,7 +153,7 @@ impl Track {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Stats {
     pub might: Track,
     pub speed: Track,

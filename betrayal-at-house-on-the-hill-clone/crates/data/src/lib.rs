@@ -13,6 +13,7 @@ pub use generated::*;
 
 mod cards;
 mod haunts;
+pub mod pairs;
 pub use haunts::MonsterArt;
 mod pose;
 pub use cards::all_effects;

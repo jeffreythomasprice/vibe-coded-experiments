@@ -1,0 +1,16 @@
+[package]
+name = "client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a test change the game data the copy was made with.
+tamper = []
+
+[dependencies]
+data.workspace = true
+protocol.workspace = true
+rules.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

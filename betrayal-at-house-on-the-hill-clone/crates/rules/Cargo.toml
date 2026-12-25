@@ -12,8 +12,10 @@ house.workspace = true
 mobs.workspace = true
 rooms.workspace = true
 stats.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 toml.workspace = true

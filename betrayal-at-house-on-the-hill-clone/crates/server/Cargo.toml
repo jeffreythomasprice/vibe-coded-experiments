@@ -1,0 +1,25 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Lets tests and tools look at the whole game, which no client ever may.
+inspect = []
+# Lets them change it too, to set up a situation.
+tamper = ["inspect"]
+
+[dependencies]
+cards.workspace = true
+data.workspace = true
+fastrand.workspace = true
+protocol.workspace = true
+rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+house.workspace = true

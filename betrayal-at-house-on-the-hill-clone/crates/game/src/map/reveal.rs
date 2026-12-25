@@ -6,6 +6,7 @@ use ::rules::game::Reveal;
 use data::Area;
 use glam::Vec2;
 use house::Pos;
+use protocol::Command;
 
 use super::Map;
 use crate::gfx::SpriteTable;
@@ -41,21 +42,11 @@ impl Map {
         if layout.pick(under) != Some((opening.area, opening.pos)) {
             return;
         }
-        self.game.place_drawn();
+        self.send(Command::PlaceDrawn);
     }
 
-    /// Takes discovering a room to its next step, once the character has got where they
-    /// were going. Call every frame.
-    pub fn step_reveal(
-        &mut self,
-        table: &mut SpriteTable,
-        viewport: Vec2,
-        rng: &mut fastrand::Rng,
-    ) {
-        self.add_views(table);
-        let before = Layout::new(&self.game.house);
-        self.game.step(rng);
-        self.apply_events_in(Some((&before, viewport)));
+    /// Pictures any room that was placed. Call every frame, after `update`.
+    pub fn show_new_rooms(&mut self, table: &mut SpriteTable) {
         self.add_views(table);
     }
 

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use data::{Amount, CounterDef, Goal, GoalTarget, TrackAdvance, TrackDef};
 
 /// The named numbers of a haunt, each held between its limits.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Counters {
     values: BTreeMap<String, i64>,
     /// The lowest and the highest each may be.
@@ -71,7 +71,7 @@ impl Counters {
 }
 
 /// The turn track: a number that moves on as turns pass, with events at numbers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Track {
     pub name: String,
     position: i64,
@@ -271,7 +271,7 @@ pub fn describe(goal: &Goal) -> String {
 
 /// A hidden traitor's face-down numbered tokens (rulebook p. 17): one for each player,
 /// and 1 is the traitor's.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Secrets {
     /// The tokens each seat holds, face down.
     held: Vec<Vec<u32>>,
@@ -306,6 +306,16 @@ impl Secrets {
             revealed: BTreeSet::new(),
             exchanged: vec![BTreeSet::new(); tokens.len()],
             exchanged_this_turn: None,
+        }
+    }
+
+    /// Takes away the tokens that these seats may not see: all but their own, and those
+    /// turned face up.
+    pub fn hide_from_all_but(&mut self, own: &[usize]) {
+        for (seat, tokens) in self.held.iter_mut().enumerate() {
+            if !own.contains(&seat) && !self.revealed.contains(&seat) {
+                tokens.clear();
+            }
         }
     }
 

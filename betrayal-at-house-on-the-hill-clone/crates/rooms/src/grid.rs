@@ -1,7 +1,7 @@
 use crate::ROOM_SIZE;
 
 /// One value per room cell, addressed by column and row from the top left.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Grid<T> {
     cells: Vec<T>,
 }
@@ -38,7 +38,7 @@ fn positions() -> impl Iterator<Item = (u32, u32)> {
 }
 
 /// A side of the room; north is the top.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Side {
     North,
     East,

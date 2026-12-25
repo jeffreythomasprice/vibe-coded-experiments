@@ -11,7 +11,7 @@ use rooms::Side;
 use super::{Game, Source};
 
 /// A room to stop at on the way, at the last cell inside it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Checkpoint {
     room: (Area, Pos),
     cell: Location,
@@ -24,7 +24,7 @@ pub struct Checkpoint {
 }
 
 /// A walk of the active character that is still to be finished.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Walk {
     target: Location,
     /// The room whose arrival rules are set off on getting there.

@@ -6,13 +6,16 @@ publish.workspace = true
 
 [dependencies]
 cards.workspace = true
+client.workspace = true
 data.workspace = true
 fastrand.workspace = true
 house.workspace = true
+protocol.workspace = true
 json-serde.workspace = true
 rooms.workspace = true
 rules.workspace = true
 serde.workspace = true
+server = { workspace = true, features = ["tamper"] }
 serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true

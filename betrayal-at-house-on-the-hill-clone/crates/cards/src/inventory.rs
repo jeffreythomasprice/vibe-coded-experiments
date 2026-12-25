@@ -9,7 +9,7 @@ use stats::Stats;
 /// Dice never go above this by adding to them.
 pub const MOST_DICE: u32 = 8;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Item {
     /// The card's id.
     pub id: String,
@@ -55,7 +55,7 @@ pub struct Item {
 }
 
 /// What an aid does, for the one that offers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct AidOffer {
     pub serial: u32,
     /// Its place in the item's `roll_aids`.
@@ -306,7 +306,7 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 pub struct Inventory {
     /// In the order they were found.
     items: Vec<Item>,

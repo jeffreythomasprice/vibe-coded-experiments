@@ -17,7 +17,7 @@ const ELEVATOR: &str = "mystic_elevator";
 const TURN_KEY: &str = "monster_room_turn";
 
 /// The monsters' turn under way.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 pub struct MonsterPhase {
     /// The tokens still to be moved.
     queue: VecDeque<u32>,
@@ -44,7 +44,7 @@ pub struct MonsterPhase {
 }
 
 /// A room drawn for a monster whose player has yet to turn it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 struct FoundRoom {
     tile: house::Tile,
     from: (Area, Pos),
@@ -61,7 +61,7 @@ enum Drawn {
     Nothing,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
 enum Button {
     Attack(usize),
     Done,

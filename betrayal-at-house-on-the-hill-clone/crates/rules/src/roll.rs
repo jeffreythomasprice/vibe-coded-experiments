@@ -11,7 +11,7 @@ use data::Stat;
 pub use cards::dice::{MAX_DICE, Pool};
 
 /// What a roll is for, which decides what can change it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 pub enum Kind {
     /// A roll of as many dice as the stat currently is (page 13).
     Trait(Stat),
@@ -36,7 +36,7 @@ impl Kind {
 }
 
 /// A roll that has been thrown, and may yet be changed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Roll {
     pub kind: Kind,
     faces: Vec<u8>,
@@ -109,7 +109,7 @@ impl Roll {
 /// The rolls that cannot be attempted twice in one turn ("you can't attempt the same roll
 /// more than once per turn", and one task roll a turn). Each roll has a key: what it is
 /// for, such as the Vault's door or an exorcism.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 pub struct Attempts(HashSet<String>);
 
 impl Attempts {
