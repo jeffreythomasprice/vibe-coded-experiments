@@ -38,27 +38,7 @@ impl Demo {
     }
 
     /// Asks who is playing; call once the sprites are there.
-    ///
-    /// TODO(temporary): with `haunt`, skips the selection and starts three players in that
-    /// haunt, to reach haunts quickly in the browser. Remove with the `?haunt=N` option.
-    pub fn start(&mut self, table: &mut SpriteTable, haunt: Option<u32>) {
-        if let Some(number) = haunt {
-            match Map::new(
-                &self.data,
-                table,
-                self.font,
-                &[0, 1, 2],
-                today(),
-                &mut self.rng,
-            ) {
-                Ok(mut map) => {
-                    map.start_haunt_for_testing(number, &mut self.rng);
-                    self.phase = Phase::Playing(Box::new(map));
-                    return;
-                }
-                Err(error) => tracing::error!(%error, "cannot start the map"),
-            }
-        }
+    pub fn start(&mut self, table: &mut SpriteTable) {
         self.phase = Phase::Selecting(CharacterSelect::new(&self.data, table, self.font));
     }
 

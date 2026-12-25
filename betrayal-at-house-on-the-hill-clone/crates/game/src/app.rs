@@ -51,11 +51,6 @@ struct Options {
     force_gl: bool,
     /// `?delay=ms`: hold back the main bundle, to look at the loading screen.
     delay_ms: i32,
-    // TODO(temporary): `?haunt=N` is a development-only hook for reaching a haunt quickly
-    // when testing in the browser. Remove it (with `Demo::start`'s argument and
-    // `Map::start_haunt_for_testing`) when game start and routing are reworked.
-    /// `?haunt=N`: skip character selection and start three players in haunt N.
-    haunt: Option<u32>,
 }
 
 impl Options {
@@ -67,8 +62,6 @@ impl Options {
         for part in query.trim_start_matches('?').split('&') {
             if part == "webgl" {
                 options.force_gl = true;
-            } else if let Some(number) = part.strip_prefix("haunt=") {
-                options.haunt = number.parse().ok();
             } else if let Some(delay) = part.strip_prefix("delay=") {
                 options.delay_ms = delay.parse().unwrap_or_default();
             }
@@ -285,9 +278,7 @@ impl App {
         }
         tracing::info!(name, "bundle ready");
         if name == MAIN_BUNDLE {
-            graphics
-                .demo
-                .start(graphics.renderer.sprites_mut(), self.options.haunt);
+            graphics.demo.start(graphics.renderer.sprites_mut());
         }
     }
 }
