@@ -1,11 +1,6 @@
 in flight:
 
-
 todo:
-
-pre-mix the audio for compressed audio into a single file after making compressed audio, suitable for use in the export task
-this should be what we do as part of the normal process for making compressed audio
-
 
 link multiple sessions together, plus extra notes files, to get better summaries
 e.g. link it to my hand-written notes
