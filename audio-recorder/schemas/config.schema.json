@@ -102,13 +102,6 @@
         }
       }
     },
-    "Codec": {
-      "type": "string",
-      "enum": [
-        "flac",
-        "opus"
-      ]
-    },
     "CompressionConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -120,10 +113,6 @@
         "live": {
           "type": "boolean",
           "default": true
-        },
-        "codec": {
-          "$ref": "#/definitions/Codec",
-          "default": "flac"
         },
         "opus_bitrate_kbps": {
           "type": "integer",
@@ -178,13 +167,12 @@
         },
         "model": {
           "type": "string",
-          "default": "qwen3.5:9b"
+          "default": "qwen3.8:27b"
         },
         "num_ctx": {
           "type": "integer",
           "minimum": 2048,
-          "maximum": 1048576,
-          "default": 32768
+          "maximum": 1048576
         }
       }
     },

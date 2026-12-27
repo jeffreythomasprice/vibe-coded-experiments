@@ -360,6 +360,7 @@ impl Coordinator {
                     device: key.to_string(),
                     end_offset_ns: None,
                     file: file.clone(),
+                    compressed_file: None,
                     frames: 0,
                     sample_rate: rate_nz,
                     start_offset_ns,

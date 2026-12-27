@@ -1,6 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use audio_recorder_core::{
+    compress::{AudioState, AudioVersion, SessionAudio},
     device::{DeviceKey, DeviceStatus, Direction},
     library::SessionSummary,
     mix::default_settings,
@@ -10,6 +11,7 @@ use audio_recorder_core::{
 use audio_recorder_transcribe::live::{LiveEvent, LiveStatus};
 use audio_recorder_schema::{
     ipc::{
+        AudioState as DtoAudioState, AudioVersion as DtoAudioVersion, SessionAudioDto,
         ChannelGainDto, DeviceDto, Direction as DtoDirection, MixDto, PlaybackStateDto, RecorderEventDto, SegmentDto, SegmentDtoStatus,
         JobDto, JobDtoKind, JobDtoState, SessionDetailDto, SessionDeviceDto, SessionState, SessionStatusDto, SessionSummaryDto,
         LiveTranscriptEventDto, SnippetDto, TranscriptDto, TranscriptSourceDto, TranscriptSpeakerDto,
@@ -72,6 +74,7 @@ pub fn summary(s: &SessionSummary) -> SessionSummaryDto {
         has_live_transcript: s.has_live_transcript,
         has_summary: s.has_summary,
         error: s.error.clone(),
+        audio: session_audio(s.audio.clone()),
     }
 }
 
@@ -93,6 +96,26 @@ pub fn mix_from_dto(m: &MixDto) -> MixSettings {
     out.devices = m.devices.iter().map(|(k, g)| (k.clone(), conv(g))).collect();
     out.segments = m.segments.iter().map(|(k, g)| (k.clone(), conv(g))).collect();
     out
+}
+
+pub fn audio_version(v: DtoAudioVersion) -> AudioVersion {
+    match v {
+        DtoAudioVersion::Lossless => AudioVersion::Lossless,
+        DtoAudioVersion::Compressed => AudioVersion::Compressed,
+    }
+}
+
+fn session_audio(a: SessionAudio) -> SessionAudioDto {
+    SessionAudioDto {
+        state: match a.state {
+            AudioState::None => DtoAudioState::None,
+            AudioState::Lossless => DtoAudioState::Lossless,
+            AudioState::Compressed => DtoAudioState::Compressed,
+            AudioState::Both => DtoAudioState::Both,
+        },
+        lossless_bytes: a.lossless_bytes,
+        compressed_bytes: a.compressed_bytes,
+    }
 }
 
 pub fn detail(summary: SessionSummaryDto, manifest: &Manifest, mix: &MixSettings) -> SessionDetailDto {

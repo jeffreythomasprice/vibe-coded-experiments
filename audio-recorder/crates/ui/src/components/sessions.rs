@@ -1,13 +1,12 @@
 use audio_recorder_schema::ipc::{
-    ChannelGainDto, Empty, EnqueueCompressionArgs, JobDto, JobDtoKind, MixDto, PlayArgs, PlaybackStateDto, SegmentDtoStatus, SessionDetailDto, SessionNameArgs,
-    SessionSummaryDto, SetMixArgs,
+    ChannelGainDto, Empty, MixDto, PlayArgs, PlaybackStateDto, SegmentDtoStatus, SessionDetailDto, SessionNameArgs, SessionSummaryDto, SetMixArgs,
 };
 use leptos::prelude::*;
 
 use crate::{
-    components::{summary::SummarySection, transcript::TranscriptSection},
+    components::{session_actions::SessionActions, summary::SummarySection, transcript::TranscriptSection},
     fmt,
-    store::{Confirm, ConfirmAction, PLAYBACK_LOCKED_TIP, Store, job_active, refresh_jobs, refresh_sessions, run, run_then},
+    store::{PLAYBACK_LOCKED_TIP, Store, refresh_sessions, run, run_then},
 };
 
 fn play(store: Store, name: String, track: Option<String>) {
@@ -49,25 +48,10 @@ fn SessionRow(store: Store, summary: SessionSummaryDto) -> impl IntoView {
     let expanded_name = summary.name.clone();
     let toggle_name = summary.name.clone();
     let play_name = summary.name.clone();
-    let delete_summary = summary.clone();
+    let actions_summary = summary.clone();
     let locked = Signal::derive(move || store.playback_locked());
     let expanded = Signal::derive(move || store.detail.get().filter(|d| d.summary.name == expanded_name));
     let broken = summary.error.is_some();
-
-    let on_delete = move |_| {
-        let s = delete_summary.clone();
-        store.confirm.set(Some(Confirm {
-            title: "Delete session?".into(),
-            body: format!(
-                "{} ({}, {}) will be permanently deleted along with all of its tracks. This cannot be undone.",
-                fmt::started(&s.started_at),
-                fmt::clock(s.duration_ms),
-                fmt::size(s.bytes),
-            ),
-            confirm_label: "Delete".into(),
-            action: ConfirmAction::DeleteSession(s.name),
-        }));
-    };
 
     view! {
         <li class="session">
@@ -101,9 +85,7 @@ fn SessionRow(store: Store, summary: SessionSummaryDto) -> impl IntoView {
                         "Play"
                     </button>
                 </span>
-                <button class="btn small danger-outline" disabled=summary.recording on:click=on_delete>
-                    "Delete"
-                </button>
+                <SessionActions store=store summary=actions_summary />
             </div>
             {move || expanded.get().map(|d| view! { <SessionDetail store=store detail=d /> })}
         </li>
@@ -224,36 +206,6 @@ fn SessionDetail(store: Store, detail: SessionDetailDto) -> impl IntoView {
         });
     }
 
-    let uncompressed = detail.segments.iter().any(|s| s.file.ends_with(".wav"));
-    let compressing = {
-        let name = name.clone();
-        Signal::derive(move || {
-            store.jobs.get().iter().any(|j| j.kind == JobDtoKind::Compress && j.session == name && job_active(j))
-        })
-    };
-    let compress_button = {
-        let name = name.clone();
-        (uncompressed || compressing.get_untracked()).then(|| {
-            view! {
-                <button
-                    class="btn small"
-                    disabled=move || compressing.get()
-                    title="Convert the raw WAV tracks to compressed audio"
-                    on:click=move |_| {
-                        run(
-                            store,
-                            "enqueue_compression",
-                            EnqueueCompressionArgs { name: name.clone() },
-                            move |_: JobDto| refresh_jobs(store),
-                        )
-                    }
-                >
-                    {move || if compressing.get() { "Compressing…" } else { "Compress tracks" }}
-                </button>
-            }
-        })
-    };
-
     let toolbar = {
         let (n_auto, n_reset, n_level) = (name.clone(), name.clone(), name.clone());
         view! {
@@ -295,7 +247,6 @@ fn SessionDetail(store: Store, detail: SessionDetailDto) -> impl IntoView {
                 >
                     "Reset all to 100%"
                 </button>
-                {compress_button}
                 {move || mix.get().auto.then(|| view! { <span class="badge auto">"Auto-balanced"</span> })}
             </div>
         }

@@ -1,6 +1,6 @@
 # audio-recorder
 
-Records every enabled input device and everything played to every enabled output device (PipeWire, Linux), into per-device segments with a session timeline. Segments are written as lossless FLAC while recording (`compression.live`; set it to false for WAV) and optionally transcoded to Opus once the recording stops.
+Records every enabled input device and everything played to every enabled output device (PipeWire, Linux), into per-device segments with a session timeline. Segments are written as lossless FLAC while recording (`compression.live`; set it to false for WAV). Once the recording stops a much smaller Opus copy is made next to them (`compression.auto`); either copy can then be deleted, but not both.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ The GUI sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself (blank window on NVIDIA/X
 
 The binaries find the sherpa-onnx libraries next to themselves (`$ORIGIN`); copy `libsherpa-onnx-c-api.so` and `libonnxruntime.so` from `target/<profile>` when moving a binary.
 
-CLI subcommands: `config`, `devices`, `enable`, `disable`, `record`, `sessions`, `play`, `mixdown`, `transcribe`, `transcript`, `compress`, `tasks`, `models`.
+CLI subcommands: `config`, `devices`, `enable`, `disable`, `record`, `sessions`, `play`, `mixdown`, `transcribe`, `transcript`, `compress`, `delete-audio`, `tasks`, `models`.
 
 While recording, speech is transcribed live with a smaller model (`record --no-live` or `transcription.live.enabled = false` to turn off) and saved as `transcript.live.json`. When the recording stops, the whole session is transcribed again with the main model (`transcription.auto`) and that transcript replaces the live draft. Models download on first use, or run `models download`.
 
@@ -29,7 +29,8 @@ audio-recorder transcribe latest [--replace]      # queue and run
 audio-recorder transcript latest --source --speaker --timestamps [--json] [-o file]
 audio-recorder summarize latest [--replace]       # LLM summary of the transcript (also runs after each transcription)
 audio-recorder summary latest [-o file]
-audio-recorder compress latest                    # WAV tracks to FLAC/Opus, FLAC to Opus (also runs automatically)
+audio-recorder compress latest                    # make the Opus copy (also runs automatically)
+audio-recorder delete-audio latest lossless       # or `compressed`; only while both exist
 audio-recorder tasks [--watch] | tasks cancel <id> | tasks clear | tasks run
 ```
 

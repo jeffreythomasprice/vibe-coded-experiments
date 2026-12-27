@@ -88,6 +88,9 @@
         "file": {
           "type": "string"
         },
+        "compressed_file": {
+          "type": ["string", "null"]
+        },
         "start_offset_ns": {
           "type": "integer",
           "minimum": 0

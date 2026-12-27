@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use audio_recorder_core::{
     balance::{self, BalanceError},
-    compress,
+    compress::{self, CompressError},
     device::DeviceKey,
     jobs::JobError,
     library::{self, LibraryError},
@@ -16,7 +16,7 @@ use audio_recorder_core::{
 use audio_recorder_schema::{
     Schema, SchemaError, from_value,
     ipc::{
-        DeviceList, Empty, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, IpcError, IpcErrorKind, JobDto, JobIdArgs, JobList, MixDto, NoArgs, PlayArgs,
+        DeleteAudioArgs, DeviceList, Empty, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, IpcError, IpcErrorKind, JobDto, JobIdArgs, JobList, MixDto, NoArgs, PlayArgs,
         PlaybackStateDto, QuitArgs, RenderTranscriptArgs, RenderedTranscript, SeekArgs, SessionDetailDto, SessionList,
         SessionNameArgs, SessionStatusDto, SetDeviceEnabledArgs, SetMixArgs, SettingsDto, SummaryDto, TranscriptDto,
     },
@@ -58,8 +58,12 @@ pub enum CommandError {
     AlreadySummarized(String),
     #[error(transparent)]
     Summary(#[from] SummaryError),
-    #[error("{0} has no uncompressed tracks")]
+    #[error("{0} has no audio left to compress")]
     AlreadyCompressed(String),
+    #[error(transparent)]
+    Compress(#[from] CompressError),
+    #[error("{0} is being transcribed or compressed; wait for that task or cancel it")]
+    AudioBusy(String),
     #[error(transparent)]
     Manifest(#[from] audio_recorder_core::session::manifest::ManifestError),
     #[error("{0} is still recording")]
@@ -81,7 +85,9 @@ impl CommandError {
             | CommandError::Mix(_)
             | CommandError::Balance(_)
             | CommandError::Manifest(_)
-            | CommandError::AlreadyCompressed(_) => IpcErrorKind::Library,
+            | CommandError::AlreadyCompressed(_)
+            | CommandError::Compress(_)
+            | CommandError::AudioBusy(_) => IpcErrorKind::Library,
             CommandError::Task(_) => IpcErrorKind::Internal,
             CommandError::Jobs(_)
             | CommandError::Transcript(_)
@@ -356,12 +362,30 @@ pub fn enqueue_compression(args: Value, app: AppHandle, state: State<'_, AppStat
         if state.recorder.session_status()?.is_some_and(|s| dto::session_name(&s.dir) == a.name) {
             return Err(CommandError::SessionActive(a.name));
         }
-        if compress::pending_segments(&dir, &state.config.compression)? == 0 {
+        if compress::pending_segments(&dir)? == 0 {
             return Err(CommandError::AlreadyCompressed(a.name));
         }
         let (job, _) = state.jobs.enqueue(JobKind::Compress, &a.name, false)?;
         crate::kick_worker(&app);
         Ok(dto::job(&job))
+    })
+}
+
+#[tauri::command]
+pub fn delete_audio(args: Value, state: State<'_, AppState>) -> Result<Value, Value> {
+    handle(args, |a: DeleteAudioArgs| -> Result<Empty, CommandError> {
+        let dir = library::session_dir(&state.config.sessions_dir, &a.name)?;
+        if state.recorder.session_status()?.is_some_and(|s| dto::session_name(&s.dir) == a.name) {
+            return Err(CommandError::SessionActive(a.name));
+        }
+        if state.jobs.has_active_audio_job(&a.name)? {
+            return Err(CommandError::AudioBusy(a.name));
+        }
+        if state.playback.state().session.as_deref().map(dto::session_name).as_deref() == Some(a.name.as_str()) {
+            state.playback.stop();
+        }
+        compress::delete_version(&dir, dto::audio_version(a.version))?;
+        Ok(Empty {})
     })
 }
 

@@ -4,6 +4,7 @@ pub mod devices;
 pub mod live_transcript;
 pub mod menubar;
 pub mod player;
+pub mod session_actions;
 pub mod sessions;
 pub mod summary;
 pub mod tasks;

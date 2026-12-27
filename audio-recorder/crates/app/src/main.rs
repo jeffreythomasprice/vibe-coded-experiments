@@ -408,6 +408,7 @@ fn main() {
             commands::list_jobs,
             commands::enqueue_transcription,
             commands::enqueue_compression,
+            commands::delete_audio,
             commands::enqueue_summary,
             commands::get_summary,
             commands::cancel_job,

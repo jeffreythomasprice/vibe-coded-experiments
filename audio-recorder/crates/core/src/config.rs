@@ -114,7 +114,6 @@ impl TranscriptionSettings {
 pub struct CompressionSettings {
     pub auto: bool,
     pub live: bool,
-    pub codec: audio_recorder_schema::config::Codec,
     pub opus_bitrate_kbps: u32,
 }
 
@@ -126,7 +125,7 @@ impl Default for CompressionSettings {
 
 impl CompressionSettings {
     fn resolve(config: &CompressionConfig) -> Self {
-        Self { auto: config.auto, live: config.live, codec: config.codec, opus_bitrate_kbps: config.opus_bitrate_kbps as u32 }
+        Self { auto: config.auto, live: config.live, opus_bitrate_kbps: config.opus_bitrate_kbps as u32 }
     }
 }
 
@@ -136,7 +135,7 @@ pub const ANTHROPIC_API_KEY_ENV: &str = "ANTHROPIC_API_KEY";
 pub struct OllamaSettings {
     pub host: String,
     pub model: String,
-    pub num_ctx: u32,
+    pub num_ctx: Option<u32>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -181,7 +180,7 @@ impl LlmSettings {
             ollama: OllamaSettings {
                 host: ollama.host.trim_end_matches('/').to_string(),
                 model: ollama.model,
-                num_ctx: ollama.num_ctx.clamp(1, u32::MAX as i64) as u32,
+                num_ctx: ollama.num_ctx.map(|n| n.clamp(1, u32::MAX as i64) as u32),
             },
             anthropic: AnthropicSettings {
                 api_key: non_empty(anthropic.api_key).or_else(|| non_empty(env_api_key)),
@@ -371,7 +370,7 @@ mod tests {
     fn llm_defaults_and_api_key_precedence() {
         let settings = LlmSettings::resolve(&DEFAULTS.llm.clone().unwrap_or_default(), None);
         assert_eq!(settings.provider, LlmProvider::Ollama);
-        assert_eq!(settings.ollama, OllamaSettings { host: "http://localhost:11434".into(), model: "qwen3.5:9b".into(), num_ctx: 32768 });
+        assert_eq!(settings.ollama, OllamaSettings { host: "http://localhost:11434".into(), model: "qwen3.8:27b".into(), num_ctx: None });
         assert_eq!(settings.anthropic.base_url, "https://api.anthropic.com");
         assert_eq!(settings.anthropic.model, "claude-sonnet-5-5");
         assert_eq!(settings.anthropic.api_key, None);

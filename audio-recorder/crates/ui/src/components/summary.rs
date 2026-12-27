@@ -1,10 +1,10 @@
-use audio_recorder_schema::ipc::{Empty, EnqueueSummaryArgs, JobDto, JobDtoKind, JobDtoState, JobIdArgs, SessionNameArgs, SummaryDto};
+use audio_recorder_schema::ipc::{JobDtoKind, JobDtoState, SessionNameArgs, SummaryDto};
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     fmt, ipc, markdown,
     components::transcript::copy_text,
-    store::{Confirm, ConfirmAction, Store, job_active, refresh_jobs, run},
+    store::{Store, job_active},
 };
 
 fn load(store: Store, name: String, into: RwSignal<Option<SummaryDto>>) {
@@ -57,28 +57,6 @@ pub fn SummarySection(store: Store, name: String) -> impl IntoView {
         })
     };
 
-    let on_summarize = {
-        let name = name.clone();
-        move |_| {
-            run(store, "enqueue_summary", EnqueueSummaryArgs { name: name.clone(), replace: false }, move |_: JobDto| refresh_jobs(store))
-        }
-    };
-    let on_resummarize = {
-        let name = name.clone();
-        move |_| {
-            store.confirm.set(Some(Confirm {
-                title: "Replace summary?".into(),
-                body: "The current summary will be deleted and replaced by a new one. This cannot be undone.".into(),
-                confirm_label: "Replace".into(),
-                action: ConfirmAction::Resummarize(name.clone()),
-            }))
-        }
-    };
-    let on_cancel = move |_| {
-        if let Some(j) = job.get_untracked() {
-            run(store, "cancel_job", JobIdArgs { id: j.id }, move |_: Empty| refresh_jobs(store));
-        }
-    };
     let on_copy = move |_| {
         if let Some(s) = summary.get_untracked() {
             copy_text(store, s.text);
@@ -105,7 +83,10 @@ pub fn SummarySection(store: Store, name: String) -> impl IntoView {
     };
 
     let body = move || match summary.get() {
-        None => view! { <p class="empty">"No summary yet."</p> }.into_any(),
+        None => {
+            let text = if has_transcript.get() { "No summary yet." } else { "No summary yet. A summary is made from the finished transcript." };
+            view! { <p class="empty">{text}</p> }.into_any()
+        }
         Some(s) => {
             let html = markdown::to_html(&s.text);
             let meta = format!("Written {} by {} · {}", fmt::started(&s.created_at), s.model, s.provider);
@@ -124,28 +105,7 @@ pub fn SummarySection(store: Store, name: String) -> impl IntoView {
             <div class="transcript-head">
                 <h3>"Summary"</h3>
                 {status}
-                {move || {
-                    if job.get().is_some() {
-                        view! { <button class="btn small danger-outline" on:click=on_cancel>"Cancel"</button> }.into_any()
-                    } else if summary.get().is_some() {
-                        view! {
-                            <button class="btn small" on:click=on_copy>"Copy"</button>
-                            <button class="btn small" disabled=move || !has_transcript.get() on:click=on_resummarize.clone()>
-                                "Re-summarize"
-                            </button>
-                        }
-                            .into_any()
-                    } else {
-                        view! {
-                            <span class="tip" title=move || (!has_transcript.get()).then_some("A summary is made from the finished transcript")>
-                                <button class="btn small" disabled=move || !has_transcript.get() on:click=on_summarize.clone()>
-                                    "Summarize"
-                                </button>
-                            </span>
-                        }
-                            .into_any()
-                    }
-                }}
+                {move || summary.get().filter(|_| job.get().is_none()).map(|_| view! { <button class="btn small" on:click=on_copy>"Copy"</button> })}
             </div>
             {move || {
                 job.get()

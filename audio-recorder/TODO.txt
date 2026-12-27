@@ -1,38 +1,24 @@
 in flight:
 
 
-
 todo:
 
+test compress audio, delete compressed audio
+
+
 test retranscription, should have exactly 5 speakers
-
-
-we should have an action that can compress audio, turning the flac files into something smaller, even if we have to sacrifice some quality
-we should keep both versions of the audio around
-we should have an action to delete one or the other, but no option to delete both
-e.g. if we have only flac audio the only option will be to compress audio
-e.g. if we have only the compressed audio we have no audio-related options
-e.g. if we have both versions of the audio we have an option to delete either the flac or the compressed audio
-when doing transcription tasks we should prefer uncompressed audio if available, but still allow doing it from the compressed audio
 
 
 we should have a task to generate a version of the transcript that an llm has gone over and attempted to clean up
 e.g. replacing obvious transcription mistakes with whatever word was probably used
 we should try to be forgiving for proper nouns or domain-specific words, e.g. if a particular strange word appears multiple times in context it's probably jargon or a name and can be left alone
-
-
-currently, when looking at a session, we have a summary section, and then a transcript section
-on the summary section there is an action button, e.g. "Sumamrize"
-on the transcript section there is an action button, e.g. "Retranscribe"
-we should replace action buttons with an actions menu near the top of the sessions box that contains all valid actions we could take
+we should be forgiving for raw transcripts that are too big to fit in one context window, chunking if necessary
+chunks should overlap slightly to make sure we don't miss relevant context around any given text
+we should make sure that this chunking system is generic enough to be reused later, we're almost certainly going to want very similar behavior when doing summaries too
 
 
 when doing the summary, we should prefer the llm cleaned version of the transcript if available
 if the user manually triggers summary when only the raw transcript is available then use that instead
-
-
-our config currently has llm.ollama.num_ctx which determines the context window size for ollama models
-it would be nice if we could auto-detect context window sizes, is that possible?
 
 
 when taking summaries, it's easy for a long audio session to exceed the context window length, especially on smaller ollama models
@@ -41,3 +27,28 @@ since we now can't get a complete summary in one go we'll need some kind of laye
 e.g. chunk the whole text into N, slightly overlapping pieces, taking a sumamry of each
 when that chunking is done, repeat the process on each chunk summary, re-chunking if that text is still too big
 eventually you end up with one summary of the whole transcript
+
+
+the default set of actions after stopping a session should be to enqueue in order:
+- generate transcript
+- fix transcript using llm
+- summarize fixed transcript using llm
+- compress audio
+
+
+when showing the task list in the tasks tab we currently format timestamps like "2026-12-27T01-05-50", we should use ISO8601, displaying time in the local timezone with the timezone suffix
+
+
+we should have an export command in the actions menu
+this should present a modal dialog with some options:
+- which of the uncompressed or compressed audio to include, or both
+	- default should be compressed only if available, uncompressed only otherwise
+- whether to include the raw tracks or mixed audio or both
+	- when outputting mixed audio, this means you get only one audio track, either flac or opus that contains all the original sources
+	- default should be mixed only, so that means default is exactly one opus track
+- which of transcripts to include, or both
+- on the transcripts, which of these to include: time, source, speaker
+	- default should be time and speaker
+- whether to include the sumamry
+	- default yes
+we should change the transcript options on the main UI to match, i.e. do not show source by default

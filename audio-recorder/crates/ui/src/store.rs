@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use audio_recorder_schema::{
     Schema,
     ipc::{
-        DeviceDto, DeviceList, JobDto, JobDtoKind, JobDtoState, JobList, LiveTranscriptEventDto, MixDto, NoArgs, PlaybackStateDto, RecorderEventDto,
+        AudioVersion, DeviceDto, DeviceList, JobDto, JobDtoKind, JobDtoState, JobList, LiveTranscriptEventDto, MixDto, NoArgs, PlaybackStateDto, RecorderEventDto,
         SessionDetailDto, SessionList, SessionNameArgs, SessionState, SessionStatusDto, SessionSummaryDto, SettingsDto, SnippetDto,
     },
     theme::Theme,
@@ -19,6 +19,7 @@ pub enum ConfirmAction {
     DeleteSession(String),
     Retranscribe(String),
     Resummarize(String),
+    DeleteAudio(String, AudioVersion),
     QuitApp,
 }
 
@@ -200,9 +201,13 @@ pub fn apply_jobs(store: Store, jobs: Vec<JobDto>) {
         .map(|j| j.session.clone())
         .collect();
     for name in compressed {
-        if store.detail.get_untracked().is_some_and(|d| d.summary.name == name) {
-            run(store, "get_session", SessionNameArgs { name }, move |d: SessionDetailDto| store.detail.set(Some(d)));
-        }
+        reload_detail(store, name);
+    }
+}
+
+pub fn reload_detail(store: Store, name: String) {
+    if store.detail.get_untracked().is_some_and(|d| d.summary.name == name) {
+        run(store, "get_session", SessionNameArgs { name }, move |d: SessionDetailDto| store.detail.set(Some(d)));
     }
 }
 

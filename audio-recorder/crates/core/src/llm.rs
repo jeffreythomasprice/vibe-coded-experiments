@@ -8,17 +8,18 @@ use std::{
 };
 
 use audio_recorder_schema::{
-    SchemaError, from_json_str,
+    Schema, SchemaError, from_json_str,
     llm::{
-        AnthropicRequest, AnthropicResponse, ChatMessage, OllamaChatRequest, OllamaChatResponse, OllamaOptions,
+        AnthropicRequest, AnthropicResponse, ChatMessage, OllamaChatRequest, OllamaChatResponse, OllamaLoadRequest,
+        OllamaOptions, OllamaPsResponse, OllamaShowRequest, OllamaShowResponse,
     },
     to_json_string_pretty,
 };
 
-use crate::config::{ANTHROPIC_API_KEY_ENV, LlmProvider, LlmSettings};
+use crate::config::{ANTHROPIC_API_KEY_ENV, LlmProvider, LlmSettings, OllamaSettings};
 
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
-const ANTHROPIC_INPUT_BUDGET: u32 = 200_000;
+const ANTHROPIC_CONTEXT: u32 = 200_000;
 const PROMPT_MARGIN: u32 = 64;
 const CANCEL_POLL: Duration = Duration::from_millis(200);
 const ERROR_BODY_LIMIT: usize = 500;
@@ -41,10 +42,12 @@ pub enum LlmError {
     Refused { provider: &'static str, model: String },
     #[error("the {provider} response was cut off at the output limit of {max_tokens} tokens; raise llm.max_output_tokens")]
     Truncated { provider: &'static str, max_tokens: u32 },
-    #[error("the prompt (about {estimated_tokens} tokens) does not fit the {num_ctx} token context; raise llm.ollama.num_ctx")]
+    #[error("the prompt (about {estimated_tokens} tokens) does not fit the {num_ctx} token context; raise llm.ollama.num_ctx or the Ollama server's OLLAMA_CONTEXT_LENGTH")]
     PromptTooLarge { estimated_tokens: u32, num_ctx: u32 },
-    #[error("ollama read only {prompt_tokens} of about {estimated_tokens} prompt tokens; raise llm.ollama.num_ctx")]
+    #[error("ollama read only {prompt_tokens} of about {estimated_tokens} prompt tokens; raise llm.ollama.num_ctx or the Ollama server's OLLAMA_CONTEXT_LENGTH")]
     PromptTruncated { prompt_tokens: u32, estimated_tokens: u32 },
+    #[error("ollama did not report a context size for {model}; set llm.ollama.num_ctx")]
+    UnknownContext { model: String },
     #[error("cancelled")]
     Cancelled,
 }
@@ -54,15 +57,31 @@ pub fn estimate_tokens(text: &str) -> u32 {
     (ascii.div_ceil(4) + other).min(u32::MAX as u64) as u32
 }
 
-pub fn input_budget(settings: &LlmSettings) -> u32 {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextWindow {
+    pub tokens: u32,
+    /// What to request from Ollama; `None` leaves the size to the server.
+    pub num_ctx: Option<u32>,
+}
+
+pub fn context_window(settings: &LlmSettings, cancel: &AtomicBool) -> Result<ContextWindow, LlmError> {
     match settings.provider {
-        LlmProvider::Anthropic => ANTHROPIC_INPUT_BUDGET,
-        LlmProvider::Ollama => settings
-            .ollama
-            .num_ctx
-            .saturating_sub(settings.max_output_tokens)
-            .saturating_sub(512)
-            .max(1024),
+        LlmProvider::Anthropic => Ok(ContextWindow { tokens: ANTHROPIC_CONTEXT, num_ctx: None }),
+        LlmProvider::Ollama => match settings.ollama.num_ctx {
+            Some(num_ctx) => Ok(ContextWindow { tokens: num_ctx, num_ctx: Some(num_ctx) }),
+            None => {
+                let settings = settings.clone();
+                let tokens = cancellable(cancel, move || detect_ollama_context(&settings))?;
+                Ok(ContextWindow { tokens, num_ctx: None })
+            }
+        },
+    }
+}
+
+pub fn input_budget(settings: &LlmSettings, window: ContextWindow) -> u32 {
+    match settings.provider {
+        LlmProvider::Anthropic => window.tokens,
+        LlmProvider::Ollama => window.tokens.saturating_sub(settings.max_output_tokens).saturating_sub(512).max(1024),
     }
 }
 
@@ -78,19 +97,31 @@ fn nonzero(value: u32) -> NonZeroU64 {
     NonZeroU64::new(u64::from(value).max(1)).expect("value is at least 1")
 }
 
-pub fn complete(settings: &LlmSettings, system: &str, user: &str, cancel: &AtomicBool) -> Result<String, LlmError> {
+pub fn complete(
+    settings: &LlmSettings,
+    window: ContextWindow,
+    system: &str,
+    user: &str,
+    cancel: &AtomicBool,
+) -> Result<String, LlmError> {
+    let settings = settings.clone();
+    let (system, user) = (system.to_string(), user.to_string());
+    cancellable(cancel, move || match settings.provider {
+        LlmProvider::Ollama => ollama_chat(&settings, window, &system, &user),
+        LlmProvider::Anthropic => anthropic_chat(&settings, &system, &user),
+    })
+}
+
+fn cancellable<T: Send + 'static>(
+    cancel: &AtomicBool,
+    request: impl FnOnce() -> Result<T, LlmError> + Send + 'static,
+) -> Result<T, LlmError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(LlmError::Cancelled);
     }
     let (tx, rx) = mpsc::channel();
-    let settings = settings.clone();
-    let (system, user) = (system.to_string(), user.to_string());
     std::thread::spawn(move || {
-        let result = match settings.provider {
-            LlmProvider::Ollama => ollama_chat(&settings, &system, &user),
-            LlmProvider::Anthropic => anthropic_chat(&settings, &system, &user),
-        };
-        let _ = tx.send(result);
+        let _ = tx.send(request());
     });
     loop {
         match rx.recv_timeout(CANCEL_POLL) {
@@ -125,6 +156,14 @@ fn post(timeout: Duration, url: &str, headers: &[(&str, &str)], body: &str) -> R
     Ok(Reply { status, body })
 }
 
+fn get(timeout: Duration, url: &str) -> Result<Reply, LlmError> {
+    let http = |source: ureq::Error| LlmError::Http { url: url.to_string(), source: Box::new(source) };
+    let response = agent(timeout).get(url).call().map_err(http)?;
+    let status = response.status().as_u16();
+    let body = response.into_body().read_to_string().map_err(http)?;
+    Ok(Reply { status, body })
+}
+
 fn status_error(provider: &'static str, url: &str, reply: Reply) -> LlmError {
     let mut body = reply.body.trim().to_string();
     if body.len() > ERROR_BODY_LIMIT {
@@ -135,10 +174,52 @@ fn status_error(provider: &'static str, url: &str, reply: Reply) -> LlmError {
     LlmError::Status { provider, url: url.to_string(), status: reply.status, body }
 }
 
-fn ollama_chat(settings: &LlmSettings, system: &str, user: &str) -> Result<String, LlmError> {
+fn ollama_body<T: Schema>(url: &str, reply: Reply) -> Result<T, LlmError> {
+    if !(200..300).contains(&reply.status) {
+        return Err(status_error("ollama", url, reply));
+    }
+    from_json_str(&reply.body).map_err(|source| LlmError::Decode { url: url.to_string(), source })
+}
+
+/// `/api/show` only knows the size when the server or Modelfile fixes it. Otherwise Ollama picks
+/// it from the available VRAM while loading, so it can only be read from the loaded model.
+fn detect_ollama_context(settings: &LlmSettings) -> Result<u32, LlmError> {
+    let OllamaSettings { host, model, .. } = &settings.ollama;
+    let known = |tokens: Option<u64>| tokens.filter(|&t| t > 0).map(|t| t.min(u32::MAX as u64) as u32);
+
+    let url = format!("{host}/api/show");
+    let request = to_json_string_pretty(&OllamaShowRequest { model: model.clone() }).map_err(LlmError::Serialize)?;
+    let show: OllamaShowResponse = ollama_body(&url, post(settings.timeout, &url, &[], &request)?)?;
+    if let Some(tokens) = known(show.serving_context_length) {
+        tracing::info!("{model}: ollama serves a {tokens} token context");
+        return Ok(tokens);
+    }
+
+    let url = format!("{host}/api/generate");
+    let request = to_json_string_pretty(&OllamaLoadRequest { model: model.clone(), stream: false })
+        .map_err(LlmError::Serialize)?;
+    let reply = post(settings.timeout, &url, &[], &request)?;
+    if !(200..300).contains(&reply.status) {
+        return Err(status_error("ollama", &url, reply));
+    }
+
+    let url = format!("{host}/api/ps");
+    let running: OllamaPsResponse = ollama_body(&url, get(settings.timeout, &url)?)?;
+    let tagged = |name: &str| match name.rsplit('/').next().is_some_and(|last| last.contains(':')) {
+        true => name.to_string(),
+        false => format!("{name}:latest"),
+    };
+    let wanted = tagged(model);
+    let tokens = running.models.iter().find(|m| tagged(&m.name) == wanted).and_then(|m| known(m.context_length));
+    let tokens = tokens.ok_or_else(|| LlmError::UnknownContext { model: model.clone() })?;
+    tracing::info!("{model}: ollama loaded it with a {tokens} token context");
+    Ok(tokens)
+}
+
+fn ollama_chat(settings: &LlmSettings, window: ContextWindow, system: &str, user: &str) -> Result<String, LlmError> {
     let url = format!("{}/api/chat", settings.ollama.host);
     let estimated = estimate_tokens(system).saturating_add(estimate_tokens(user));
-    let num_predict = fit_output_budget(estimated, settings.ollama.num_ctx, settings.max_output_tokens)?;
+    let num_predict = fit_output_budget(estimated, window.tokens, settings.max_output_tokens)?;
     let mut request = OllamaChatRequest {
         model: settings.ollama.model.clone(),
         stream: false,
@@ -147,7 +228,7 @@ fn ollama_chat(settings: &LlmSettings, system: &str, user: &str) -> Result<Strin
             ChatMessage { role: "system".into(), content: system.to_string() },
             ChatMessage { role: "user".into(), content: user.to_string() },
         ],
-        options: OllamaOptions { num_predict: nonzero(num_predict), num_ctx: nonzero(settings.ollama.num_ctx) },
+        options: OllamaOptions { num_predict: nonzero(num_predict), num_ctx: window.num_ctx.map(nonzero) },
     };
     let mut reply = post(settings.timeout, &url, &[], &to_json_string_pretty(&request).map_err(LlmError::Serialize)?)?;
     if reply.status == 400 && reply.body.contains("does not support thinking") {
@@ -251,13 +332,13 @@ mod tests {
     fn input_budget_leaves_room_for_output() {
         let mut settings = LlmSettings::default();
         settings.provider = LlmProvider::Ollama;
-        settings.ollama.num_ctx = 32768;
         settings.max_output_tokens = 8000;
-        assert_eq!(input_budget(&settings), 32768 - 8000 - 512);
-        settings.ollama.num_ctx = 2048;
-        assert_eq!(input_budget(&settings), 1024);
+        let window = |tokens| ContextWindow { tokens, num_ctx: None };
+        assert_eq!(input_budget(&settings, window(32768)), 32768 - 8000 - 512);
+        assert_eq!(input_budget(&settings, window(2048)), 1024);
         settings.provider = LlmProvider::Anthropic;
-        assert_eq!(input_budget(&settings), ANTHROPIC_INPUT_BUDGET);
+        let window = context_window(&settings, &AtomicBool::new(false)).unwrap();
+        assert_eq!(input_budget(&settings, window), ANTHROPIC_CONTEXT);
     }
 
     #[test]
@@ -323,7 +404,8 @@ mod tests {
         settings.anthropic.api_key = Some("test-key".into());
         settings.anthropic.base_url = base_url;
         settings.max_output_tokens = 1234;
-        assert_eq!(complete(&settings, "be brief", "hello", &AtomicBool::new(false)).unwrap(), "ok");
+        let window = context_window(&settings, &AtomicBool::new(false)).unwrap();
+        assert_eq!(complete(&settings, window, "be brief", "hello", &AtomicBool::new(false)).unwrap(), "ok");
         let request = server.join().unwrap();
         let lower = request.to_ascii_lowercase();
         assert!(request.starts_with("POST /v1/messages "));
@@ -341,13 +423,15 @@ mod tests {
         let mut settings = LlmSettings::default();
         settings.provider = LlmProvider::Anthropic;
         settings.anthropic.api_key = None;
-        let err = complete(&settings, "s", "u", &AtomicBool::new(false)).unwrap_err();
+        let window = context_window(&settings, &AtomicBool::new(false)).unwrap();
+        let err = complete(&settings, window, "s", "u", &AtomicBool::new(false)).unwrap_err();
         assert!(matches!(err, LlmError::MissingApiKey), "{err}");
     }
 
     #[test]
     fn cancelled_before_start() {
-        let err = complete(&LlmSettings::default(), "s", "u", &AtomicBool::new(true)).unwrap_err();
+        let window = ContextWindow { tokens: 32768, num_ctx: None };
+        let err = complete(&LlmSettings::default(), window, "s", "u", &AtomicBool::new(true)).unwrap_err();
         assert!(matches!(err, LlmError::Cancelled));
     }
 }

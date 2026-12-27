@@ -21,6 +21,10 @@ button, input { font: inherit; }
 .menu-popup { position: absolute; top: 100%; left: 0; min-width: 180px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 6px; padding: 4px; z-index: 7; }
 .menu-item { display: flex; justify-content: space-between; gap: 24px; width: 100%; color: var(--text); background: none; border: 0; padding: 6px 10px; font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
 .menu-item:hover { background: var(--panel); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-item.danger { color: var(--danger); }
+.menu-popup.align-right { left: auto; right: 0; white-space: nowrap; }
+.menu-separator { border-top: 1px solid var(--border); margin: 4px 0; }
 .shortcut { color: var(--muted); }
 .controls { display: flex; align-items: center; gap: 10px; }
 .elapsed { font-size: 22px; font-variant-numeric: tabular-nums; min-width: 4.5ch; text-align: right; }

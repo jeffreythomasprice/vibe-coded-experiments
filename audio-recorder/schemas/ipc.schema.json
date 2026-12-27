@@ -125,9 +125,11 @@
         "error",
         "has_transcript",
         "has_live_transcript",
-        "has_summary"
+        "has_summary",
+        "audio"
       ],
       "properties": {
+        "audio": { "$ref": "#/definitions/SessionAudioDto" },
         "name": {
           "type": "string"
         },
@@ -317,6 +319,33 @@
         "mix": {
           "$ref": "#/definitions/MixDto"
         }
+      }
+    },
+    "AudioState": {
+      "type": "string",
+      "enum": ["none", "lossless", "compressed", "both"]
+    },
+    "AudioVersion": {
+      "type": "string",
+      "enum": ["lossless", "compressed"]
+    },
+    "SessionAudioDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "lossless_bytes", "compressed_bytes"],
+      "properties": {
+        "state": { "$ref": "#/definitions/AudioState" },
+        "lossless_bytes": { "type": "integer", "minimum": 0 },
+        "compressed_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "DeleteAudioArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "$ref": "#/definitions/AudioVersion" }
       }
     },
     "SessionDetailDto": {

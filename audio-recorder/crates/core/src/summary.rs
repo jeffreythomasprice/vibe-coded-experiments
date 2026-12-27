@@ -62,7 +62,7 @@ pub enum SummaryError {
     NoTranscript,
     #[error("the transcript has no speech to summarize")]
     EmptyTranscript,
-    #[error("the transcript is too long to summarize with this model; raise llm.ollama.num_ctx or use a model with a larger context")]
+    #[error("the transcript is too long to summarize with this model; raise llm.ollama.num_ctx or the Ollama server's OLLAMA_CONTEXT_LENGTH, or use a model with a larger context")]
     TooLong,
     #[error(transparent)]
     Llm(LlmError),
@@ -162,8 +162,9 @@ pub fn summarize_session(
         return Err(SummaryError::EmptyTranscript);
     }
 
+    let window = llm::context_window(llm_settings, cancel)?;
     let system = system_prompt(SYSTEM_PROMPT, settings, true);
-    let budget = llm::input_budget(llm_settings)
+    let budget = llm::input_budget(llm_settings, window)
         .saturating_sub(llm::estimate_tokens(&system))
         .saturating_sub(PROMPT_OVERHEAD_TOKENS)
         .max(256);
@@ -171,7 +172,7 @@ pub fn summarize_session(
         if cancel.load(Ordering::Relaxed) {
             return Err(SummaryError::Cancelled);
         }
-        Ok(llm::complete(llm_settings, system, user, cancel)?)
+        Ok(llm::complete(llm_settings, window, system, user, cancel)?)
     };
 
     let chunks = chunk_lines(&rendered, budget);
@@ -255,36 +256,39 @@ mod tests {
         }
     }
 
-    fn fake_ollama(reply: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    type Requests = Arc<Mutex<Vec<(String, String)>>>;
+
+    fn fake_server(route: impl Fn(&str) -> (u16, String) + Send + 'static) -> (String, Requests) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let host = format!("http://{}", listener.local_addr().unwrap());
-        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen = Requests::default();
         let log = seen.clone();
         std::thread::spawn(move || {
             loop {
                 let Ok((mut stream, _)) = listener.accept() else { return };
                 let mut data = Vec::new();
                 let mut buf = [0u8; 8192];
-                let body = loop {
+                let (path, body) = loop {
                     let n = stream.read(&mut buf).unwrap_or(0);
                     data.extend_from_slice(&buf[..n]);
                     let text = String::from_utf8_lossy(&data).to_string();
+                    let path = text.split_whitespace().nth(1).unwrap_or_default().to_string();
                     if let Some((head, body)) = text.split_once("\r\n\r\n") {
                         let length = head
                             .lines()
                             .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
                             .unwrap_or(0);
                         if body.len() >= length || n == 0 {
-                            break body.to_string();
+                            break (path, body.to_string());
                         }
                     } else if n == 0 {
-                        break String::new();
+                        break (path, String::new());
                     }
                 };
-                log.lock().unwrap().push(body);
-                let payload = format!(r#"{{ "message": {{ "role": "assistant", "content": {reply:?} }}, "done": true, "done_reason": "stop" }}"#);
+                let (status, payload) = route(&path);
+                log.lock().unwrap().push((path, body));
                 let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}",
                     payload.len()
                 );
                 let _ = stream.write_all(response.as_bytes());
@@ -293,14 +297,105 @@ mod tests {
         (host, seen)
     }
 
-    fn llm_for(host: String, num_ctx: u32) -> LlmSettings {
+    fn chat_reply(reply: &str) -> (u16, String) {
+        (200, format!(r#"{{ "message": {{ "role": "assistant", "content": {reply:?} }}, "done": true, "done_reason": "stop" }}"#))
+    }
+
+    fn fake_ollama(reply: &'static str) -> (String, Requests) {
+        fake_server(move |_| chat_reply(reply))
+    }
+
+    fn detecting_ollama(show: &'static str, ps: &'static str) -> (String, Requests) {
+        fake_server(move |path| match path {
+            "/api/show" => (200, show.to_string()),
+            "/api/generate" => (200, r#"{ "done": true }"#.to_string()),
+            "/api/ps" => (200, ps.to_string()),
+            _ => chat_reply("- [00:00:00] some notes"),
+        })
+    }
+
+    fn llm_for(host: String, num_ctx: impl Into<Option<u32>>) -> LlmSettings {
         let mut settings = LlmSettings::default();
         settings.provider = LlmProvider::Ollama;
         settings.ollama.host = host;
-        settings.ollama.num_ctx = num_ctx;
+        settings.ollama.model = "m".into();
+        settings.ollama.num_ctx = num_ctx.into();
         settings.max_output_tokens = 512;
         settings.timeout = std::time::Duration::from_secs(10);
         settings
+    }
+
+    fn summarize(dir: &Path, llm: &LlmSettings) -> Result<(), SummaryError> {
+        summarize_session(dir, llm, &SummarizationSettings::default(), &|_, _| {}, &AtomicBool::new(false))
+    }
+
+    fn paths(seen: &Requests) -> Vec<String> {
+        seen.lock().unwrap().iter().map(|(path, _)| path.clone()).collect()
+    }
+
+    #[test]
+    fn served_context_from_show_sets_the_budget() {
+        let dir = tmp("show");
+        transcript::save(&dir, &transcript_with(400)).unwrap();
+        let (host, seen) = detecting_ollama(r#"{ "serving_context_length": 262144, "details": {} }"#, "");
+        summarize(&dir, &llm_for(host, None)).unwrap();
+        assert_eq!(paths(&seen), ["/api/show", "/api/chat"]);
+        assert!(!seen.lock().unwrap()[1].1.contains("num_ctx"));
+
+        let (host, seen) = detecting_ollama(r#"{ "serving_context_length": 4096 }"#, "");
+        summarize(&dir, &llm_for(host, None)).unwrap();
+        assert!(paths(&seen).len() > 3);
+    }
+
+    #[test]
+    fn unfixed_context_is_read_from_the_loaded_model() {
+        let dir = tmp("ps");
+        transcript::save(&dir, &transcript_with(5)).unwrap();
+        let ps = r#"{ "models": [ { "name": "other:latest", "context_length": 2048 }, { "name": "m:latest", "context_length": 32768 } ] }"#;
+        let (host, seen) = detecting_ollama("{}", ps);
+        summarize(&dir, &llm_for(host, None)).unwrap();
+        assert_eq!(paths(&seen), ["/api/show", "/api/generate", "/api/ps", "/api/chat"]);
+        assert!(!seen.lock().unwrap()[3].1.contains("num_ctx"));
+    }
+
+    #[test]
+    fn explicit_num_ctx_is_sent_without_detection() {
+        let dir = tmp("explicit");
+        transcript::save(&dir, &transcript_with(5)).unwrap();
+        let (host, seen) = fake_ollama("ok");
+        summarize(&dir, &llm_for(host, 16384)).unwrap();
+        assert_eq!(paths(&seen), ["/api/chat"]);
+        assert!(seen.lock().unwrap()[0].1.contains("16384"));
+    }
+
+    #[test]
+    fn detection_failures_are_errors() {
+        let dir = tmp("undetected");
+        transcript::save(&dir, &transcript_with(5)).unwrap();
+        let (host, seen) = detecting_ollama("{}", r#"{ "models": [] }"#);
+        let error = summarize(&dir, &llm_for(host, None)).unwrap_err();
+        assert!(matches!(error, SummaryError::Llm(LlmError::UnknownContext { .. })), "{error}");
+        assert!(!paths(&seen).contains(&"/api/chat".to_string()));
+
+        let (host, _) = fake_server(|_| (404, r#"{ "error": "model 'm' not found" }"#.to_string()));
+        let error = summarize(&dir, &llm_for(host, None)).unwrap_err();
+        assert!(matches!(error, SummaryError::Llm(LlmError::Status { status: 404, .. })), "{error}");
+        assert!(!exists(&dir));
+    }
+
+    #[test]
+    fn detection_can_be_cancelled() {
+        let dir = tmp("cancel-detect");
+        transcript::save(&dir, &transcript_with(5)).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (host, _) = fake_server(move |_| {
+            flag.store(true, Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            (200, "{}".to_string())
+        });
+        let result = summarize_session(&dir, &llm_for(host, None), &SummarizationSettings::default(), &|_, _| {}, &cancel);
+        assert!(matches!(result, Err(SummaryError::Cancelled)));
     }
 
     #[test]
@@ -366,8 +461,8 @@ mod tests {
         assert_eq!(summary.transcript_created_at, "2026-11-23T10:00:00Z");
         let requests = seen.lock().unwrap();
         assert_eq!(requests.len(), 1);
-        assert!(requests[0].contains("spoken sentence number 4"));
-        assert!(requests[0].contains("[00:00:03] [Mic]"));
+        assert!(requests[0].1.contains("spoken sentence number 4"));
+        assert!(requests[0].1.contains("[00:00:03] [Mic]"));
         assert_eq!(*stages.lock().unwrap(), vec!["Summarizing"]);
     }
 
@@ -390,9 +485,9 @@ mod tests {
         let requests = seen.lock().unwrap();
         assert!(requests.len() >= 3, "{} requests", requests.len());
         let parts = requests.len() - 1;
-        assert!(requests[0].contains("Write the concise bullet notes"));
+        assert!(requests[0].1.contains("Write the concise bullet notes"));
         let last = requests.last().unwrap();
-        assert!(last.contains("<notes>") && last.contains(&format!("Part {parts} of {parts}")));
+        assert!(last.1.contains("<notes>") && last.1.contains(&format!("Part {parts} of {parts}")));
         let stages = stages.lock().unwrap();
         assert_eq!(stages[0], format!("Summarizing part 1 of {parts}"));
         assert_eq!(stages.last().unwrap(), "Combining notes");

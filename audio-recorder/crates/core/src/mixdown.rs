@@ -436,6 +436,7 @@ mod tests {
                 device: device.to_string(),
                 end_offset_ns: Some(start_ns + *frames as u64 * 1_000_000_000 / *rate as u64),
                 file: file.to_string(),
+                compressed_file: None,
                 frames: *frames as u64,
                 sample_rate: NonZeroU64::new(*rate as u64).unwrap(),
                 start_offset_ns: *start_ns,

@@ -12,6 +12,7 @@ use std::{
 use audio_recorder_core::{
     config::TranscriptionSettings,
     device::{DeviceKey, Direction},
+    resample::StreamResampler,
     session::{LiveAudio, manifest},
     transcript::{self, TRANSCRIPT_VERSION, TranscriptError},
 };
@@ -22,7 +23,7 @@ use whisper_rs::WhisperState;
 
 use crate::{
     assemble::{DeviceInput, Word, assemble},
-    audio::{DeviceAudio, RATE, SegmentSpan, StreamResampler},
+    audio::{DeviceAudio, RATE, SegmentSpan},
     models::{self, ModelError},
     whisper::{Decoding, Whisper, WhisperFailure},
 };

@@ -1,12 +1,12 @@
 use audio_recorder_schema::ipc::{
-    Empty, JobDto, JobDtoKind, JobDtoState, JobIdArgs, RenderTranscriptArgs, RenderedTranscript, SessionNameArgs, SnippetDto, TranscriptDto,
+    JobDtoKind, JobDtoState, RenderTranscriptArgs, RenderedTranscript, SessionNameArgs, SnippetDto, TranscriptDto,
 };
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::{
     fmt, ipc,
-    store::{Confirm, ConfirmAction, Store, job_active, refresh_jobs, run},
+    store::{Store, job_active, run},
 };
 
 fn load(store: Store, name: String, into: RwSignal<Option<TranscriptDto>>) {
@@ -73,33 +73,6 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
         })
     };
 
-    let on_transcribe = {
-        let name = name.clone();
-        move |_| {
-            run(
-                store,
-                "enqueue_transcription",
-                audio_recorder_schema::ipc::EnqueueTranscriptionArgs { name: name.clone(), replace: false },
-                move |_: JobDto| refresh_jobs(store),
-            )
-        }
-    };
-    let on_retranscribe = {
-        let name = name.clone();
-        move |_| {
-            store.confirm.set(Some(Confirm {
-                title: "Replace transcript?".into(),
-                body: "The current transcript will be deleted and replaced by a new one. This cannot be undone.".into(),
-                confirm_label: "Replace".into(),
-                action: ConfirmAction::Retranscribe(name.clone()),
-            }))
-        }
-    };
-    let on_cancel = move |_| {
-        if let Some(j) = job.get_untracked() {
-            run(store, "cancel_job", JobIdArgs { id: j.id }, move |_: Empty| refresh_jobs(store));
-        }
-    };
     let on_copy = {
         let name = name.clone();
         move |_| {
@@ -160,15 +133,6 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
                 <h3>"Transcript"</h3>
                 {move || transcript.get().filter(|t| t.live).map(|_| view! { <span class="badge">"Live draft"</span> })}
                 {status}
-                {move || {
-                    if job.get().is_some() {
-                        view! { <button class="btn small danger-outline" on:click=on_cancel>"Cancel"</button> }.into_any()
-                    } else if transcript.get().is_some_and(|t| !t.live) {
-                        view! { <button class="btn small" on:click=on_retranscribe.clone()>"Retranscribe"</button> }.into_any()
-                    } else {
-                        view! { <button class="btn small" on:click=on_transcribe.clone()>"Transcribe"</button> }.into_any()
-                    }
-                }}
             </div>
             {move || {
                 job.get()

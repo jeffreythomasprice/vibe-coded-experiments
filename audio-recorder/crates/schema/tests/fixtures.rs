@@ -6,7 +6,7 @@ use audio_recorder_schema::{
     config::Config,
     device_state::DeviceStateFile,
     from_json_str,
-    ipc::{IpcError, LiveTranscriptEventDto, PlayArgs, RecorderEventDto},
+    ipc::{DeleteAudioArgs, IpcError, LiveTranscriptEventDto, PlayArgs, RecorderEventDto},
     manifest::Manifest,
     mix::MixSettings,
     settings::Settings,
@@ -99,6 +99,8 @@ fn ipc_nullable_fields_and_error_type() {
     let args: PlayArgs = from_json_str(r#"{ "name": "s", "track": null }"#).unwrap();
     assert!(args.track.is_none());
     assert!(from_json_str::<PlayArgs>(r#"{ "name": "s" }"#).is_err());
+    assert!(from_json_str::<DeleteAudioArgs>(r#"{ "name": "s", "version": "lossless" }"#).is_ok());
+    assert!(from_json_str::<DeleteAudioArgs>(r#"{ "name": "s", "version": "both" }"#).is_err());
     assert_eq!(IpcError::NAME, "ipc.IpcError");
     assert!(from_json_str::<IpcError>(r#"{ "kind": "nope", "message": "m" }"#).is_err());
 }

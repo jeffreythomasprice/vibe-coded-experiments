@@ -1,7 +1,7 @@
-use audio_recorder_schema::ipc::{Empty, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, QuitArgs, SessionNameArgs};
+use audio_recorder_schema::ipc::{DeleteAudioArgs, Empty, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, QuitArgs, SessionNameArgs};
 use leptos::{html, prelude::*};
 
-use crate::store::{Confirm, ConfirmAction, Store, refresh_jobs, refresh_sessions, run};
+use crate::store::{Confirm, ConfirmAction, Store, refresh_jobs, refresh_sessions, reload_detail, run};
 
 fn execute(store: Store, action: ConfirmAction) {
     match action {
@@ -21,6 +21,13 @@ fn execute(store: Store, action: ConfirmAction) {
         ConfirmAction::Resummarize(name) => {
             run(store, "enqueue_summary", EnqueueSummaryArgs { name, replace: true }, move |_: JobDto| {
                 refresh_jobs(store);
+            });
+        }
+        ConfirmAction::DeleteAudio(name, version) => {
+            run(store, "delete_audio", DeleteAudioArgs { name: name.clone(), version }, move |_: Empty| {
+                reload_detail(store, name);
+                refresh_sessions(store);
+                store.transcript_rev.update(|r| *r += 1);
             });
         }
         ConfirmAction::QuitApp => run(store, "quit_app", QuitArgs { force: true }, |_: Empty| {}),

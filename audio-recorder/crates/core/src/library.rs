@@ -6,7 +6,10 @@ use std::{
 
 use audio_recorder_schema::manifest::Manifest;
 
-use crate::session::manifest::{self, ManifestError};
+use crate::{
+    compress::{self, AudioState, SessionAudio},
+    session::manifest::{self, ManifestError},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibraryError {
@@ -31,6 +34,7 @@ pub struct SessionSummary {
     pub has_transcript: bool,
     pub has_live_transcript: bool,
     pub has_summary: bool,
+    pub audio: SessionAudio,
     pub error: Option<String>,
 }
 
@@ -75,6 +79,7 @@ pub fn list_sessions(sessions_dir: &Path) -> Result<Vec<SessionSummary>, Library
                 duration: session_duration(&m),
                 segment_count: m.segments.len(),
                 device_count: m.devices.len(),
+                audio: compress::audio_state(&dir, &m),
                 dir,
                 name,
                 bytes,
@@ -96,6 +101,7 @@ pub fn list_sessions(sessions_dir: &Path) -> Result<Vec<SessionSummary>, Library
                 has_transcript,
                 has_live_transcript,
                 has_summary,
+                audio: SessionAudio { state: AudioState::None, lossless_bytes: 0, compressed_bytes: 0 },
                 error: Some(e.to_string()),
             },
         };
@@ -132,6 +138,40 @@ mod tests {
         assert!(session_dir(base, "a/b").is_err());
         assert!(session_dir(base, "..").is_err());
         assert!(session_dir(base, "2026-01-01T00-00-00").is_ok());
+    }
+
+    #[test]
+    fn reports_audio_state() {
+        use audio_recorder_schema::manifest::{Segment, SegmentStatus};
+
+        let base = std::env::temp_dir().join(format!("audio-recorder-lib-audio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let good = base.join("2026-01-01T00-00-00");
+        std::fs::create_dir_all(good.join("tracks")).unwrap();
+        std::fs::write(good.join("tracks/a-0.flac"), b"data").unwrap();
+        let mut m = manifest::new_manifest("2026-01-01T00:00:00Z".into());
+        m.segments.push(Segment {
+            device: "input:a".into(),
+            file: "tracks/a-0.flac".into(),
+            compressed_file: None,
+            channels: std::num::NonZeroU64::MIN,
+            sample_rate: std::num::NonZeroU64::MIN,
+            frames: 1,
+            start_offset_ns: 0,
+            end_offset_ns: Some(1),
+            status: SegmentStatus::Complete,
+        });
+        manifest::save(&good, &m).unwrap();
+        let bad = base.join("2025-01-01T00-00-00");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join(manifest::MANIFEST_FILE), "{").unwrap();
+
+        let list = list_sessions(&base).unwrap();
+        assert_eq!(list[0].audio.state, AudioState::Lossless);
+        assert_eq!(list[0].audio.lossless_bytes, 4);
+        assert_eq!(list[1].audio.state, AudioState::None);
+        assert!(list[1].error.is_some());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

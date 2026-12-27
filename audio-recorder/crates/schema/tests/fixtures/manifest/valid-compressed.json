@@ -1,0 +1,5 @@
+{ "version": 1, "started_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:01Z",
+  "devices": { "input:mic": { "description": "Mic", "direction": "input" } },
+  "segments": [ { "device": "input:mic", "file": "tracks/input-mic-0.flac", "compressed_file": "tracks/input-mic-0.opus",
+                  "start_offset_ns": 0, "end_offset_ns": 1000000000, "sample_rate": 48000, "channels": 2, "frames": 48000,
+                  "status": "complete" } ] }

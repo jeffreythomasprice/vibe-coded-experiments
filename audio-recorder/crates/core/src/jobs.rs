@@ -165,6 +165,13 @@ impl JobStore {
         Ok((job, true))
     }
 
+    pub fn has_active_audio_job(&self, session: &str) -> Result<bool, JobError> {
+        Ok(self
+            .list()?
+            .iter()
+            .any(|j| j.session == session && is_active(&j.state) && matches!(j.kind, JobKind::Transcribe | JobKind::Compress)))
+    }
+
     pub fn cancel(&self, id: &str) -> Result<(), JobError> {
         let mut job = self.get(id)?;
         match job.state {
@@ -270,6 +277,18 @@ mod tests {
         let (c, created) = s.enqueue(JobKind::Compress, "a", false).unwrap();
         assert!(created && t.id != c.id);
         assert!(!s.enqueue(JobKind::Compress, "a", false).unwrap().1);
+    }
+
+    #[test]
+    fn audio_jobs_block_until_finished() {
+        let s = store("audio-busy");
+        s.enqueue(JobKind::Summarize, "a", false).unwrap();
+        assert!(!s.has_active_audio_job("a").unwrap());
+        let (job, _) = s.enqueue(JobKind::Compress, "a", false).unwrap();
+        assert!(s.has_active_audio_job("a").unwrap());
+        assert!(!s.has_active_audio_job("b").unwrap());
+        s.cancel(&job.id).unwrap();
+        assert!(!s.has_active_audio_job("a").unwrap());
     }
 
     #[test]

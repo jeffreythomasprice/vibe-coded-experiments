@@ -12,7 +12,7 @@ use std::{
 use audio_recorder_core::{
     balance::{self, BalanceError},
     ConfigError, ResolvedConfig,
-    compress,
+    compress::{self, AudioState, AudioVersion, CompressError},
     session::manifest::ManifestError,
     jobs::{JobError, JobStore},
     logging,
@@ -39,6 +39,12 @@ use crossbeam_channel::select;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum VersionArg {
+    Lossless,
+    Compressed,
 }
 
 #[derive(Subcommand)]
@@ -103,7 +109,16 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
-    /// Queue sessions for track compression (WAV to FLAC or Opus) and process the queue
+    /// Delete the lossless or compressed tracks of a session that has both
+    DeleteAudio {
+        /// Session name, path, or "latest"
+        session: String,
+        version: VersionArg,
+        /// Do not ask before deleting
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Queue sessions to get a compressed (Opus) copy of their tracks and process the queue
     Compress {
         /// Session names, paths, or "latest"
         #[arg(required = true)]
@@ -190,6 +205,10 @@ enum ModelsCommand {
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
+    #[error(transparent)]
+    Compress(#[from] CompressError),
+    #[error("{0} is being transcribed or compressed; wait for that task or cancel it")]
+    AudioBusy(String),
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
@@ -642,8 +661,11 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
             for arg in &sessions {
                 let dir = resolve_session(config, arg)?;
                 let name = session_name(config, &dir)?;
-                if compress::pending_segments(&dir, &config.compression)? == 0 {
-                    println!("{name} has no uncompressed tracks");
+                if compress::pending_segments(&dir)? == 0 {
+                    match compress::audio_state(&dir, &library::load_session(&dir)?).state {
+                        AudioState::Both | AudioState::Compressed => println!("{name} already has compressed audio"),
+                        AudioState::Lossless | AudioState::None => println!("{name} has no audio to compress"),
+                    }
                     continue;
                 }
                 queue(&store, JobKind::Compress, &name, false)?;
@@ -652,6 +674,28 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
                 let stop = stop_flag(interrupt_channel()?);
                 run_worker_foreground(&store, config, &stop)?;
             }
+        }
+        Command::DeleteAudio { session, version, yes } => {
+            let dir = resolve_session(config, &session)?;
+            let name = session_name(config, &dir)?;
+            if JobStore::open_default()?.has_active_audio_job(&name)? {
+                return Err(CliError::AudioBusy(name));
+            }
+            let audio = compress::audio_state(&dir, &library::load_session(&dir)?);
+            if audio.state != AudioState::Both {
+                return Err(CompressError::OnlyVersion.into());
+            }
+            let (version, what, bytes) = match version {
+                VersionArg::Lossless => (AudioVersion::Lossless, "lossless", audio.lossless_bytes),
+                VersionArg::Compressed => (AudioVersion::Compressed, "compressed", audio.compressed_bytes),
+            };
+            let question = format!("Delete the {what} audio of {name} ({:.1} MiB)?", bytes as f64 / 1_048_576.0);
+            if !yes && !confirm(&question)? {
+                println!("kept");
+                return Ok(());
+            }
+            compress::delete_version(&dir, version)?;
+            println!("deleted the {what} audio of {name}");
         }
         Command::Transcript { session, source, speaker, timestamps, json, output } => {
             let dir = resolve_session(config, &session)?;

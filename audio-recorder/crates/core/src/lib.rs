@@ -15,6 +15,7 @@ pub mod mixdown;
 pub mod paths;
 pub mod playback;
 pub mod pw;
+pub mod resample;
 pub mod session;
 pub mod settings;
 pub mod summary;

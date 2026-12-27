@@ -14,7 +14,7 @@
     "OllamaOptions": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["num_predict", "num_ctx"],
+      "required": ["num_predict"],
       "properties": {
         "num_predict": { "type": "integer", "minimum": 1 },
         "num_ctx": { "type": "integer", "minimum": 1 }
@@ -47,6 +47,44 @@
         "message": { "$ref": "#/definitions/OllamaResponseMessage" },
         "done_reason": { "type": ["string", "null"] },
         "prompt_eval_count": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "OllamaShowRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model"],
+      "properties": {
+        "model": { "type": "string" }
+      }
+    },
+    "OllamaShowResponse": {
+      "type": "object",
+      "properties": {
+        "serving_context_length": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "OllamaLoadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "stream"],
+      "properties": {
+        "model": { "type": "string" },
+        "stream": { "type": "boolean" }
+      }
+    },
+    "OllamaRunningModel": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "context_length": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "OllamaPsResponse": {
+      "type": "object",
+      "required": ["models"],
+      "properties": {
+        "models": { "type": "array", "items": { "$ref": "#/definitions/OllamaRunningModel" } }
       }
     },
     "AnthropicRequest": {

@@ -430,6 +430,7 @@ dependencies = [
  "audio-recorder-core",
  "audio-recorder-schema",
  "crossbeam-channel",
+ "hound",
  "kodama",
  "sherpa-rs",
  "thiserror 2.0.21",

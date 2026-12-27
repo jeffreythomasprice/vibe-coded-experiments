@@ -202,6 +202,7 @@ mod tests {
                 device: device.to_string(),
                 end_offset_ns: Some(4_000_000_000),
                 file,
+                compressed_file: None,
                 frames: 48000 * 4,
                 sample_rate: NonZeroU64::new(48000).unwrap(),
                 start_offset_ns: 0,
