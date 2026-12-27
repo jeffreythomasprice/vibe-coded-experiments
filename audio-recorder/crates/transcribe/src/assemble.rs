@@ -32,7 +32,7 @@ pub struct DeviceInput<'a> {
 
 struct Raw {
     device: String,
-    local_speaker: Option<i32>,
+    cluster: Option<i32>,
     snippet: Snippet,
 }
 
@@ -102,7 +102,7 @@ fn device_snippets(input: &DeviceInput) -> Vec<Raw> {
 
         let split = match &current {
             Some((raw, last_end, count)) => {
-                raw.local_speaker != speaker
+                raw.cluster != speaker
                     || word.start_s - last_end > MAX_GAP_S
                     || sentence_end(&raw.snippet.text)
                     || raw.snippet.segment != file
@@ -124,7 +124,7 @@ fn device_snippets(input: &DeviceInput) -> Vec<Raw> {
                 current = Some((
                     Raw {
                         device: input.device.to_string(),
-                        local_speaker: speaker,
+                        cluster: speaker,
                         snippet: Snippet {
                             source: input.device.to_string(),
                             speaker: None,
@@ -152,20 +152,35 @@ pub fn assemble(inputs: &[DeviceInput]) -> (Vec<Snippet>, HashMap<String, Transc
     let mut raws: Vec<Raw> = inputs.iter().flat_map(device_snippets).collect();
     raws.sort_by(|a, b| a.snippet.start_ns.cmp(&b.snippet.start_ns).then_with(|| a.device.cmp(&b.device)));
 
-    let mut ids: HashMap<(String, i32), String> = HashMap::new();
+    let mut heard: HashMap<(i32, &str), u64> = HashMap::new();
+    for raw in &raws {
+        if let Some(cluster) = raw.cluster {
+            *heard.entry((cluster, raw.device.as_str())).or_default() += raw.snippet.end_ns - raw.snippet.start_ns;
+        }
+    }
+    let main_source = |cluster: i32| {
+        heard
+            .iter()
+            .filter(|((c, _), _)| *c == cluster)
+            .max_by(|((_, a), x), ((_, b), y)| x.cmp(y).then_with(|| b.cmp(a)))
+            .map_or_else(String::new, |((_, device), _)| device.to_string())
+    };
+
+    let mut ids: HashMap<i32, String> = HashMap::new();
     let mut speakers = HashMap::new();
     let mut snippets = Vec::with_capacity(raws.len());
-    for mut raw in raws {
-        if let Some(local) = raw.local_speaker {
+    for raw in &raws {
+        let mut snippet = raw.snippet.clone();
+        if let Some(cluster) = raw.cluster {
             let next = ids.len() + 1;
-            let id = ids.entry((raw.device.clone(), local)).or_insert_with(|| format!("S{next}")).clone();
+            let id = ids.entry(cluster).or_insert_with(|| format!("S{next}")).clone();
             speakers.entry(id.clone()).or_insert_with(|| TranscriptSpeaker {
-                source: raw.device.clone(),
+                source: main_source(cluster),
                 label: format!("Speaker {}", &id[1..]),
             });
-            raw.snippet.speaker = Some(id);
+            snippet.speaker = Some(id);
         }
-        snippets.push(raw.snippet);
+        snippets.push(snippet);
     }
     (snippets, speakers)
 }
@@ -253,7 +268,7 @@ mod tests {
         let sink_words = vec![word(4.0, 4.5, " second")];
         let (snips, speakers) = assemble(&[
             DeviceInput { device: "input:mic", audio: &mic, words: mic_words, turns: vec![Turn { start_s: 0.0, end_s: 30.0, speaker: 0 }] },
-            DeviceInput { device: "output:sink", audio: &sink, words: sink_words, turns: vec![Turn { start_s: 0.0, end_s: 30.0, speaker: 0 }] },
+            DeviceInput { device: "output:sink", audio: &sink, words: sink_words, turns: vec![Turn { start_s: 0.0, end_s: 30.0, speaker: 1 }] },
         ]);
         let order: Vec<_> = snips.iter().map(|s| (s.source.as_str(), s.text.as_str(), s.start_ns)).collect();
         assert_eq!(
@@ -268,6 +283,19 @@ mod tests {
         assert_eq!(snips[0].speaker.as_deref(), Some("S1"));
         assert_eq!(snips[1].speaker.as_deref(), Some("S2"));
         assert_eq!(speakers.len(), 2);
+    }
+
+    #[test]
+    fn a_voice_on_two_devices_is_one_speaker_attributed_to_where_it_is_heard_most() {
+        let a = audio(&[("f", 0, 16_000 * 60, 0)]);
+        let turns = || vec![Turn { start_s: 0.0, end_s: 60.0, speaker: 3 }];
+        let (snips, speakers) = assemble(&[
+            DeviceInput { device: "input:a", audio: &a, words: vec![word(1.0, 1.5, " short")], turns: turns() },
+            DeviceInput { device: "output:b", audio: &a, words: vec![word(5.0, 8.0, " longer")], turns: turns() },
+        ]);
+        assert!(snips.iter().all(|s| s.speaker.as_deref() == Some("S1")));
+        assert_eq!(speakers.len(), 1);
+        assert_eq!(speakers["S1"].source, "output:b");
     }
 
     #[test]

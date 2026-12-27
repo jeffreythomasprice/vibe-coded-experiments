@@ -1,11 +1,43 @@
 in flight:
 
 
+
 todo:
 
-Last attempt failed: ollama returned HTTP 400 from http://localhost:11434/api/chat: {"error":"the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length"}
+test retranscription, should have exactly 5 speakers
 
 
-also on real audio data the speaker detection is garbage
-there were 5 of us on the chat: me, Daz, Puppies, Edd, and Kevin
-it identified a total of 564 unique speakers
+we should have an action that can compress audio, turning the flac files into something smaller, even if we have to sacrifice some quality
+we should keep both versions of the audio around
+we should have an action to delete one or the other, but no option to delete both
+e.g. if we have only flac audio the only option will be to compress audio
+e.g. if we have only the compressed audio we have no audio-related options
+e.g. if we have both versions of the audio we have an option to delete either the flac or the compressed audio
+when doing transcription tasks we should prefer uncompressed audio if available, but still allow doing it from the compressed audio
+
+
+we should have a task to generate a version of the transcript that an llm has gone over and attempted to clean up
+e.g. replacing obvious transcription mistakes with whatever word was probably used
+we should try to be forgiving for proper nouns or domain-specific words, e.g. if a particular strange word appears multiple times in context it's probably jargon or a name and can be left alone
+
+
+currently, when looking at a session, we have a summary section, and then a transcript section
+on the summary section there is an action button, e.g. "Sumamrize"
+on the transcript section there is an action button, e.g. "Retranscribe"
+we should replace action buttons with an actions menu near the top of the sessions box that contains all valid actions we could take
+
+
+when doing the summary, we should prefer the llm cleaned version of the transcript if available
+if the user manually triggers summary when only the raw transcript is available then use that instead
+
+
+our config currently has llm.ollama.num_ctx which determines the context window size for ollama models
+it would be nice if we could auto-detect context window sizes, is that possible?
+
+
+when taking summaries, it's easy for a long audio session to exceed the context window length, especially on smaller ollama models
+we're going to need a system to detect how big of a chunk of text we can send to the llm, and automatically chunk the text
+since we now can't get a complete summary in one go we'll need some kind of layered sumamry system
+e.g. chunk the whole text into N, slightly overlapping pieces, taking a sumamry of each
+when that chunking is done, repeat the process on each chunk summary, re-chunking if that text is still too big
+eventually you end up with one summary of the whole transcript

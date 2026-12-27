@@ -1,5 +1,6 @@
 pub mod assemble;
 pub mod audio;
+pub mod cluster;
 pub mod diarize;
 pub mod live;
 pub mod models;
@@ -28,7 +29,7 @@ use audio_recorder_schema::{
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
-    assemble::{DeviceInput, assemble},
+    assemble::{DeviceInput, Turn, assemble},
     audio::DeviceAudio,
     diarize::{DiarizeFailure, Diarizer},
     models::ModelError,
@@ -147,8 +148,6 @@ pub fn transcribe_session(
         Some(Diarizer::load(
             &settings.segmentation_model.path,
             &settings.embedding_model.path,
-            settings.num_speakers,
-            settings.cluster_threshold,
         )?)
     } else {
         None
@@ -171,23 +170,39 @@ pub fn transcribe_session(
         };
         let words = whisper.transcribe(&audio.samples, report, cancel.clone())?;
 
-        let turns = match diarizer.as_mut() {
+        let prints = match diarizer.as_mut() {
             Some(d) => {
                 let stage = format!("Identifying speakers in {description} ({}/{})", index + 1, devices.len());
                 let progress = progress.clone();
                 let report = Arc::new(move |p: f32| {
                     progress(Progress { stage: stage.clone(), fraction: Some(base + share * (whisper_share + (1.0 - whisper_share) * p)) })
                 });
-                d.turns(&audio.samples, report, cancel.clone())?
+                d.voiceprints(&audio.samples, report, cancel.clone())?
             }
             None => Vec::new(),
         };
-        results.push((device.clone(), words, turns));
+        results.push((device.clone(), words, prints));
     }
+
+    // All devices are clustered together so a voice heard on several is one speaker.
+    progress(Progress { stage: "Grouping speakers".into(), fraction: None });
+    let all: Vec<_> = results.iter().flat_map(|(_, _, prints)| prints.iter().cloned()).collect();
+    let mut labels = cluster::cluster(
+        &all,
+        settings.cluster_threshold.unwrap_or(cluster::DEFAULT_THRESHOLD),
+        settings.num_speakers.and_then(|n| usize::try_from(n).ok()),
+    )
+    .into_iter();
+    check(&cancel)?;
 
     let inputs: Vec<DeviceInput> = results
         .into_iter()
-        .map(|(device, words, turns)| {
+        .map(|(device, words, prints)| {
+            let turns = prints
+                .iter()
+                .zip(labels.by_ref())
+                .map(|(p, speaker)| Turn { start_s: p.start_s, end_s: p.end_s, speaker: speaker as i32 })
+                .collect();
             let (name, audio) = devices.iter().find(|(d, _)| *d == device).expect("device present");
             DeviceInput { device: name.as_str(), audio, words, turns }
         })

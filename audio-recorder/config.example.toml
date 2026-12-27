@@ -30,10 +30,11 @@ whisper_model = "ggml-large-v3-turbo.bin"
 vad_model = "ggml-silero-v5.1.2.bin"
 segmentation_model = "pyannote-segmentation-3-0.onnx"
 embedding_model = "nemo_en_titanet_small.onnx"
-# Default: detected automatically
+# Total speakers across all devices. Default: detected automatically
 # num_speakers = 2
-# Default: the diarizer's own threshold (0-1)
-# cluster_threshold = 0.5
+# Voices closer than this cosine distance are one speaker (0-1); raise it to
+# get fewer speakers. Default: 0.6
+# cluster_threshold = 0.6
 
 [transcription.live]
 enabled = true
