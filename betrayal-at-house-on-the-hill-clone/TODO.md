@@ -3,6 +3,11 @@ in flight:
 
 todo:
 
+state-based UI system? how do we do UI now, re. character select, pre-haunt, and haunt phases?
+refactor to something like a scene system where we can transition from scene to scene? is there best practices for this kind of UI?
+new scene at the front for a logo, stylized horror movie font, click to continue
+
+
 we need an end of game screen, currently after the haunt is completed we still show the game board as if we were going to keep playing
 
 

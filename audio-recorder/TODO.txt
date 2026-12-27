@@ -2,3 +2,10 @@ in flight:
 
 
 todo:
+
+Last attempt failed: ollama returned HTTP 400 from http://localhost:11434/api/chat: {"error":"the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length"}
+
+
+also on real audio data the speaker detection is garbage
+there were 5 of us on the chat: me, Daz, Puppies, Edd, and Kevin
+it identified a total of 564 unique speakers
