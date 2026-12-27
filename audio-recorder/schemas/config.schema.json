@@ -26,6 +26,9 @@
     },
     "summarization": {
       "$ref": "#/definitions/SummarizationConfig"
+    },
+    "cleanup": {
+      "$ref": "#/definitions/CleanupConfig"
     }
   },
   "definitions": {
@@ -190,6 +193,16 @@
         "model": {
           "type": "string",
           "default": "claude-sonnet-5-5"
+        }
+      }
+    },
+    "CleanupConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto": {
+          "type": "boolean",
+          "default": true
         }
       }
     },

@@ -14,7 +14,7 @@ use audio_recorder_core::{
     ConfigError, ResolvedConfig,
     compress::{self, AudioState, AudioVersion, CompressError},
     session::manifest::ManifestError,
-    jobs::{JobError, JobStore},
+    jobs::{JobError, JobStore, post_session_kinds},
     logging,
     device::{DeviceKey, DeviceStatus},
     library::{self, LibraryError},
@@ -22,7 +22,8 @@ use audio_recorder_core::{
     paths,
     playback::{Playback, PlaybackError},
     session::{Recorder, RecorderError, RecorderEvent},
-    summary,
+    cleanup, summary,
+    summary::Staleness,
     transcript::{self, RenderOptions, TranscriptError},
 };
 use audio_recorder_schema::jobs::{Job, JobKind, JobState};
@@ -127,6 +128,21 @@ enum Command {
         #[arg(long)]
         no_wait: bool,
     },
+    /// Queue sessions to have an LLM fix transcription mistakes and process the queue
+    Clean {
+        /// Session names, paths, or "latest"
+        #[arg(required = true)]
+        sessions: Vec<String>,
+        /// Replace an existing cleanup
+        #[arg(long)]
+        replace: bool,
+        /// Do not ask before replacing
+        #[arg(short, long)]
+        yes: bool,
+        /// Only queue the sessions; process later with `tasks run` or the app
+        #[arg(long)]
+        no_wait: bool,
+    },
     /// Queue sessions for an LLM summary of their transcript and process the queue
     Summarize {
         /// Session names, paths, or "latest"
@@ -163,6 +179,9 @@ enum Command {
         /// Include the start time of each snippet
         #[arg(long)]
         timestamps: bool,
+        /// Show the transcript as transcribed, without the cleanup
+        #[arg(long)]
+        raw: bool,
         /// Output the full transcript data as JSON (ignores the tag options)
         #[arg(long)]
         json: bool,
@@ -243,6 +262,8 @@ enum CliError {
     AlreadyTranscribed(String),
     #[error("{0} has no transcript; run `transcribe` first")]
     NoTranscript(String),
+    #[error("{0} is already cleaned up; pass --replace to redo it")]
+    AlreadyCleaned(String),
     #[error("{0} already has a summary; pass --replace to replace it")]
     AlreadySummarized(String),
     #[error("{0} has no summary; run `summarize` first")]
@@ -357,6 +378,7 @@ fn describe_job(job: &Job) -> String {
         JobKind::Transcribe => "transcribe",
         JobKind::Compress => "compress",
         JobKind::Summarize => "summarize",
+        JobKind::Clean => "clean",
     };
     format!("{}  {kind:<10}  {state:<9}  {}  {detail}", job.id, job.session).trim_end().to_string()
 }
@@ -529,16 +551,11 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
             }
             let name = session_name(config, &dir)?;
             let store = JobStore::open_default()?;
-            let mut queued = false;
-            if config.transcription.auto {
-                queue(&store, JobKind::Transcribe, &name, false)?;
-                queued = true;
+            let kinds = post_session_kinds(config);
+            for &kind in &kinds {
+                queue(&store, kind, &name, false)?;
             }
-            if config.compression.auto {
-                queue(&store, JobKind::Compress, &name, false)?;
-                queued = true;
-            }
-            if queued {
+            if !kinds.is_empty() {
                 let stop = stop_flag(interrupted);
                 run_worker_foreground(&store, config, &stop)?;
             }
@@ -616,6 +633,30 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
                 run_worker_foreground(&store, config, &stop)?;
             }
         }
+        Command::Clean { sessions, replace, yes, no_wait } => {
+            let store = JobStore::open_default()?;
+            for arg in &sessions {
+                let dir = resolve_session(config, arg)?;
+                let name = session_name(config, &dir)?;
+                let Some(found) = transcript::load(&dir)? else {
+                    return Err(CliError::NoTranscript(name));
+                };
+                if cleanup::load_current(&dir, &found).is_some() {
+                    if !replace {
+                        return Err(CliError::AlreadyCleaned(name));
+                    }
+                    if !yes && !confirm(&format!("Replace existing cleanup for {name}?"))? {
+                        println!("skipped {name}");
+                        continue;
+                    }
+                }
+                queue(&store, JobKind::Clean, &name, replace)?;
+            }
+            if !no_wait {
+                let stop = stop_flag(interrupt_channel()?);
+                run_worker_foreground(&store, config, &stop)?;
+            }
+        }
         Command::Summarize { sessions, replace, yes, no_wait } => {
             let store = JobStore::open_default()?;
             for arg in &sessions {
@@ -644,8 +685,12 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
             let dir = resolve_session(config, &session)?;
             let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(session);
             let found = summary::load(&dir)?.ok_or(CliError::NoSummary(name))?;
-            if transcript::load(&dir)?.is_some_and(|t| summary::is_stale(&found, &t)) {
-                tracing::warn!("the transcript has changed since this summary was made; run `summarize --replace` to refresh it");
+            if let Some(stale) = summary::staleness(&dir, &found)? {
+                let change = match stale {
+                    Staleness::TranscriptReplaced => "changed",
+                    Staleness::CleanedUp => "been cleaned up",
+                };
+                tracing::warn!("the transcript has {change} since this summary was made; run `summarize --replace` to refresh it");
             }
             let text = format!("{}\n", found.text.trim_end());
             match output {
@@ -697,12 +742,17 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
             compress::delete_version(&dir, version)?;
             println!("deleted the {what} audio of {name}");
         }
-        Command::Transcript { session, source, speaker, timestamps, json, output } => {
+        Command::Transcript { session, source, speaker, timestamps, raw, json, output } => {
             let dir = resolve_session(config, &session)?;
             let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(session);
-            let (t, draft) = transcript::load_best(&dir)?.ok_or(CliError::NoTranscript(name))?;
+            let (mut t, draft) = transcript::load_best(&dir)?.ok_or(CliError::NoTranscript(name))?;
             if draft {
                 tracing::warn!("showing the live draft; the final transcript has not been made yet");
+            }
+            if !raw && !draft {
+                if let Some(found) = cleanup::load_current(&dir, &t) {
+                    cleanup::apply(&mut t, &found);
+                }
             }
             let text = if json { transcript::render_json(&t)? } else { transcript::render(&t, RenderOptions { source, speaker, timestamps }) };
             match output {

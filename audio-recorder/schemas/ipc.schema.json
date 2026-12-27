@@ -126,9 +126,13 @@
         "has_transcript",
         "has_live_transcript",
         "has_summary",
-        "audio"
+        "audio",
+        "has_cleanup"
       ],
       "properties": {
+        "has_cleanup": {
+          "type": "boolean"
+        },
         "audio": { "$ref": "#/definitions/SessionAudioDto" },
         "name": {
           "type": "string"
@@ -467,7 +471,8 @@
             "invalid_args",
             "internal",
             "transcription",
-            "summarization"
+            "summarization",
+            "cleanup"
           ]
         },
         "message": {
@@ -791,9 +796,16 @@
         "sources",
         "speakers",
         "snippets",
-        "live"
+        "live",
+        "cleanup"
       ],
       "properties": {
+        "cleanup": {
+          "oneOf": [
+            { "$ref": "#/definitions/CleanupDto" },
+            { "type": "null" }
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -842,9 +854,13 @@
         "name",
         "source",
         "speaker",
-        "timestamps"
+        "timestamps",
+        "cleaned"
       ],
       "properties": {
+        "cleaned": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -896,7 +912,8 @@
           "enum": [
             "transcribe",
             "compress",
-            "summarize"
+            "summarize",
+            "clean"
           ]
         },
         "session": {
@@ -995,6 +1012,35 @@
         }
       }
     },
+    "CorrectionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["snippet", "text"],
+      "properties": {
+        "snippet": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "CleanupDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["created_at", "provider", "model", "corrections"],
+      "properties": {
+        "created_at": { "type": "string" },
+        "provider": { "type": "string" },
+        "model": { "type": "string" },
+        "corrections": { "type": "array", "items": { "$ref": "#/definitions/CorrectionDto" } }
+      }
+    },
+    "EnqueueCleanupArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "replace"],
+      "properties": {
+        "name": { "type": "string" },
+        "replace": { "type": "boolean" }
+      }
+    },
     "EnqueueSummaryArgs": {
       "type": "object",
       "additionalProperties": false,
@@ -1011,6 +1057,10 @@
         }
       }
     },
+    "SummaryStaleness": {
+      "type": "string",
+      "enum": ["transcript_replaced", "cleaned_up"]
+    },
     "SummaryDto": {
       "type": "object",
       "additionalProperties": false,
@@ -1018,8 +1068,7 @@
         "text",
         "created_at",
         "provider",
-        "model",
-        "stale"
+        "model"
       ],
       "properties": {
         "text": {
@@ -1034,9 +1083,7 @@
         "model": {
           "type": "string"
         },
-        "stale": {
-          "type": "boolean"
-        }
+        "stale": { "$ref": "#/definitions/SummaryStaleness" }
       }
     },
     "QuitArgs": {

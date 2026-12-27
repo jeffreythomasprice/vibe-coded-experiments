@@ -3,40 +3,9 @@ in flight:
 
 todo:
 
-test compress audio, delete compressed audio
-
-
 test retranscription, should have exactly 5 speakers
-
-
-we should have a task to generate a version of the transcript that an llm has gone over and attempted to clean up
-e.g. replacing obvious transcription mistakes with whatever word was probably used
-we should try to be forgiving for proper nouns or domain-specific words, e.g. if a particular strange word appears multiple times in context it's probably jargon or a name and can be left alone
-we should be forgiving for raw transcripts that are too big to fit in one context window, chunking if necessary
-chunks should overlap slightly to make sure we don't miss relevant context around any given text
-we should make sure that this chunking system is generic enough to be reused later, we're almost certainly going to want very similar behavior when doing summaries too
-
-
-when doing the summary, we should prefer the llm cleaned version of the transcript if available
-if the user manually triggers summary when only the raw transcript is available then use that instead
-
-
-when taking summaries, it's easy for a long audio session to exceed the context window length, especially on smaller ollama models
-we're going to need a system to detect how big of a chunk of text we can send to the llm, and automatically chunk the text
-since we now can't get a complete summary in one go we'll need some kind of layered sumamry system
-e.g. chunk the whole text into N, slightly overlapping pieces, taking a sumamry of each
-when that chunking is done, repeat the process on each chunk summary, re-chunking if that text is still too big
-eventually you end up with one summary of the whole transcript
-
-
-the default set of actions after stopping a session should be to enqueue in order:
-- generate transcript
-- fix transcript using llm
-- summarize fixed transcript using llm
-- compress audio
-
-
-when showing the task list in the tasks tab we currently format timestamps like "2026-12-27T01-05-50", we should use ISO8601, displaying time in the local timezone with the timezone suffix
+test cleaned up transcript
+verify that timestamps show in ISO8601
 
 
 we should have an export command in the actions menu

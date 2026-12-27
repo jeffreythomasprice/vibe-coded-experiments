@@ -19,6 +19,7 @@ pub enum ConfirmAction {
     DeleteSession(String),
     Retranscribe(String),
     Resummarize(String),
+    Reclean(String),
     DeleteAudio(String, AudioVersion),
     QuitApp,
 }
@@ -70,6 +71,7 @@ pub struct Store {
     pub tag_source: RwSignal<bool>,
     pub tag_speaker: RwSignal<bool>,
     pub tag_timestamps: RwSignal<bool>,
+    pub show_cleaned: RwSignal<bool>,
     pub error: RwSignal<Option<String>>,
     pub themes: StoredValue<Vec<Theme>>,
     pub theme: RwSignal<String>,
@@ -101,6 +103,7 @@ impl Store {
             tag_source: RwSignal::new(true),
             tag_speaker: RwSignal::new(true),
             tag_timestamps: RwSignal::new(true),
+            show_cleaned: RwSignal::new(true),
             error: RwSignal::new(None),
             themes: StoredValue::new(theme::all()),
             theme: RwSignal::new(theme::SYSTEM_ID.to_string()),

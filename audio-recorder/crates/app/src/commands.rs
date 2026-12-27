@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use audio_recorder_core::{
     balance::{self, BalanceError},
+    cleanup::{self, CleanupError},
     compress::{self, CompressError},
     device::DeviceKey,
     jobs::JobError,
@@ -16,7 +17,7 @@ use audio_recorder_core::{
 use audio_recorder_schema::{
     Schema, SchemaError, from_value,
     ipc::{
-        DeleteAudioArgs, DeviceList, Empty, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, IpcError, IpcErrorKind, JobDto, JobIdArgs, JobList, MixDto, NoArgs, PlayArgs,
+        DeleteAudioArgs, DeviceList, Empty, EnqueueCleanupArgs, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, IpcError, IpcErrorKind, JobDto, JobIdArgs, JobList, MixDto, NoArgs, PlayArgs,
         PlaybackStateDto, QuitArgs, RenderTranscriptArgs, RenderedTranscript, SeekArgs, SessionDetailDto, SessionList,
         SessionNameArgs, SessionStatusDto, SetDeviceEnabledArgs, SetMixArgs, SettingsDto, SummaryDto, TranscriptDto,
     },
@@ -58,6 +59,10 @@ pub enum CommandError {
     AlreadySummarized(String),
     #[error(transparent)]
     Summary(#[from] SummaryError),
+    #[error("{0} is already cleaned up")]
+    AlreadyCleaned(String),
+    #[error(transparent)]
+    Cleanup(#[from] CleanupError),
     #[error("{0} has no audio left to compress")]
     AlreadyCompressed(String),
     #[error(transparent)]
@@ -95,6 +100,7 @@ impl CommandError {
             | CommandError::AlreadyTranscribed(_)
             | CommandError::SessionActive(_) => IpcErrorKind::Transcription,
             CommandError::Summary(_) | CommandError::NoSummary(_) | CommandError::AlreadySummarized(_) => IpcErrorKind::Summarization,
+            CommandError::Cleanup(_) | CommandError::AlreadyCleaned(_) => IpcErrorKind::Cleanup,
             CommandError::Playback(_) | CommandError::RecordingActive => IpcErrorKind::Playback,
         };
         IpcError { kind, message: self.to_string() }
@@ -425,11 +431,30 @@ pub fn enqueue_summary(args: Value, app: AppHandle, state: State<'_, AppState>) 
 }
 
 #[tauri::command]
+pub fn enqueue_cleanup(args: Value, app: AppHandle, state: State<'_, AppState>) -> Result<Value, Value> {
+    handle(args, |a: EnqueueCleanupArgs| -> Result<JobDto, CommandError> {
+        let dir = library::session_dir(&state.config.sessions_dir, &a.name)?;
+        if state.recorder.session_status()?.is_some_and(|s| dto::session_name(&s.dir) == a.name) {
+            return Err(CommandError::SessionActive(a.name));
+        }
+        let Some(found) = transcript::load(&dir)? else {
+            return Err(CommandError::NoTranscript(a.name));
+        };
+        if !a.replace && cleanup::load_current(&dir, &found).is_some() {
+            return Err(CommandError::AlreadyCleaned(a.name));
+        }
+        let (job, _) = state.jobs.enqueue(JobKind::Clean, &a.name, a.replace)?;
+        crate::kick_worker(&app);
+        Ok(dto::job(&job))
+    })
+}
+
+#[tauri::command]
 pub fn get_summary(args: Value, state: State<'_, AppState>) -> Result<Value, Value> {
     handle(args, |a: SessionNameArgs| -> Result<SummaryDto, CommandError> {
         let dir = library::session_dir(&state.config.sessions_dir, &a.name)?;
         let s = summary::load(&dir)?.ok_or_else(|| CommandError::NoSummary(a.name.clone()))?;
-        let stale = transcript::load(&dir)?.is_some_and(|t| summary::is_stale(&s, &t));
+        let stale = summary::staleness(&dir, &s)?;
         Ok(dto::summary_dto(&s, stale))
     })
 }
@@ -455,7 +480,8 @@ pub fn get_transcript(args: Value, state: State<'_, AppState>) -> Result<Value, 
     handle(args, |a: SessionNameArgs| -> Result<TranscriptDto, CommandError> {
         let dir = library::session_dir(&state.config.sessions_dir, &a.name)?;
         let (t, live) = transcript::load_best(&dir)?.ok_or_else(|| CommandError::NoTranscript(a.name.clone()))?;
-        Ok(dto::transcript(&a.name, &t, live))
+        let found = (!live).then(|| cleanup::load_current(&dir, &t)).flatten();
+        Ok(dto::transcript(&a.name, &t, live, found.as_ref()))
     })
 }
 
@@ -463,7 +489,12 @@ pub fn get_transcript(args: Value, state: State<'_, AppState>) -> Result<Value, 
 pub fn render_transcript(args: Value, state: State<'_, AppState>) -> Result<Value, Value> {
     handle(args, |a: RenderTranscriptArgs| -> Result<RenderedTranscript, CommandError> {
         let dir = library::session_dir(&state.config.sessions_dir, &a.name)?;
-        let (t, _) = transcript::load_best(&dir)?.ok_or_else(|| CommandError::NoTranscript(a.name.clone()))?;
+        let (mut t, live) = transcript::load_best(&dir)?.ok_or_else(|| CommandError::NoTranscript(a.name.clone()))?;
+        if a.cleaned && !live {
+            if let Some(found) = cleanup::load_current(&dir, &t) {
+                cleanup::apply(&mut t, &found);
+            }
+        }
         let text = transcript::render(&t, RenderOptions { source: a.source, speaker: a.speaker, timestamps: a.timestamps });
         Ok(RenderedTranscript { text })
     })

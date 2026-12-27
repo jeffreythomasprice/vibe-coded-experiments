@@ -13,8 +13,8 @@ pub fn PlayerBar(store: Store) -> impl IntoView {
         let state = playback.get();
         state.playing.then(|| {
             let label = match &state.track {
-                Some(track) => format!("{} · {track}", state.session.clone().unwrap_or_default()),
-                None => format!("{} · mix", state.session.clone().unwrap_or_default()),
+                Some(track) => format!("{} · {track}", fmt::session_time(state.session.as_deref().unwrap_or_default())),
+                None => format!("{} · mix", fmt::session_time(state.session.as_deref().unwrap_or_default())),
             };
             view! {
                 <footer class="player" role="region" aria-label="Playback">

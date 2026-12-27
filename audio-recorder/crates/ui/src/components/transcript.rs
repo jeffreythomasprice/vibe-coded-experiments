@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use audio_recorder_schema::ipc::{
     JobDtoKind, JobDtoState, RenderTranscriptArgs, RenderedTranscript, SessionNameArgs, SnippetDto, TranscriptDto,
 };
@@ -72,6 +74,20 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
             jobs.iter().filter(|j| job_active(j) && j.id < mine.id).count()
         })
     };
+    let cleaning = {
+        let name = name.clone();
+        Signal::derive(move || {
+            store.jobs.get().into_iter().find(|j| j.kind == JobDtoKind::Clean && j.session == name && job_active(j))
+        })
+    };
+    let cleanup_failure = {
+        let name = name.clone();
+        Signal::derive(move || {
+            let jobs = store.jobs.get();
+            let latest = jobs.iter().filter(|j| j.kind == JobDtoKind::Clean && j.session == name).max_by(|a, b| a.id.cmp(&b.id))?;
+            (latest.state == JobDtoState::Failed).then(|| latest.error.clone().unwrap_or_else(|| "failed".into()))
+        })
+    };
 
     let on_copy = {
         let name = name.clone();
@@ -81,6 +97,7 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
                 source: store.tag_source.get_untracked(),
                 speaker: store.tag_speaker.get_untracked(),
                 timestamps: store.tag_timestamps.get_untracked(),
+                cleaned: store.show_cleaned.get_untracked(),
             };
             run(store, "render_transcript", args, move |r: RenderedTranscript| copy_text(store, r.text));
         }
@@ -104,6 +121,17 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
             view! { <span class="badge auto">{text}</span> }
         })
     };
+    let cleanup_status = move || {
+        cleaning.get().map(|j| {
+            let text = match (j.state, &j.stage, j.fraction) {
+                (JobDtoState::Running, Some(stage), Some(f)) => format!("{stage} · {:.0}%", f * 100.0),
+                (JobDtoState::Running, Some(stage), None) => stage.clone(),
+                (JobDtoState::Running, None, _) => "Cleaning up".to_string(),
+                _ => "Cleanup queued".to_string(),
+            };
+            view! { <span class="badge auto">{text}</span> }
+        })
+    };
 
     let body = move || match transcript.get() {
         None => view! { <p class="empty">"No transcript yet."</p> }.into_any(),
@@ -111,16 +139,23 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
             let show_source = store.tag_source;
             let show_speaker = store.tag_speaker;
             let show_time = store.tag_timestamps;
+            let fixes: HashMap<u64, String> =
+                t.cleanup.iter().flat_map(|c| &c.corrections).map(|c| (c.snippet, c.text.clone())).collect();
+            let cleaned = store.show_cleaned;
             let rows = t
                 .snippets
                 .iter()
-                .map(|s| {
+                .enumerate()
+                .map(|(index, s)| {
                     let source = t.sources.iter().find(|x| x.key == s.source).map_or(s.source.clone(), |x| x.description.clone());
                     let speaker = s
                         .speaker
                         .as_ref()
                         .map(|id| t.speakers.iter().find(|x| &x.id == id).map_or(id.clone(), |x| x.label.clone()));
-                    snippet_row(s.clone(), source, speaker, show_source, show_speaker, show_time)
+                    match fixes.get(&(index as u64)) {
+                        Some(fix) => corrected_row(s.clone(), fix.clone(), cleaned, source, speaker, show_source, show_speaker, show_time),
+                        None => snippet_row(s.clone(), source, speaker, show_source, show_speaker, show_time).into_any(),
+                    }
                 })
                 .collect_view();
             view! { <ol class="snippets">{rows}</ol> }.into_any()
@@ -133,7 +168,14 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
                 <h3>"Transcript"</h3>
                 {move || transcript.get().filter(|t| t.live).map(|_| view! { <span class="badge">"Live draft"</span> })}
                 {status}
+                {cleanup_status}
             </div>
+            {move || {
+                cleanup_failure
+                    .get()
+                    .filter(|_| cleaning.get().is_none())
+                    .map(|e| view! { <p class="summary-error">{format!("Cleanup failed: {e}")}</p> })
+            }}
             {move || {
                 job.get()
                     .filter(|j| j.state == JobDtoState::Running)
@@ -150,6 +192,7 @@ pub fn TranscriptSection(store: Store, name: String) -> impl IntoView {
                 {toggle("Time", store.tag_timestamps)}
                 {toggle("Source", store.tag_source)}
                 {toggle("Speaker", store.tag_speaker)}
+                {move || transcript.get().is_some_and(|t| t.cleanup.is_some()).then(|| toggle("Cleaned", store.show_cleaned))}
                 <button class="btn small" on:click=on_copy>"Copy"</button>
             </div>
             {body}
@@ -165,12 +208,47 @@ pub(crate) fn snippet_row(
     show_speaker: RwSignal<bool>,
     show_time: RwSignal<bool>,
 ) -> impl IntoView {
+    let text = view! { <span class="snip-text">{s.text.clone()}</span> }.into_any();
+    row(s.start_ms, text, source, speaker, show_source, show_speaker, show_time)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn corrected_row(
+    s: SnippetDto,
+    fix: String,
+    cleaned: RwSignal<bool>,
+    source: String,
+    speaker: Option<String>,
+    show_source: RwSignal<bool>,
+    show_speaker: RwSignal<bool>,
+    show_time: RwSignal<bool>,
+) -> AnyView {
+    let original = s.text.clone();
+    let title = format!("Original: {original}");
+    let text = view! {
+        <span class="snip-text" class:corrected=move || cleaned.get() title=move || cleaned.get().then(|| title.clone())>
+            {move || if cleaned.get() { fix.clone() } else { original.clone() }}
+        </span>
+    }
+    .into_any();
+    row(s.start_ms, text, source, speaker, show_source, show_speaker, show_time).into_any()
+}
+
+fn row(
+    start_ms: u64,
+    text: AnyView,
+    source: String,
+    speaker: Option<String>,
+    show_source: RwSignal<bool>,
+    show_speaker: RwSignal<bool>,
+    show_time: RwSignal<bool>,
+) -> impl IntoView {
     view! {
         <li class="snippet">
-            <span class="snip-time" class:hidden=move || !show_time.get()>{fmt::clock(s.start_ms)}</span>
+            <span class="snip-time" class:hidden=move || !show_time.get()>{fmt::clock(start_ms)}</span>
             <span class="chip" class:hidden=move || !show_source.get()>{source}</span>
             {speaker.map(|label| view! { <span class="chip speaker" class:hidden=move || !show_speaker.get()>{label}</span> })}
-            <span class="snip-text">{s.text}</span>
+            {text}
         </li>
     }
 }

@@ -12,7 +12,7 @@ use audio_recorder_schema::{
 use time::{OffsetDateTime, format_description::well_known::Rfc3339, macros::format_description};
 
 use crate::{
-    atomic,
+    ResolvedConfig, atomic,
     paths::{self, PathsError},
 };
 
@@ -35,6 +35,19 @@ pub enum JobError {
 
 pub fn is_active(state: &JobState) -> bool {
     matches!(state, JobState::Queued | JobState::Running)
+}
+
+pub fn post_session_kinds(config: &ResolvedConfig) -> Vec<JobKind> {
+    let transcribe = config.transcription.auto;
+    [
+        (JobKind::Transcribe, transcribe),
+        (JobKind::Clean, transcribe && config.cleanup.auto),
+        (JobKind::Summarize, transcribe && config.summarization.auto),
+        (JobKind::Compress, config.compression.auto),
+    ]
+    .into_iter()
+    .filter_map(|(kind, enabled)| enabled.then_some(kind))
+    .collect()
 }
 
 fn now() -> OffsetDateTime {
@@ -268,6 +281,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("audio-recorder-jobs-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         JobStore::at(dir)
+    }
+
+    #[test]
+    fn post_session_kinds_are_ordered_and_follow_the_auto_settings() {
+        use JobKind::{Clean, Compress, Summarize, Transcribe};
+        let mut config = ResolvedConfig::load_from(&[]).unwrap();
+        assert_eq!(post_session_kinds(&config), [Transcribe, Clean, Summarize, Compress]);
+        config.cleanup.auto = false;
+        assert_eq!(post_session_kinds(&config), [Transcribe, Summarize, Compress]);
+        config.cleanup.auto = true;
+        config.summarization.auto = false;
+        assert_eq!(post_session_kinds(&config), [Transcribe, Clean, Compress]);
+        config.compression.auto = false;
+        assert_eq!(post_session_kinds(&config), [Transcribe, Clean]);
+        config.summarization.auto = true;
+        config.compression.auto = true;
+        config.transcription.auto = false;
+        assert_eq!(post_session_kinds(&config), [Compress]);
     }
 
     #[test]

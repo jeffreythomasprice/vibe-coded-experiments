@@ -43,6 +43,7 @@ fn sink_hotplug_mid_session_produces_two_segments() {
         compression: Default::default(),
         llm: Default::default(),
         summarization: Default::default(),
+        cleanup: Default::default(),
         log_file: base.join("log.txt"),
         source: None,
     };
@@ -124,6 +125,7 @@ fn start_recorder(base: &std::path::Path) -> Recorder {
         compression: Default::default(),
         llm: Default::default(),
         summarization: Default::default(),
+        cleanup: Default::default(),
         log_file: base.join("log.txt"),
         source: None,
     };

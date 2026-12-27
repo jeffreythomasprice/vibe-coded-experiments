@@ -34,6 +34,8 @@ pub struct SessionSummary {
     pub has_transcript: bool,
     pub has_live_transcript: bool,
     pub has_summary: bool,
+    /// A cleanup of the current transcript exists.
+    pub has_cleanup: bool,
     pub audio: SessionAudio,
     pub error: Option<String>,
 }
@@ -73,6 +75,8 @@ pub fn list_sessions(sessions_dir: &Path) -> Result<Vec<SessionSummary>, Library
         let has_transcript = dir.join(crate::transcript::TRANSCRIPT_FILE).is_file();
         let has_live_transcript = crate::transcript::live_exists(&dir);
         let has_summary = crate::summary::exists(&dir);
+        let has_cleanup = crate::cleanup::exists(&dir)
+            && crate::transcript::load(&dir).ok().flatten().is_some_and(|t| crate::cleanup::load_current(&dir, &t).is_some());
         let summary = match manifest::load_recovering(&dir) {
             Ok(m) => SessionSummary {
                 started_at: m.started_at.clone(),
@@ -87,6 +91,7 @@ pub fn list_sessions(sessions_dir: &Path) -> Result<Vec<SessionSummary>, Library
                 has_transcript,
                 has_live_transcript,
                 has_summary,
+                has_cleanup,
                 error: None,
             },
             Err(e) => SessionSummary {
@@ -101,6 +106,7 @@ pub fn list_sessions(sessions_dir: &Path) -> Result<Vec<SessionSummary>, Library
                 has_transcript,
                 has_live_transcript,
                 has_summary,
+                has_cleanup,
                 audio: SessionAudio { state: AudioState::None, lossless_bytes: 0, compressed_bytes: 0 },
                 error: Some(e.to_string()),
             },

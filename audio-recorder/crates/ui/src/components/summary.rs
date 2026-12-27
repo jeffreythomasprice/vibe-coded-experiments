@@ -1,4 +1,4 @@
-use audio_recorder_schema::ipc::{JobDtoKind, JobDtoState, SessionNameArgs, SummaryDto};
+use audio_recorder_schema::ipc::{JobDtoKind, JobDtoState, SessionNameArgs, SummaryDto, SummaryStaleness};
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
@@ -89,10 +89,22 @@ pub fn SummarySection(store: Store, name: String) -> impl IntoView {
         }
         Some(s) => {
             let html = markdown::to_html(&s.text);
-            let meta = format!("Written {} by {} · {}", fmt::started(&s.created_at), s.model, s.provider);
+            let meta = format!("Written {} by {} · {}", fmt::local_time(&s.created_at), s.model, s.provider);
             view! {
                 <p class="summary-meta">
-                    {meta} {s.stale.then(|| view! { <span class="badge" title="The transcript was replaced after this summary was written">"transcript changed"</span> })}
+                    {meta}
+                    {s.stale.map(|stale| {
+                        let (label, title) = match stale {
+                            SummaryStaleness::TranscriptReplaced => {
+                                ("transcript changed", "The transcript was replaced after this summary was written")
+                            }
+                            SummaryStaleness::CleanedUp => (
+                                "transcript cleaned up",
+                                "The transcript was cleaned up after this summary was written. Re-summarize to use the corrected text.",
+                            ),
+                        };
+                        view! { " " <span class="badge" title=title>{label}</span> }
+                    })}
                 </p>
                 <div class="markdown" inner_html=html></div>
             }

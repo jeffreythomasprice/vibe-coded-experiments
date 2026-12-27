@@ -62,7 +62,7 @@ fn SessionRow(store: Store, summary: SessionSummaryDto) -> impl IntoView {
                     disabled=broken || summary.recording
                     on:click=move |_| toggle_detail(store, toggle_name.clone())
                 >
-                    <span class="when">{fmt::started(&summary.started_at)}</span>
+                    <span class="when">{fmt::local_time(&summary.started_at)}</span>
                     <span class="meta">
                         {format!(
                             "{} · {} tracks · {}",

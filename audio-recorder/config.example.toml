@@ -40,6 +40,9 @@ enabled = true
 partials = true
 whisper_model = "ggml-small.bin"
 
+[cleanup]
+auto = true             # after transcription, have the LLM fix obvious mis-hearings
+
 [summarization]
 auto = true
 # Default: the transcript's language

@@ -6,7 +6,7 @@ use std::{
 
 use audio_recorder_schema::{
     SchemaError,
-    config::{CompressionConfig, Config, LlmConfig, SampleFormat, SummarizationConfig, TranscriptionConfig},
+    config::{CleanupConfig, CompressionConfig, Config, LlmConfig, SampleFormat, SummarizationConfig, TranscriptionConfig},
     from_toml_layers,
 };
 
@@ -227,6 +227,23 @@ impl SummarizationSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CleanupSettings {
+    pub auto: bool,
+}
+
+impl Default for CleanupSettings {
+    fn default() -> Self {
+        Self::resolve(&DEFAULTS.cleanup.clone().unwrap_or_default())
+    }
+}
+
+impl CleanupSettings {
+    fn resolve(config: &CleanupConfig) -> Self {
+        Self { auto: config.auto }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedConfig {
     pub sessions_dir: PathBuf,
@@ -236,6 +253,7 @@ pub struct ResolvedConfig {
     pub compression: CompressionSettings,
     pub llm: LlmSettings,
     pub summarization: SummarizationSettings,
+    pub cleanup: CleanupSettings,
     pub source: Option<PathBuf>,
 }
 
@@ -283,7 +301,8 @@ impl ResolvedConfig {
         let compression = config.compression.as_ref().map(CompressionSettings::resolve).unwrap_or_default();
         let llm = LlmSettings::resolve(&config.llm.clone().unwrap_or_default(), std::env::var(ANTHROPIC_API_KEY_ENV).ok());
         let summarization = config.summarization.as_ref().map(SummarizationSettings::resolve).unwrap_or_default();
-        Ok(Self { sessions_dir, sample_format: config.sample_format, log_file, transcription, compression, llm, summarization, source })
+        let cleanup = config.cleanup.as_ref().map(CleanupSettings::resolve).unwrap_or_default();
+        Ok(Self { sessions_dir, sample_format: config.sample_format, log_file, transcription, compression, llm, summarization, cleanup, source })
     }
 }
 
@@ -409,6 +428,7 @@ mod tests {
         assert_eq!(DEFAULTS.sample_format, from_schema.sample_format);
         assert_eq!(CompressionSettings::default(), CompressionSettings::resolve(&CompressionConfig::default()));
         assert_eq!(SummarizationSettings::default(), SummarizationSettings::resolve(&SummarizationConfig::default()));
+        assert_eq!(CleanupSettings::default(), CleanupSettings::resolve(&CleanupConfig::default()));
         assert_eq!(
             LlmSettings::resolve(&DEFAULTS.llm.clone().unwrap(), None),
             LlmSettings::resolve(&LlmConfig::default(), None)

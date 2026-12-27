@@ -1,4 +1,4 @@
-use audio_recorder_schema::ipc::{DeleteAudioArgs, Empty, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, QuitArgs, SessionNameArgs};
+use audio_recorder_schema::ipc::{DeleteAudioArgs, Empty, EnqueueCleanupArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, QuitArgs, SessionNameArgs};
 use leptos::{html, prelude::*};
 
 use crate::store::{Confirm, ConfirmAction, Store, refresh_jobs, refresh_sessions, reload_detail, run};
@@ -17,6 +17,9 @@ fn execute(store: Store, action: ConfirmAction) {
             run(store, "enqueue_transcription", EnqueueTranscriptionArgs { name, replace: true }, move |_: JobDto| {
                 refresh_jobs(store);
             });
+        }
+        ConfirmAction::Reclean(name) => {
+            run(store, "enqueue_cleanup", EnqueueCleanupArgs { name, replace: true }, move |_: JobDto| refresh_jobs(store));
         }
         ConfirmAction::Resummarize(name) => {
             run(store, "enqueue_summary", EnqueueSummaryArgs { name, replace: true }, move |_: JobDto| {

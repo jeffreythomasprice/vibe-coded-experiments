@@ -141,6 +141,11 @@ fn summary_fixtures() {
 }
 
 #[test]
+fn cleanup_fixtures() {
+    check_fixtures::<audio_recorder_schema::cleanup::Cleanup>("cleanup");
+}
+
+#[test]
 fn llm_wire_formats() {
     use audio_recorder_schema::llm::{AnthropicResponse, OllamaChatResponse};
     let a: AnthropicResponse = from_json_str(

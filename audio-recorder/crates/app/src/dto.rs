@@ -7,6 +7,7 @@ use audio_recorder_core::{
     mix::default_settings,
     playback::PlaybackState,
     session::RecorderEvent,
+    summary::Staleness,
 };
 use audio_recorder_transcribe::live::{LiveEvent, LiveStatus};
 use audio_recorder_schema::{
@@ -14,7 +15,7 @@ use audio_recorder_schema::{
         AudioState as DtoAudioState, AudioVersion as DtoAudioVersion, SessionAudioDto,
         ChannelGainDto, DeviceDto, Direction as DtoDirection, MixDto, PlaybackStateDto, RecorderEventDto, SegmentDto, SegmentDtoStatus,
         JobDto, JobDtoKind, JobDtoState, SessionDetailDto, SessionDeviceDto, SessionState, SessionStatusDto, SessionSummaryDto,
-        LiveTranscriptEventDto, SnippetDto, TranscriptDto, TranscriptSourceDto, TranscriptSpeakerDto,
+        LiveTranscriptEventDto, SnippetDto, SummaryStaleness, TranscriptDto, TranscriptSourceDto, TranscriptSpeakerDto,
     },
     jobs::{Job, JobKind, JobState},
     transcript::Transcript,
@@ -73,6 +74,7 @@ pub fn summary(s: &SessionSummary) -> SessionSummaryDto {
         has_transcript: s.has_transcript,
         has_live_transcript: s.has_live_transcript,
         has_summary: s.has_summary,
+        has_cleanup: s.has_cleanup,
         error: s.error.clone(),
         audio: session_audio(s.audio.clone()),
     }
@@ -188,6 +190,7 @@ pub fn job(j: &Job) -> JobDto {
             JobKind::Transcribe => JobDtoKind::Transcribe,
             JobKind::Compress => JobDtoKind::Compress,
             JobKind::Summarize => JobDtoKind::Summarize,
+            JobKind::Clean => JobDtoKind::Clean,
         },
         session: j.session.clone(),
         replace: j.replace,
@@ -207,17 +210,38 @@ pub fn job(j: &Job) -> JobDto {
     }
 }
 
-pub fn summary_dto(s: &audio_recorder_schema::summary::Summary, stale: bool) -> audio_recorder_schema::ipc::SummaryDto {
+pub fn summary_dto(s: &audio_recorder_schema::summary::Summary, stale: Option<Staleness>) -> audio_recorder_schema::ipc::SummaryDto {
     audio_recorder_schema::ipc::SummaryDto {
         text: s.text.clone(),
         created_at: s.created_at.clone(),
         provider: s.provider.clone(),
         model: s.model.clone(),
-        stale,
+        stale: stale.map(|s| match s {
+            Staleness::TranscriptReplaced => SummaryStaleness::TranscriptReplaced,
+            Staleness::CleanedUp => SummaryStaleness::CleanedUp,
+        }),
     }
 }
 
-pub fn transcript(name: &str, t: &Transcript, live: bool) -> TranscriptDto {
+fn cleanup_dto(c: &audio_recorder_schema::cleanup::Cleanup) -> audio_recorder_schema::ipc::CleanupDto {
+    audio_recorder_schema::ipc::CleanupDto {
+        created_at: c.created_at.clone(),
+        provider: c.provider.clone(),
+        model: c.model.clone(),
+        corrections: c
+            .corrections
+            .iter()
+            .map(|c| audio_recorder_schema::ipc::CorrectionDto { snippet: c.snippet, text: c.text.clone() })
+            .collect(),
+    }
+}
+
+pub fn transcript(
+    name: &str,
+    t: &Transcript,
+    live: bool,
+    cleanup: Option<&audio_recorder_schema::cleanup::Cleanup>,
+) -> TranscriptDto {
     let mut sources: Vec<_> = t
         .sources
         .iter()
@@ -244,6 +268,7 @@ pub fn transcript(name: &str, t: &Transcript, live: bool) -> TranscriptDto {
         language: t.language.clone(),
         diarized: t.diarized,
         live,
+        cleanup: cleanup.map(cleanup_dto),
         sources,
         speakers,
         snippets: t

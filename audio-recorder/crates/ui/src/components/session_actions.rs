@@ -1,5 +1,5 @@
 use audio_recorder_schema::ipc::{
-    AudioState, AudioVersion, Empty, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, JobDtoKind, JobIdArgs,
+    AudioState, AudioVersion, Empty, EnqueueCleanupArgs, EnqueueCompressionArgs, EnqueueSummaryArgs, EnqueueTranscriptionArgs, JobDto, JobDtoKind, JobIdArgs,
     SessionSummaryDto,
 };
 use leptos::prelude::*;
@@ -36,6 +36,7 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
     let transcribe = active(JobDtoKind::Transcribe);
     let summarize = active(JobDtoKind::Summarize);
     let compress = active(JobDtoKind::Compress);
+    let clean = active(JobDtoKind::Clean);
     let audio_busy = transcribe.is_some() || compress.is_some();
     let readable = s.error.is_none();
     let mut items = Vec::new();
@@ -56,6 +57,26 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
             item(open, "Transcribe".into(), false, move || {
                 let args = EnqueueTranscriptionArgs { name: name.clone(), replace: false };
                 run(store, "enqueue_transcription", args, move |_: JobDto| refresh_jobs(store));
+            })
+        });
+    }
+
+    if readable && s.has_transcript && clean.is_none() {
+        let name = s.name.clone();
+        items.push(if s.has_cleanup {
+            item(open, "Redo cleanup".into(), false, move || {
+                confirm(
+                    store,
+                    "Redo cleanup?",
+                    "The current corrections will be replaced by new ones. The original transcript is kept.".into(),
+                    "Replace",
+                    ConfirmAction::Reclean(name.clone()),
+                )
+            })
+        } else {
+            item(open, "Clean up transcript".into(), false, move || {
+                let args = EnqueueCleanupArgs { name: name.clone(), replace: false };
+                run(store, "enqueue_cleanup", args, move |_: JobDto| refresh_jobs(store));
             })
         });
     }
@@ -87,7 +108,7 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
         }));
     }
 
-    for (id, label) in [(transcribe, "Cancel transcription"), (summarize, "Cancel summary"), (compress, "Cancel compression")] {
+    for (id, label) in [(transcribe, "Cancel transcription"), (clean, "Cancel cleanup"), (summarize, "Cancel summary"), (compress, "Cancel compression")] {
         if let Some(id) = id {
             items.push(item(open, label.into(), false, move || {
                 run(store, "cancel_job", JobIdArgs { id: id.clone() }, move |_: Empty| refresh_jobs(store));
@@ -133,7 +154,7 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
     items.push(item(open, "Delete session".into(), true, move || {
         let body = format!(
             "{} ({}, {}) will be permanently deleted along with all of its tracks. This cannot be undone.",
-            fmt::started(&session.started_at),
+            fmt::local_time(&session.started_at),
             fmt::clock(session.duration_ms),
             fmt::size(session.bytes),
         );

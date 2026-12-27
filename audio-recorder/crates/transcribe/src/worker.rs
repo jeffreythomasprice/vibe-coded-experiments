@@ -8,9 +8,11 @@ use std::{
 };
 
 use audio_recorder_core::{
-    ResolvedConfig, compress,
+    ResolvedConfig, cleanup,
+    cleanup::CleanupError,
+    compress,
     compress::CompressError,
-    config::{CompressionSettings, LlmSettings, SummarizationSettings, TranscriptionSettings},
+    config::{CleanupSettings, CompressionSettings, LlmSettings, SummarizationSettings, TranscriptionSettings},
     jobs::{JobError, JobStore},
     library, summary,
     summary::SummaryError,
@@ -37,6 +39,10 @@ pub trait Runner: Sync {
     fn follow_ups(&self, _job: &Job) -> Vec<(JobKind, bool)> {
         Vec::new()
     }
+
+    fn skip(&self, _job: &Job) -> bool {
+        false
+    }
 }
 
 pub struct JobRunner {
@@ -45,6 +51,7 @@ pub struct JobRunner {
     pub compression: CompressionSettings,
     pub llm: LlmSettings,
     pub summarization: SummarizationSettings,
+    pub cleanup: CleanupSettings,
 }
 
 impl JobRunner {
@@ -55,7 +62,15 @@ impl JobRunner {
             compression: config.compression,
             llm: config.llm.clone(),
             summarization: config.summarization.clone(),
+            cleanup: config.cleanup,
         }
+    }
+
+    fn lacks_speech(&self, session: &str) -> bool {
+        library::session_dir(&self.sessions_dir, session)
+            .ok()
+            .and_then(|dir| transcript::load(&dir).ok())
+            .is_some_and(|found| found.is_none_or(|t| t.snippets.is_empty()))
     }
 
     fn transcribe(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError> {
@@ -89,6 +104,20 @@ impl JobRunner {
         }
     }
 
+    fn clean(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError> {
+        let dir = library::session_dir(&self.sessions_dir, &job.session).map_err(|e| RunError::Failed(e.to_string()))?;
+        let current = transcript::load(&dir).ok().flatten().is_some_and(|t| cleanup::load_current(&dir, &t).is_some());
+        if !job.replace && current {
+            return Err(RunError::Failed("the transcript is already cleaned up; redo the cleanup to replace it".into()));
+        }
+        let report = |stage: &str, fraction: Option<f32>| progress(Progress { stage: stage.to_string(), fraction });
+        match cleanup::clean_session(&dir, &self.llm, &report, &cancel) {
+            Ok(()) => Ok(()),
+            Err(CleanupError::Cancelled) => Err(RunError::Cancelled),
+            Err(e) => Err(RunError::Failed(e.to_string())),
+        }
+    }
+
     fn summarize(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError> {
         let dir = library::session_dir(&self.sessions_dir, &job.session).map_err(|e| RunError::Failed(e.to_string()))?;
         if !job.replace && summary::exists(&dir) {
@@ -109,18 +138,24 @@ impl Runner for JobRunner {
             JobKind::Transcribe => self.transcribe(job, progress, cancel),
             JobKind::Compress => self.compress(job, progress, cancel),
             JobKind::Summarize => self.summarize(job, progress, cancel),
+            JobKind::Clean => self.clean(job, progress, cancel),
         }
     }
 
     fn follow_ups(&self, job: &Job) -> Vec<(JobKind, bool)> {
-        if !matches!(job.kind, JobKind::Transcribe) || !self.summarization.auto {
+        let wanted = [(JobKind::Clean, self.cleanup.auto), (JobKind::Summarize, self.summarization.auto)];
+        if !matches!(job.kind, JobKind::Transcribe) || wanted.iter().all(|(_, enabled)| !enabled) {
             return Vec::new();
         }
-        let has_speech = library::session_dir(&self.sessions_dir, &job.session)
-            .ok()
-            .and_then(|dir| transcript::load(&dir).ok().flatten())
-            .is_some_and(|t| !t.snippets.is_empty());
-        if has_speech { vec![(JobKind::Summarize, true)] } else { Vec::new() }
+        let readable = library::session_dir(&self.sessions_dir, &job.session).is_ok_and(|dir| transcript::exists(&dir));
+        if !readable || self.lacks_speech(&job.session) {
+            return Vec::new();
+        }
+        wanted.into_iter().filter(|(_, enabled)| *enabled).map(|(kind, _)| (kind, true)).collect()
+    }
+
+    fn skip(&self, job: &Job) -> bool {
+        matches!(job.kind, JobKind::Clean | JobKind::Summarize) && self.lacks_speech(&job.session)
     }
 }
 
@@ -129,7 +164,11 @@ pub fn run_until_idle(store: &JobStore, runner: &dyn Runner, stop: &AtomicBool) 
     store.requeue_stale(&lock)?;
     let mut processed = 0;
     while !stop.load(Ordering::Relaxed) {
-        let Some(job) = store.claim_next()? else { break };
+        let Some(mut job) = store.claim_next()? else { break };
+        if runner.skip(&job) {
+            store.finish(&mut job, JobState::Cancelled, None)?;
+            continue;
+        }
         run_one(store, runner, job, stop)?;
         processed += 1;
         store.prune_finished(KEEP_FINISHED)?;
@@ -205,6 +244,8 @@ fn run_one(store: &JobStore, runner: &dyn Runner, job: Job, stop: &AtomicBool) -
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
+    use audio_recorder_core::jobs::post_session_kinds;
+
     use super::*;
 
     struct Stub {
@@ -232,10 +273,14 @@ mod tests {
         }
     }
 
-    fn store(tag: &str) -> JobStore {
+    fn s_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("audio-recorder-worker-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        JobStore::at(dir)
+        dir
+    }
+
+    fn store(tag: &str) -> JobStore {
+        JobStore::at(s_dir(tag))
     }
 
     fn stub(fail: &'static str, hang: &'static str) -> Stub {
@@ -281,6 +326,167 @@ mod tests {
         );
         let jobs = s.list().unwrap();
         assert_eq!(jobs.iter().filter(|j| matches!(j.kind, JobKind::Summarize)).count(), 1);
+    }
+
+    #[test]
+    fn transcription_is_followed_by_cleanup_then_summary_as_configured() {
+        let s = store("chain");
+        let sessions = s_dir("chain-sessions");
+        let session = sessions.join("a");
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(
+            session.join(transcript::TRANSCRIPT_FILE),
+            r#"{ "version": 1, "created_at": "t", "model": "m", "language": null, "diarized": false, "sources": {}, "speakers": {},
+                "snippets": [ { "source": "input:mic", "speaker": null, "segment": "f", "start_ns": 0, "end_ns": 1, "text": "hi" } ] }"#,
+        )
+        .unwrap();
+        std::fs::write(session.join("manifest.json"), "{}").unwrap();
+        let (job, _) = s.enqueue(JobKind::Transcribe, "a", false).unwrap();
+        for (clean, summarize) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut config = ResolvedConfig::load_from(&[]).unwrap();
+            config.sessions_dir = sessions.clone();
+            config.cleanup.auto = clean;
+            config.summarization.auto = summarize;
+            let expected: Vec<_> = [(JobKind::Clean, clean), (JobKind::Summarize, summarize)]
+                .into_iter()
+                .filter(|(_, enabled)| *enabled)
+                .map(|(kind, _)| (kind, true))
+                .collect();
+            assert_eq!(JobRunner::new(&config).follow_ups(&job), expected);
+        }
+    }
+
+    struct PostSession {
+        runner: JobRunner,
+        ran: Mutex<Vec<JobKind>>,
+        transcribe: fn() -> Result<(), RunError>,
+    }
+
+    impl Runner for PostSession {
+        fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
+            self.ran.lock().unwrap().push(job.kind);
+            if job.kind == JobKind::Transcribe { (self.transcribe)() } else { Ok(()) }
+        }
+        fn follow_ups(&self, job: &Job) -> Vec<(JobKind, bool)> {
+            self.runner.follow_ups(job)
+        }
+        fn skip(&self, job: &Job) -> bool {
+            self.runner.skip(job)
+        }
+    }
+
+    fn post_session(tag: &str, text: Option<&str>, transcribe: fn() -> Result<(), RunError>) -> (JobStore, PostSession) {
+        let sessions = s_dir(&format!("{tag}-sessions"));
+        let session = sessions.join("a");
+        std::fs::create_dir_all(&session).unwrap();
+        if let Some(text) = text {
+            let snippets = if text.is_empty() {
+                String::new()
+            } else {
+                format!(r#"{{ "source": "input:mic", "speaker": null, "segment": "f", "start_ns": 0, "end_ns": 1, "text": "{text}" }}"#)
+            };
+            std::fs::write(
+                session.join(transcript::TRANSCRIPT_FILE),
+                format!(
+                    r#"{{ "version": 1, "created_at": "t", "model": "m", "language": null, "diarized": false, "sources": {{}}, "speakers": {{}}, "snippets": [{snippets}] }}"#
+                ),
+            )
+            .unwrap();
+        }
+        let mut config = ResolvedConfig::load_from(&[]).unwrap();
+        config.sessions_dir = sessions;
+        let store = store(tag);
+        for kind in post_session_kinds(&config) {
+            store.enqueue(kind, "a", false).unwrap();
+        }
+        (store, PostSession { runner: JobRunner::new(&config), ran: Mutex::new(Vec::new()), transcribe })
+    }
+
+    fn states(store: &JobStore) -> Vec<(JobKind, JobState)> {
+        store.list().unwrap().into_iter().map(|j| (j.kind, j.state)).collect()
+    }
+
+    #[test]
+    fn post_session_tasks_run_in_order_without_duplicates() {
+        let (s, runner) = post_session("post-ok", Some("hi"), || Ok(()));
+        assert_eq!(run_until_idle(&s, &runner, &AtomicBool::new(false)).unwrap(), Some(4));
+        assert_eq!(*runner.ran.lock().unwrap(), [JobKind::Transcribe, JobKind::Clean, JobKind::Summarize, JobKind::Compress]);
+        assert_eq!(s.list().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn without_a_transcript_the_text_tasks_are_cancelled_and_compression_runs() {
+        type Case = (&'static str, Option<&'static str>, fn() -> Result<(), RunError>, JobState);
+        let cases: [Case; 3] = [
+            ("post-failed", None, || Err(RunError::Failed("boom".into())), JobState::Failed),
+            ("post-cancelled", None, || Err(RunError::Cancelled), JobState::Cancelled),
+            ("post-silent", Some(""), || Ok(()), JobState::Done),
+        ];
+        for (tag, text, transcribe, outcome) in cases {
+            let (s, runner) = post_session(tag, text, transcribe);
+            assert_eq!(run_until_idle(&s, &runner, &AtomicBool::new(false)).unwrap(), Some(2), "{tag}");
+            assert_eq!(
+                states(&s),
+                [
+                    (JobKind::Transcribe, outcome),
+                    (JobKind::Clean, JobState::Cancelled),
+                    (JobKind::Summarize, JobState::Cancelled),
+                    (JobKind::Compress, JobState::Done),
+                ],
+                "{tag}"
+            );
+        }
+    }
+
+    #[test]
+    fn cancelling_a_queued_transcription_also_skips_the_text_tasks() {
+        let (s, runner) = post_session("post-cancel-queued", None, || Ok(()));
+        s.cancel(&s.list().unwrap()[0].id).unwrap();
+        assert_eq!(run_until_idle(&s, &runner, &AtomicBool::new(false)).unwrap(), Some(1));
+        assert_eq!(*runner.ran.lock().unwrap(), [JobKind::Compress]);
+        assert!(states(&s)[..3].iter().all(|(_, state)| *state == JobState::Cancelled));
+    }
+
+    #[test]
+    fn a_failed_retranscription_keeps_tasks_for_the_older_transcript() {
+        let (s, runner) = post_session("post-older", Some("hi"), || Err(RunError::Failed("boom".into())));
+        assert_eq!(run_until_idle(&s, &runner, &AtomicBool::new(false)).unwrap(), Some(4));
+        assert!(states(&s)[1..].iter().all(|(_, state)| *state == JobState::Done));
+    }
+
+    #[test]
+    fn stopping_the_worker_during_transcription_keeps_every_task_queued() {
+        let (s, runner) = post_session("post-stop", None, || {
+            std::thread::sleep(Duration::from_millis(500));
+            Err(RunError::Cancelled)
+        });
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while runner.ran.lock().unwrap().is_empty() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                stop.store(true, Ordering::Relaxed);
+            });
+            run_until_idle(&s, &runner, &stop).unwrap();
+        });
+        assert!(states(&s).iter().all(|(_, state)| *state == JobState::Queued));
+    }
+
+    #[test]
+    fn a_failed_cleanup_does_not_stop_the_summary() {
+        struct FailsCleanup;
+        impl Runner for FailsCleanup {
+            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
+                if job.kind == JobKind::Clean { Err(RunError::Failed("boom".into())) } else { Ok(()) }
+            }
+        }
+        let s = store("failed-clean");
+        s.enqueue(JobKind::Clean, "a", true).unwrap();
+        s.enqueue(JobKind::Summarize, "a", true).unwrap();
+        assert_eq!(run_until_idle(&s, &FailsCleanup, &AtomicBool::new(false)).unwrap(), Some(2));
+        let states: Vec<_> = s.list().unwrap().into_iter().map(|j| j.state).collect();
+        assert_eq!(states, [JobState::Failed, JobState::Done]);
     }
 
     #[test]

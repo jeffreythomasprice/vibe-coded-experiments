@@ -1,6 +1,8 @@
 mod atomic;
 pub mod audio_file;
 pub mod balance;
+pub mod chunk;
+pub mod cleanup;
 pub mod compress;
 pub mod config;
 pub mod device;
@@ -20,5 +22,7 @@ pub mod session;
 pub mod settings;
 pub mod summary;
 pub mod transcript;
+#[cfg(test)]
+mod testing;
 
 pub use config::{ConfigError, ResolvedConfig};

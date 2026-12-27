@@ -20,13 +20,14 @@ The GUI sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself (blank window on NVIDIA/X
 
 The binaries find the sherpa-onnx libraries next to themselves (`$ORIGIN`); copy `libsherpa-onnx-c-api.so` and `libonnxruntime.so` from `target/<profile>` when moving a binary.
 
-CLI subcommands: `config`, `devices`, `enable`, `disable`, `record`, `sessions`, `play`, `mixdown`, `transcribe`, `transcript`, `compress`, `delete-audio`, `tasks`, `models`.
+CLI subcommands: `config`, `devices`, `enable`, `disable`, `record`, `sessions`, `play`, `mixdown`, `transcribe`, `transcript`, `clean`, `summarize`, `summary`, `compress`, `delete-audio`, `tasks`, `models`.
 
-While recording, speech is transcribed live with a smaller model (`record --no-live` or `transcription.live.enabled = false` to turn off) and saved as `transcript.live.json`. When the recording stops, the whole session is transcribed again with the main model (`transcription.auto`) and that transcript replaces the live draft. Models download on first use, or run `models download`.
+While recording, speech is transcribed live with a smaller model (`record --no-live` or `transcription.live.enabled = false` to turn off) and saved as `transcript.live.json`. When the recording stops, background tasks run in order: transcribe, clean, summarize, compress. The whole session is transcribed again with the main model (`transcription.auto`) and that transcript replaces the live draft. Models download on first use, or run `models download`.
 
 ```
 audio-recorder transcribe latest [--replace]      # queue and run
 audio-recorder transcript latest --source --speaker --timestamps [--json] [-o file]
+audio-recorder clean latest [--replace]           # LLM fixes mis-heard words (also runs after each transcription; `transcript --raw` shows the original)
 audio-recorder summarize latest [--replace]       # LLM summary of the transcript (also runs after each transcription)
 audio-recorder summary latest [-o file]
 audio-recorder compress latest                    # make the Opus copy (also runs automatically)

@@ -7,7 +7,7 @@
   "properties": {
     "version": { "type": "integer", "const": 1 },
     "id": { "type": "string" },
-    "kind": { "type": "string", "enum": ["transcribe", "compress", "summarize"] },
+    "kind": { "type": "string", "enum": ["transcribe", "compress", "summarize", "clean"] },
     "session": { "type": "string" },
     "replace": { "type": "boolean" },
     "state": { "type": "string", "enum": ["queued", "running", "done", "failed", "cancelled"] },

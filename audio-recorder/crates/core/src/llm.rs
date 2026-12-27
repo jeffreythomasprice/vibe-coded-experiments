@@ -40,6 +40,8 @@ pub enum LlmError {
     EmptyResponse { provider: &'static str, model: String },
     #[error("{provider} model {model} declined to process this content")]
     Refused { provider: &'static str, model: String },
+    #[error("{provider} rejected the prompt as too long: {body}")]
+    PromptRejected { provider: &'static str, body: String },
     #[error("the {provider} response was cut off at the output limit of {max_tokens} tokens; raise llm.max_output_tokens")]
     Truncated { provider: &'static str, max_tokens: u32 },
     #[error("the prompt (about {estimated_tokens} tokens) does not fit the {num_ctx} token context; raise llm.ollama.num_ctx or the Ollama server's OLLAMA_CONTEXT_LENGTH")]
@@ -52,9 +54,21 @@ pub enum LlmError {
     Cancelled,
 }
 
+impl LlmError {
+    /// Whether sending less text could succeed.
+    pub fn is_prompt_too_long(&self) -> bool {
+        matches!(self, Self::PromptRejected { .. } | Self::PromptTooLarge { .. } | Self::PromptTruncated { .. })
+    }
+}
+
+/// Tokenizers split digits and punctuation far more finely than words, which matters for
+/// timestamped transcripts.
+pub(crate) fn quarter_tokens(c: char) -> u64 {
+    if c.is_ascii_alphabetic() || c.is_ascii_whitespace() { 1 } else { 4 }
+}
+
 pub fn estimate_tokens(text: &str) -> u32 {
-    let (ascii, other) = text.chars().fold((0u64, 0u64), |(a, o), c| if c.is_ascii() { (a + 1, o) } else { (a, o + 1) });
-    (ascii.div_ceil(4) + other).min(u32::MAX as u64) as u32
+    text.chars().map(quarter_tokens).sum::<u64>().div_ceil(4).min(u32::MAX as u64) as u32
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +95,10 @@ pub fn context_window(settings: &LlmSettings, cancel: &AtomicBool) -> Result<Con
 pub fn input_budget(settings: &LlmSettings, window: ContextWindow) -> u32 {
     match settings.provider {
         LlmProvider::Anthropic => window.tokens,
-        LlmProvider::Ollama => window.tokens.saturating_sub(settings.max_output_tokens).saturating_sub(512).max(1024),
+        LlmProvider::Ollama => {
+            let reserved = settings.max_output_tokens.min((window.tokens / 4).max(1024));
+            window.tokens.saturating_sub(reserved).saturating_sub(512)
+        }
     }
 }
 
@@ -170,6 +187,10 @@ fn status_error(provider: &'static str, url: &str, reply: Reply) -> LlmError {
         let cut = (0..=ERROR_BODY_LIMIT).rev().find(|&i| body.is_char_boundary(i)).unwrap_or(0);
         body.truncate(cut);
         body.push('…');
+    }
+    const TOO_LONG: [&str; 3] = ["context length", "context size", "prompt is too long"];
+    if reply.status == 400 && TOO_LONG.iter().any(|phrase| reply.body.to_ascii_lowercase().contains(phrase)) {
+        return LlmError::PromptRejected { provider, body };
     }
     LlmError::Status { provider, url: url.to_string(), status: reply.status, body }
 }
@@ -313,11 +334,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_estimate_counts_non_ascii_per_char() {
+    fn token_estimate_counts_digits_and_punctuation_per_char() {
         assert_eq!(estimate_tokens(""), 0);
         assert_eq!(estimate_tokens("abcdefgh"), 2);
         assert_eq!(estimate_tokens("abcde"), 2);
         assert_eq!(estimate_tokens("日本語"), 3);
+        assert_eq!(estimate_tokens("[00:12:34]"), 10);
     }
 
     #[test]
@@ -335,10 +357,21 @@ mod tests {
         settings.max_output_tokens = 8000;
         let window = |tokens| ContextWindow { tokens, num_ctx: None };
         assert_eq!(input_budget(&settings, window(32768)), 32768 - 8000 - 512);
-        assert_eq!(input_budget(&settings, window(2048)), 1024);
+        assert_eq!(input_budget(&settings, window(8192)), 8192 - 2048 - 512);
+        assert_eq!(input_budget(&settings, window(4096)), 4096 - 1024 - 512);
+        assert_eq!(input_budget(&settings, window(2048)), 512);
         settings.provider = LlmProvider::Anthropic;
         let window = context_window(&settings, &AtomicBool::new(false)).unwrap();
         assert_eq!(input_budget(&settings, window), ANTHROPIC_CONTEXT);
+    }
+
+    #[test]
+    fn overlong_prompts_are_told_apart_from_other_errors() {
+        let error = |status, body: &str| status_error("ollama", "u", Reply { status, body: body.into() });
+        assert!(error(400, "the prompt is longer than the context length currently available").is_prompt_too_long());
+        assert!(error(400, "prompt is too long: 9 tokens > 8 maximum").is_prompt_too_long());
+        assert!(!error(400, "invalid model name").is_prompt_too_long());
+        assert!(!error(500, "context length").is_prompt_too_long());
     }
 
     #[test]

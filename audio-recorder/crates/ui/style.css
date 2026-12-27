@@ -140,6 +140,7 @@ button, input { font: inherit; }
 .chip { font-size: 11px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .chip.speaker { color: var(--accent); border-color: var(--accent); }
 .snip-text { flex: 1 1 auto; min-width: 12ch; }
+.snip-text.corrected { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: help; }
 .tag-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 
 .live { margin: 10px 20px 0; }

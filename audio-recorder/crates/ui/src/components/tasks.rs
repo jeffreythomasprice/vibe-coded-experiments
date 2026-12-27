@@ -1,6 +1,7 @@
 use audio_recorder_schema::ipc::{Empty, JobDto, JobDtoKind, JobDtoState, JobIdArgs, NoArgs};
 use leptos::prelude::*;
 
+use crate::fmt;
 use crate::store::{Store, job_active, refresh_jobs, run};
 
 fn state_label(state: JobDtoState) -> &'static str {
@@ -17,6 +18,7 @@ fn kind_label(job: &JobDto) -> String {
     match job.kind {
         JobDtoKind::Transcribe => format!("Transcription{}", if job.replace { " (replacing)" } else { "" }),
         JobDtoKind::Compress => "Track compression".to_string(),
+        JobDtoKind::Clean => format!("Transcript cleanup{}", if job.replace { " (replacing)" } else { "" }),
         JobDtoKind::Summarize => format!("Summary{}", if job.replace { " (replacing)" } else { "" }),
     }
 }
@@ -53,7 +55,7 @@ pub fn Tasks(store: Store) -> impl IntoView {
                 {move || {
                     let jobs = ordered(store.jobs.get());
                     if jobs.is_empty() {
-                        view! { <li class="empty">"No background tasks. Transcription, summaries and track compression start automatically when a recording stops."</li> }
+                        view! { <li class="empty">"No background tasks. Transcription, cleanup, summaries and track compression start automatically when a recording stops."</li> }
                             .into_any()
                     } else {
                         jobs.into_iter().map(|j| view! { <TaskRow store=store job=j /> }).collect_view().into_any()
@@ -79,7 +81,7 @@ fn TaskRow(store: Store, job: JobDto) -> impl IntoView {
         <li class="task">
             <div class="task-row">
                 <span class="task-name">
-                    <span class="when">{job.session.clone()}</span>
+                    <span class="when">{fmt::session_time(&job.session)}</span>
                     <span class="meta">{kind_label(&job)}</span>
                 </span>
                 <span class="badge" class:rec=job.state == JobDtoState::Failed class:auto=job.state == JobDtoState::Running>

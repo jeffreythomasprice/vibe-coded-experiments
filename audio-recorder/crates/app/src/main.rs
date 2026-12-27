@@ -14,7 +14,7 @@ use std::{
 use audio_recorder_core::{
     ConfigError,
     balance, ResolvedConfig,
-    jobs::JobStore,
+    jobs::{JobStore, post_session_kinds},
     logging, paths,
     playback::Playback,
     session::{Recorder, RecorderError, RecorderEvent},
@@ -22,7 +22,6 @@ use audio_recorder_core::{
 };
 use audio_recorder_schema::{
     ipc::{ConfirmQuitDto, JobList, MixChangedDto, SessionState},
-    jobs::JobKind,
 };
 use audio_recorder_transcribe::{
     live::LiveTranscriber,
@@ -137,15 +136,8 @@ pub fn kick_worker(app: &AppHandle) {
 fn enqueue_post_session_jobs(app: &AppHandle, dir: &Path) {
     let state = app.state::<AppState>();
     let name = dto::session_name(dir);
-    let wanted = [
-        (JobKind::Transcribe, state.config.transcription.auto),
-        (JobKind::Compress, state.config.compression.auto),
-    ];
     let mut queued = false;
-    for (kind, enabled) in wanted {
-        if !enabled {
-            continue;
-        }
+    for kind in post_session_kinds(&state.config) {
         match state.jobs.enqueue(kind, &name, false) {
             Ok(_) => queued = true,
             Err(e) => tracing::error!("could not queue {kind} for {}: {e}", dir.display()),
@@ -410,6 +402,7 @@ fn main() {
             commands::enqueue_compression,
             commands::delete_audio,
             commands::enqueue_summary,
+            commands::enqueue_cleanup,
             commands::get_summary,
             commands::cancel_job,
             commands::clear_finished_jobs,
