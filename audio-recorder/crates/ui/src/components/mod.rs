@@ -1,6 +1,7 @@
 pub mod confirm;
 pub mod controls;
 pub mod devices;
+pub mod export;
 pub mod live_transcript;
 pub mod menubar;
 pub mod player;

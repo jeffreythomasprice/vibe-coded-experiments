@@ -14,6 +14,7 @@ use crate::{
     config::CompressionSettings,
     flac_writer::{FLAC_BLOCK, FLAC_FLOAT_BITS, FlacWriteError, FlacWriter, f32_to_24},
     mix::{self, MixError},
+    mixdown::MixdownError,
     resample::StreamResampler,
     session::manifest::{self, ManifestError},
     transcript::{self, TranscriptError},
@@ -44,6 +45,8 @@ pub enum CompressError {
     Io { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Flac(#[from] FlacWriteError),
+    #[error(transparent)]
+    Mixdown(#[from] MixdownError),
     #[error("Opus encoding of {} failed: {source}", path.display())]
     Opus { path: PathBuf, source: opus::Error },
     #[error("unsupported WAV format in {}: {detail}", path.display())]
@@ -90,11 +93,11 @@ fn is_lossless(file: &str) -> bool {
     matches!(Format::of(Path::new(file)), Some(Format::Wav | Format::Flac))
 }
 
-fn lossless_file<'a>(dir: &Path, seg: &'a Segment) -> Option<&'a str> {
+pub(crate) fn lossless_file<'a>(dir: &Path, seg: &'a Segment) -> Option<&'a str> {
     Some(seg.file.as_str()).filter(|f| is_lossless(f) && dir.join(f).is_file())
 }
 
-fn compressed_file<'a>(dir: &Path, seg: &'a Segment) -> Option<&'a str> {
+pub(crate) fn compressed_file<'a>(dir: &Path, seg: &'a Segment) -> Option<&'a str> {
     let own = (!is_lossless(&seg.file)).then_some(seg.file.as_str());
     seg.compressed_file.as_deref().or(own).filter(|f| dir.join(f).is_file())
 }
@@ -130,7 +133,7 @@ pub fn audio_state(dir: &Path, manifest: &Manifest) -> SessionAudio {
     audio
 }
 
-trait F32Source {
+pub(crate) trait F32Source {
     fn frames(&self) -> u64;
     fn channels(&self) -> usize;
     fn read_f32(&mut self, frames: usize, out: &mut Vec<f32>) -> Result<usize, CompressError>;
@@ -247,15 +250,15 @@ fn opus_frames(frames: u64, rate: u32) -> u64 {
     (frames as u128 * OPUS_RATE as u128 / rate as u128) as u64
 }
 
-struct Tick<'a> {
-    progress: &'a dyn Fn(f32),
-    cancel: &'a AtomicBool,
-    done: u64,
-    total: u64,
+pub(crate) struct Tick<'a> {
+    pub(crate) progress: &'a dyn Fn(f32),
+    pub(crate) cancel: &'a AtomicBool,
+    pub(crate) done: u64,
+    pub(crate) total: u64,
 }
 
 impl Tick<'_> {
-    fn advance(&mut self, frames: u64) -> Result<(), CompressError> {
+    pub(crate) fn advance(&mut self, frames: u64) -> Result<(), CompressError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(CompressError::Cancelled);
         }
@@ -366,7 +369,7 @@ fn opus_tags() -> Vec<u8> {
     v
 }
 
-fn encode_opus(src: &mut dyn F32Source, dst: &Path, bitrate_kbps: u32, tick: &mut Tick) -> Result<(), CompressError> {
+pub(crate) fn encode_opus(src: &mut dyn F32Source, dst: &Path, bitrate_kbps: u32, tick: &mut Tick) -> Result<(), CompressError> {
     let opus_err = |source| CompressError::Opus { path: dst.to_path_buf(), source };
     let channels = src.channels();
     let layout = if channels == 1 { opus::Channels::Mono } else { opus::Channels::Stereo };
@@ -435,7 +438,7 @@ fn verify_lossless(src_path: &Path, encoded: &Path) -> Result<(), CompressError>
     }
 }
 
-fn verify_opus(encoded: &Path, frames: u64) -> Result<(), CompressError> {
+pub(crate) fn verify_opus(encoded: &Path, frames: u64) -> Result<(), CompressError> {
     let mut decoded = SegmentReader::open(encoded)?;
     let mut block = Vec::new();
     let mut seen = 0u64;

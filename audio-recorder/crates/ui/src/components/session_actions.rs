@@ -116,6 +116,14 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
         }
     }
 
+    if readable {
+        let session = s.clone();
+        items.push(item(open, "Export\u{2026}".into(), false, move || {
+            store.export_progress.set(None);
+            store.export.set(Some(session.clone()));
+        }));
+    }
+
     if !items.is_empty() {
         items.push(view! { <div class="menu-separator" role="separator"></div> }.into_any());
     }

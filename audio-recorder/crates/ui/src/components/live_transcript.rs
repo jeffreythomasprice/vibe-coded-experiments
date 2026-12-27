@@ -43,7 +43,7 @@ pub fn LiveTranscript(store: Store) -> impl IntoView {
                         .map(|(_, source, text)| {
                             view! {
                                 <li class="snippet partial">
-                                    <span class="chip">{source}</span>
+                                    <span class="chip" class:hidden=move || !store.tag_source.get()>{source}</span>
                                     <span class="snip-text">{text}</span>
                                 </li>
                             }

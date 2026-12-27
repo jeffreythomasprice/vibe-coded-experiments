@@ -8,6 +8,7 @@ pub mod compress;
 pub mod config;
 pub mod device;
 pub mod device_state;
+pub mod export;
 pub mod flac_writer;
 pub mod jobs;
 pub mod library;

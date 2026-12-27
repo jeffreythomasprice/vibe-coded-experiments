@@ -5,6 +5,7 @@ use audio_recorder_core::{
     cleanup::{self, CleanupError},
     compress::{self, CompressError},
     device::DeviceKey,
+    export::ExportError,
     jobs::JobError,
     library::{self, LibraryError},
     mix::{self, MixError},
@@ -79,6 +80,12 @@ pub enum CommandError {
     Key(#[from] audio_recorder_core::device::ParseKeyError),
     #[error("a recording is in progress; stop it first")]
     RecordingActive,
+    #[error(transparent)]
+    Export(#[from] ExportError),
+    #[error("another export is already running")]
+    ExportRunning,
+    #[error("{0} is being exported; wait for that or cancel it")]
+    Exporting(String),
 }
 
 impl CommandError {
@@ -102,17 +109,18 @@ impl CommandError {
             CommandError::Summary(_) | CommandError::NoSummary(_) | CommandError::AlreadySummarized(_) => IpcErrorKind::Summarization,
             CommandError::Cleanup(_) | CommandError::AlreadyCleaned(_) => IpcErrorKind::Cleanup,
             CommandError::Playback(_) | CommandError::RecordingActive => IpcErrorKind::Playback,
+            CommandError::Export(_) | CommandError::ExportRunning | CommandError::Exporting(_) => IpcErrorKind::Export,
         };
         IpcError { kind, message: self.to_string() }
     }
 }
 
-fn fail(e: CommandError) -> Value {
+pub fn fail(e: CommandError) -> Value {
     let ipc = e.to_ipc();
     to_value(&ipc).unwrap_or(Value::String(ipc.message))
 }
 
-fn handle<A: Schema, R: Schema>(raw: Value, f: impl FnOnce(A) -> Result<R, CommandError>) -> Result<Value, Value> {
+pub fn handle<A: Schema, R: Schema>(raw: Value, f: impl FnOnce(A) -> Result<R, CommandError>) -> Result<Value, Value> {
     let run = || -> Result<Value, CommandError> {
         let args: A = from_value(raw)?;
         Ok(to_value(&f(args)?)?)
@@ -278,6 +286,9 @@ pub fn delete_session(args: Value, state: State<'_, AppState>) -> Result<Value, 
         if active.is_some_and(|s| dto::session_name(&s.dir) == a.name) {
             return Err(CommandError::RecordingActive);
         }
+        if state.exports.is_exporting(&a.name) {
+            return Err(CommandError::Exporting(a.name));
+        }
         if state.playback.state().session.as_deref().map(dto::session_name).as_deref() == Some(a.name.as_str()) {
             state.playback.stop();
         }
@@ -386,6 +397,9 @@ pub fn delete_audio(args: Value, state: State<'_, AppState>) -> Result<Value, Va
         }
         if state.jobs.has_active_audio_job(&a.name)? {
             return Err(CommandError::AudioBusy(a.name));
+        }
+        if state.exports.is_exporting(&a.name) {
+            return Err(CommandError::Exporting(a.name));
         }
         if state.playback.state().session.as_deref().map(dto::session_name).as_deref() == Some(a.name.as_str()) {
             state.playback.stop();

@@ -6,7 +6,7 @@ use audio_recorder_schema::{
     config::Config,
     device_state::DeviceStateFile,
     from_json_str,
-    ipc::{DeleteAudioArgs, IpcError, LiveTranscriptEventDto, PlayArgs, RecorderEventDto},
+    ipc::{DeleteAudioArgs, ExportSessionArgs, IpcError, LiveTranscriptEventDto, PlayArgs, RecorderEventDto},
     manifest::Manifest,
     mix::MixSettings,
     settings::Settings,
@@ -92,6 +92,11 @@ fn ipc_event_fixtures() {
 #[test]
 fn ipc_live_event_fixtures() {
     check_fixtures::<LiveTranscriptEventDto>("ipc-live");
+}
+
+#[test]
+fn ipc_export_fixtures() {
+    check_fixtures::<ExportSessionArgs>("ipc-export");
 }
 
 #[test]

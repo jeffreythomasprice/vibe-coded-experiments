@@ -103,6 +103,16 @@ button, input { font: inherit; }
 .dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 20px; width: min(420px, calc(100vw - 32px)); }
 .dialog p { color: var(--muted); margin: 10px 0 18px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog.export { max-height: calc(100vh - 32px); overflow-y: auto; }
+.export fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.export legend { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; padding: 0; margin-top: 14px; }
+.export label { display: flex; align-items: center; gap: 8px; padding: 2px 0; cursor: pointer; }
+.export fieldset:disabled label { cursor: default; opacity: 0.5; }
+.export .row { display: flex; gap: 18px; }
+.export .note { color: var(--muted); font-size: 13px; margin: 2px 0; }
+.export .path { overflow-wrap: anywhere; user-select: text; }
+.export .dialog-actions { margin-top: 18px; }
+.export .summary-error { margin-top: 12px; }
 
 .tabs { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--border); }
 .tab { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--muted); border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 6px 16px; cursor: pointer; }

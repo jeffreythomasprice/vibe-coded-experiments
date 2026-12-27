@@ -1,30 +1,10 @@
 in flight:
 
-fixing summary timestamps
-
 
 todo:
 
-test summary
-
-
-we should have an export command in the actions menu
-
-this should present a modal dialog with some options:
-- which of the uncompressed or compressed audio to include, or both
-	- default should be compressed only if available, uncompressed only otherwise
-- whether to include the raw tracks or mixed audio or both
-	- when outputting mixed audio, this means you get only one audio track, either flac or opus that contains all the original sources
-	- default should be mixed only, so that means default is exactly one opus track
-- which of transcripts to include, or both
-- on the transcripts, which of these to include: time, source, speaker
-	- default should be time and speaker
-- whether to include the sumamry
-	- default yes
-
-if any of those items are unavailable (e.g. no summary exists, or no transcript exists) we should present a warning to that effect on the dialog isntead of any controls about that item, but still allow the export, just omitting that item
-
-we should change the transcript options on the main UI to match, i.e. do not show source by default
+pre-mix the audio for compressed audio into a single file after making compressed audio, suitable for use in the export task
+this should be what we do as part of the normal process for making compressed audio
 
 
 link multiple sessions together, plus extra notes files, to get better summaries

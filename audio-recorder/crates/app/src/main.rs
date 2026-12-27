@@ -1,5 +1,6 @@
 mod commands;
 mod dto;
+mod export;
 
 use std::{
     collections::HashSet,
@@ -43,6 +44,7 @@ const EVENT_PLAYER: &str = "player://state";
 const EVENT_MIX: &str = "mix://changed";
 const EVENT_LIVE: &str = "live://transcript";
 const EVENT_JOBS: &str = "jobs://changed";
+const EVENT_EXPORT: &str = "export://progress";
 const EVENT_CONFIRM_QUIT: &str = "app://confirm-quit";
 const QUIT_WORKER_WAIT: Duration = Duration::from_secs(8);
 const ICON_IDLE: &[u8] = include_bytes!("../icons/tray-idle.png");
@@ -56,6 +58,7 @@ pub struct AppState {
     pub jobs: JobStore,
     live: Option<LiveTranscriber>,
     live_session: Mutex<String>,
+    pub exports: export::ExportSlot,
     worker_stop: Arc<AtomicBool>,
     worker_active: AtomicBool,
     balancing: Mutex<HashSet<PathBuf>>,
@@ -168,8 +171,9 @@ fn quit(app: &AppHandle) {
     }
     state.playback.stop();
     state.worker_stop.store(true, Ordering::Relaxed);
+    state.exports.cancel();
     let deadline = Instant::now() + QUIT_WORKER_WAIT;
-    while state.worker_active.load(Ordering::Acquire) && Instant::now() < deadline {
+    while (state.worker_active.load(Ordering::Acquire) || state.exports.is_writing()) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
     }
     app.exit(0);
@@ -346,6 +350,7 @@ fn setup(app: &mut tauri::App) -> Result<(), StartupError> {
         jobs: JobStore::open_default().map_err(StartupError::Jobs)?,
         live,
         live_session: Mutex::new(String::new()),
+        exports: export::ExportSlot::default(),
         worker_stop: Arc::new(AtomicBool::new(false)),
         worker_active: AtomicBool::new(false),
         balancing: Mutex::new(HashSet::new()),
@@ -374,6 +379,7 @@ fn main() -> ExitCode {
     }
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| setup(app).map_err(Into::into))
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -415,6 +421,8 @@ fn main() -> ExitCode {
             commands::get_transcript,
             commands::render_transcript,
             commands::quit_app,
+            export::export_session,
+            export::cancel_export,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

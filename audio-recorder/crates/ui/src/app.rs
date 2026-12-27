@@ -1,9 +1,9 @@
-use audio_recorder_schema::ipc::{ConfirmQuitDto, JobList, LiveTranscriptEventDto, MixChangedDto, PlaybackStateDto, RecorderEventDto, SessionState};
+use audio_recorder_schema::ipc::{ConfirmQuitDto, ExportProgressDto, JobList, LiveTranscriptEventDto, MixChangedDto, PlaybackStateDto, RecorderEventDto, SessionState};
 use leptos::prelude::*;
 
 use crate::{
     components::{
-        confirm::ConfirmHost, controls::Controls, devices::Devices, live_transcript::LiveTranscript, menubar::MenuBar, player::PlayerBar, sessions::Sessions, tasks::Tasks,
+        confirm::ConfirmHost, controls::Controls, devices::Devices, export::ExportHost, live_transcript::LiveTranscript, menubar::MenuBar, player::PlayerBar, sessions::Sessions, tasks::Tasks,
         theme_picker::ThemePicker,
     },
     ipc,
@@ -27,6 +27,7 @@ pub fn App() -> impl IntoView {
     ipc::listen_event::<PlaybackStateDto>("player://state", move |state| store.playback.set(state));
     ipc::listen_event::<MixChangedDto>("mix://changed", move |ev| store.mix_event.set(Some((ev.name, ev.mix))));
     ipc::listen_event::<JobList>("jobs://changed", move |l| apply_jobs(store, l.jobs));
+    ipc::listen_event::<ExportProgressDto>("export://progress", move |p| store.export_progress.set(Some(p)));
     ipc::listen_event::<ConfirmQuitDto>("app://confirm-quit", move |q| {
         store.confirm.set(Some(Confirm {
             title: "Quit while tasks are running?".into(),
@@ -105,6 +106,7 @@ pub fn App() -> impl IntoView {
             Tab::Tasks => view! { <main class="single"><Tasks store=store /></main> }.into_any(),
         }}
         <PlayerBar store=store />
+        <ExportHost store=store />
         <ConfirmHost store=store />
     }
 }
