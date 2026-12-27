@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
+    process::Command,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -10,22 +11,26 @@ use std::{
 };
 
 use audio_recorder_core::{
-    config::TranscriptionSettings,
+    config::{LlmSettings, TranscriptionSettings},
     device::{DeviceKey, Direction},
+    llm,
     resample::StreamResampler,
     session::{LiveAudio, manifest},
     transcript::{self, TRANSCRIPT_VERSION, TranscriptError},
 };
-use audio_recorder_schema::transcript::{Snippet, Transcript, TranscriptSource, TranscriptSourceDirection};
+use audio_recorder_schema::{
+    transcript::{Snippet, Transcript, TranscriptSource, TranscriptSourceDirection},
+    worker::{WorkerEvent, WorkerRequest},
+};
 use crossbeam_channel::{Receiver, Sender, select};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-use whisper_rs::WhisperState;
 
 use crate::{
     assemble::{DeviceInput, Word, assemble},
     audio::{DeviceAudio, RATE, SegmentSpan},
+    child::{self, ChildError, WorkerProcess},
     models::{self, ModelError},
-    whisper::{Decoding, Whisper, WhisperFailure},
+    whisper::WhisperFailure,
 };
 
 const SAMPLE_RATE: usize = RATE as usize;
@@ -57,6 +62,23 @@ pub enum LiveError {
     Unavailable(String),
     #[error("live transcriber is not running")]
     Gone,
+    #[error(transparent)]
+    Child(ChildError),
+}
+
+impl From<ChildError> for LiveError {
+    fn from(e: ChildError) -> Self {
+        match e {
+            ChildError::Cancelled => Self::Whisper(WhisperFailure::Cancelled),
+            other => Self::Child(other),
+        }
+    }
+}
+
+impl LiveError {
+    fn engine_lost(&self) -> bool {
+        matches!(self, Self::Child(ChildError::Died { .. } | ChildError::Spawn(_) | ChildError::Protocol(_)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,20 +101,69 @@ pub(crate) trait Engine {
     fn decode(&mut self, samples: &[f32]) -> Result<Vec<Word>, LiveError>;
 }
 
-struct WhisperEngine {
-    whisper: Whisper,
-    state: WhisperState,
+struct RemoteEngine {
+    process: WorkerProcess,
     cancel: Arc<AtomicBool>,
 }
 
-impl Engine for WhisperEngine {
+impl RemoteEngine {
+    fn start(command: Command, settings: &TranscriptionSettings, cancel: Arc<AtomicBool>) -> Result<Self, ChildError> {
+        let request = WorkerRequest::LoadLive { settings: child::settings_dto(settings)? };
+        let mut process = WorkerProcess::spawn(command)?;
+        process.send(&request, &[])?;
+        match process.recv(&cancel)? {
+            WorkerEvent::Ready => Ok(Self { process, cancel }),
+            other => Err(ChildError::Protocol(format!("{other:?}"))),
+        }
+    }
+
+    fn request(&mut self, request: WorkerRequest, samples: &[f32]) -> Result<WorkerEvent, ChildError> {
+        self.process.send(&request, samples)?;
+        self.process.recv(&self.cancel)
+    }
+}
+
+impl Engine for RemoteEngine {
     fn regions(&mut self, samples: &[f32]) -> Result<Vec<(usize, usize)>, LiveError> {
-        Ok(self.whisper.regions(samples)?)
+        match self.request(WorkerRequest::Regions { samples: samples.len() as u64 }, samples)? {
+            WorkerEvent::Regions { regions } => Ok(regions
+                .into_iter()
+                .map(|r| ((r.start as usize).min(samples.len()), (r.end as usize).min(samples.len())))
+                .collect()),
+            other => Err(ChildError::Protocol(format!("{other:?}")).into()),
+        }
     }
 
     fn decode(&mut self, samples: &[f32]) -> Result<Vec<Word>, LiveError> {
-        Ok(self.whisper.decode(&mut self.state, samples, Decoding::Greedy, None, &self.cancel)?)
+        match self.request(WorkerRequest::Decode { samples: samples.len() as u64 }, samples)? {
+            WorkerEvent::Words { words } => {
+                Ok(words.into_iter().map(|w| Word { start_s: w.start_s, end_s: w.end_s, text: w.text }).collect())
+            }
+            other => Err(ChildError::Protocol(format!("{other:?}")).into()),
+        }
     }
+}
+
+type Loader = Box<dyn FnMut() -> Result<Box<dyn Engine>, LiveError> + Send>;
+
+/// Ollama is only asked to give up its model when there is no room otherwise, so that a running
+/// summary is left alone when both fit.
+fn remote_loader(settings: TranscriptionSettings, llm: LlmSettings, cancel: Arc<AtomicBool>) -> Loader {
+    Box::new(move || {
+        let start = || RemoteEngine::start(child::worker_command(), &settings, cancel.clone());
+        let engine = match start() {
+            Err(error @ ChildError::Memory(_)) => match llm::unload_ollama(&llm, &cancel) {
+                Ok(true) => start()?,
+                Ok(false) => return Err(error.into()),
+                Err(e) => {
+                    tracing::warn!("could not free the GPU memory held by ollama: {e}");
+                    return Err(error.into());
+                }
+            },
+            other => other?,
+        };
+        Ok(Box::new(engine))
+    })
 }
 
 #[derive(Debug)]
@@ -188,6 +259,7 @@ impl Tracker {
         let words = match engine.decode(&self.buf[from..to]) {
             Ok(words) => words,
             Err(LiveError::Whisper(WhisperFailure::Cancelled)) => return Err(WhisperFailure::Cancelled.into()),
+            Err(e) if e.engine_lost() => return Err(e),
             Err(e) => {
                 tracing::warn!("live decode failed: {e}");
                 Vec::new()
@@ -202,17 +274,29 @@ impl Tracker {
         Ok(assemble(&[input]).0)
     }
 
-    fn step(&mut self, engine: &mut dyn Engine, final_: bool, partials: bool, now: Instant) -> Result<Vec<Out>, LiveError> {
-        let mut out = Vec::new();
+    /// Appends to `out` even when it fails, since that audio is already consumed. If the engine is
+    /// lost the rest stays buffered for its replacement.
+    fn step(
+        &mut self,
+        engine: &mut dyn Engine,
+        final_: bool,
+        partials: bool,
+        now: Instant,
+        out: &mut Vec<Out>,
+    ) -> Result<(), LiveError> {
         if !final_ && (!self.dirty || self.buf.len() < MIN_VAD) {
-            return Ok(out);
+            return Ok(());
         }
         self.dirty = false;
         while !self.buf.is_empty() {
             let regions = match engine.regions(&self.buf) {
                 Ok(r) => r,
                 Err(e) => {
-                    self.buf.clear();
+                    if e.engine_lost() {
+                        self.dirty = true;
+                    } else {
+                        self.buf.clear();
+                    }
                     return Err(e);
                 }
             };
@@ -241,7 +325,7 @@ impl Tracker {
                 }
                 break;
             };
-            let snippets = self.commit(engine, a, end)?;
+            let snippets = self.commit(engine, a, end).inspect_err(|e| self.dirty |= e.engine_lost())?;
             self.consume(end);
             if self.partial_shown {
                 self.partial_shown = false;
@@ -253,7 +337,7 @@ impl Tracker {
         if final_ {
             self.buf.clear();
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -310,10 +394,20 @@ pub struct LiveTranscriber {
 }
 
 impl LiveTranscriber {
-    pub fn spawn(settings: TranscriptionSettings, audio: Receiver<LiveAudio>) -> Self {
+    pub fn spawn(settings: TranscriptionSettings, llm: LlmSettings, audio: Receiver<LiveAudio>) -> Self {
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let load = remote_loader(settings.clone(), llm, shutdown.clone());
+        Self::with_loader(settings, audio, shutdown, load)
+    }
+
+    fn with_loader(
+        settings: TranscriptionSettings,
+        audio: Receiver<LiveAudio>,
+        shutdown: Arc<AtomicBool>,
+        load: Loader,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded();
         let (event_tx, event_rx) = crossbeam_channel::unbounded();
-        let shutdown = Arc::new(AtomicBool::new(false));
         let flag = shutdown.clone();
         let audio = forward(audio);
         let join = std::thread::Builder::new()
@@ -323,7 +417,9 @@ impl LiveTranscriber {
                     settings,
                     audio,
                     events: event_tx,
+                    load,
                     engine: None,
+                    restarted: false,
                     loader: None,
                     load_failed: None,
                     shutdown: flag,
@@ -379,7 +475,9 @@ struct Worker {
     settings: TranscriptionSettings,
     audio: Backlog,
     events: Sender<LiveEvent>,
+    load: Loader,
     engine: Option<Box<dyn Engine>>,
+    restarted: bool,
     loader: Option<Receiver<Result<(), ModelError>>>,
     load_failed: Option<String>,
     shutdown: Arc<AtomicBool>,
@@ -446,6 +544,7 @@ impl Worker {
             speakers: HashMap::new(),
             snippets: Vec::new(),
         };
+        self.restarted = false;
         self.session = Some(Session { dir, transcript, trackers: HashMap::new(), closing: Vec::new(), descriptions: HashMap::new() });
         if self.engine.is_some() {
             self.status(LiveStatus::Ready);
@@ -515,17 +614,39 @@ impl Worker {
 
     fn load_engine(&mut self) {
         self.status(LiveStatus::Loading);
-        let s = &self.settings;
-        let loaded = Whisper::load(&s.live.whisper_model.path, &s.vad_model.path, &s.language, s.gpu).and_then(|whisper| {
-            let state = whisper.new_state()?;
-            Ok(WhisperEngine { whisper, state, cancel: self.shutdown.clone() })
-        });
-        match loaded {
+        match (self.load)() {
             Ok(engine) => {
-                self.engine = Some(Box::new(engine));
+                self.engine = Some(engine);
                 self.status(LiveStatus::Ready);
             }
             Err(e) => self.fail_load(e.to_string()),
+        }
+    }
+
+    /// Replaces a dead engine, once per recording.
+    fn recover(&mut self, error: LiveError) -> Result<(), LiveError> {
+        self.engine = None;
+        if self.shutdown.load(Ordering::Relaxed) {
+            return Err(error);
+        }
+        if std::mem::replace(&mut self.restarted, true) {
+            self.fail_load(error.to_string());
+            return Err(LiveError::Unavailable(error.to_string()));
+        }
+        tracing::warn!("{error}; restarting live transcription");
+        self.load_engine();
+        match &self.load_failed {
+            Some(message) => Err(LiveError::Unavailable(message.clone())),
+            None => Ok(()),
+        }
+    }
+
+    fn steps(&mut self, all_final: bool) -> Result<(), LiveError> {
+        loop {
+            match self.run_steps(all_final) {
+                Err(e) if e.engine_lost() => self.recover(e)?,
+                other => return other,
+            }
         }
     }
 
@@ -566,7 +687,7 @@ impl Worker {
         if self.engine.is_none() || self.session.is_none() {
             return;
         }
-        if let Err(e) = self.run_steps(false) {
+        if let Err(e) = self.steps(false) {
             tracing::warn!("live transcription step failed: {e}");
         }
     }
@@ -578,20 +699,25 @@ impl Worker {
         let mut produced: Vec<(DeviceKey, Out)> = Vec::new();
         let mut first_error = None;
 
-        let mut closing = std::mem::take(&mut session.closing);
-        for tracker in closing.iter_mut() {
-            match tracker.step(engine.as_mut(), true, partials, now) {
-                Ok(outs) => produced.extend(outs.into_iter().map(|o| (tracker.key.clone(), o))),
-                Err(e) => first_error = first_error.or(Some(e)),
+        let mut outs = Vec::new();
+        for mut tracker in std::mem::take(&mut session.closing) {
+            let result = tracker.step(engine.as_mut(), true, partials, now, &mut outs);
+            produced.extend(outs.drain(..).map(|o| (tracker.key.clone(), o)));
+            if let Err(e) = result {
+                if e.engine_lost() {
+                    session.closing.push(tracker);
+                }
+                first_error = first_error.or(Some(e));
             }
         }
         for tracker in session.trackers.values_mut() {
-            match tracker.step(engine.as_mut(), all_final, partials, now) {
-                Ok(outs) => produced.extend(outs.into_iter().map(|o| (tracker.key.clone(), o))),
-                Err(e) => first_error = first_error.or(Some(e)),
+            let result = tracker.step(engine.as_mut(), all_final, partials, now, &mut outs);
+            produced.extend(outs.drain(..).map(|o| (tracker.key.clone(), o)));
+            if let Err(e) = result {
+                first_error = first_error.or(Some(e));
             }
         }
-        if all_final {
+        if all_final && !first_error.as_ref().is_some_and(LiveError::engine_lost) {
             session.trackers.clear();
         }
 
@@ -657,7 +783,7 @@ impl Worker {
             std::thread::sleep(Duration::from_millis(50));
         }
         let result = if self.engine.is_some() {
-            self.run_steps(true)
+            self.steps(true)
         } else {
             Err(LiveError::Unavailable(self.load_failed.clone().unwrap_or_else(|| "shutting down".into())))
         };
@@ -717,13 +843,19 @@ mod tests {
         outs.iter().filter_map(|o| if let Out::Snippet(s) = o { Some(s) } else { None }).collect()
     }
 
+    fn step(t: &mut Tracker, final_: bool, partials: bool) -> Vec<Out> {
+        let mut out = Vec::new();
+        t.step(&mut Stub, final_, partials, Instant::now(), &mut out).unwrap();
+        out
+    }
+
     #[test]
     fn commits_after_trailing_silence_with_session_time() {
         let mut t = tracker(5_000_000_000);
         feed(&mut t, &silence(0.5));
         feed(&mut t, &tone(1.0));
         feed(&mut t, &silence(1.0));
-        let outs = t.step(&mut Stub, false, false, Instant::now()).unwrap();
+        let outs = step(&mut t, false, false);
         let s = snippets(&outs);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].start_ns, 5_500_000_000);
@@ -736,11 +868,11 @@ mod tests {
     fn open_speech_waits_then_emits_partial_and_commits_on_final() {
         let mut t = tracker(0);
         feed(&mut t, &tone(2.0));
-        let outs = t.step(&mut Stub, false, true, Instant::now()).unwrap();
+        let outs = step(&mut t, false, true);
         assert!(snippets(&outs).is_empty());
         assert!(matches!(outs.as_slice(), [Out::Partial { start_ns: 0, text: Some(t) }] if t == "hi"), "{outs:?}");
 
-        let outs = t.step(&mut Stub, true, true, Instant::now()).unwrap();
+        let outs = step(&mut t, true, true);
         assert_eq!(snippets(&outs).len(), 1);
         assert!(outs.iter().any(|o| matches!(o, Out::Partial { text: None, .. })));
     }
@@ -749,7 +881,7 @@ mod tests {
     fn long_speech_is_cut_before_it_ends() {
         let mut t = tracker(0);
         feed(&mut t, &tone(45.0));
-        let outs = t.step(&mut Stub, false, false, Instant::now()).unwrap();
+        let outs = step(&mut t, false, false);
         let s = snippets(&outs);
         assert!(s.len() >= 2, "{}", s.len());
         assert!(s.windows(2).all(|w| w[0].start_ns < w[1].start_ns));
@@ -759,11 +891,11 @@ mod tests {
     fn leading_silence_is_trimmed_and_time_stays_aligned() {
         let mut t = tracker(0);
         feed(&mut t, &silence(10.0));
-        t.step(&mut Stub, false, false, Instant::now()).unwrap();
+        step(&mut t, false, false);
         assert!(t.buf.len() <= KEEP_SILENCE + SAMPLE_RATE);
         feed(&mut t, &tone(1.0));
         feed(&mut t, &silence(1.0));
-        let outs = t.step(&mut Stub, false, false, Instant::now()).unwrap();
+        let outs = step(&mut t, false, false);
         let start = snippets(&outs)[0].start_ns;
         assert!((10_000_000_000..10_100_000_000).contains(&start), "{start}");
     }
@@ -776,5 +908,71 @@ mod tests {
             t.ingest(48_000, 2, chunk);
         }
         assert!((t.buf.len() as i64 - 32_000).abs() < 400, "{}", t.buf.len());
+    }
+
+    struct Mortal {
+        lives: bool,
+    }
+
+    impl Engine for Mortal {
+        fn regions(&mut self, samples: &[f32]) -> Result<Vec<(usize, usize)>, LiveError> {
+            Stub.regions(samples)
+        }
+
+        fn decode(&mut self, samples: &[f32]) -> Result<Vec<Word>, LiveError> {
+            if !self.lives {
+                return Err(ChildError::Died { status: "signal: 6".into(), message: None }.into());
+            }
+            Stub.decode(samples)
+        }
+    }
+
+    /// Records one utterance with engines that die on their first decode until `deaths` are used up.
+    fn record_with_deaths(tag: &str, deaths: usize) -> (Result<Option<Transcript>, LiveError>, usize, Vec<LiveEvent>) {
+        let dir = std::env::temp_dir().join(format!("audio-recorder-live-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let loads = Arc::new(AtomicUsize::new(0));
+        let count = loads.clone();
+        let load: Loader = Box::new(move || Ok(Box::new(Mortal { lives: count.fetch_add(1, Ordering::SeqCst) >= deaths })));
+        let file = dir.join("present");
+        std::fs::write(&file, b"x").unwrap();
+        let mut settings = TranscriptionSettings::default();
+        settings.live.whisper_model.path = file.clone();
+        settings.vad_model.path = file;
+        let (audio_tx, audio_rx) = crossbeam_channel::unbounded();
+        let live = LiveTranscriber::with_loader(settings, audio_rx, Arc::default(), load);
+        live.start_session(dir.clone()).unwrap();
+        let mut data = tone(1.0);
+        data.extend(silence(1.0));
+        audio_tx
+            .send(LiveAudio::Chunk {
+                key: DeviceKey::new(Direction::Input, "mic"),
+                file: "tracks/mic-0.wav".into(),
+                offset_ns: 0,
+                rate: RATE,
+                channels: 1,
+                data: data.into(),
+            })
+            .unwrap();
+        std::thread::sleep(TICK_EVERY * 4);
+        let result = live.finish_session();
+        let events = live.events().try_iter().collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        (result, loads.load(Ordering::SeqCst), events)
+    }
+
+    #[test]
+    fn a_dead_engine_is_replaced_and_hears_the_same_audio() {
+        let (result, loads, _) = record_with_deaths("once", 1);
+        assert_eq!(loads, 2);
+        assert_eq!(result.unwrap().unwrap().snippets.len(), 1);
+    }
+
+    #[test]
+    fn a_second_death_gives_up() {
+        let (result, loads, events) = record_with_deaths("twice", 2);
+        assert_eq!(loads, 2);
+        assert!(matches!(result, Err(LiveError::Unavailable(_))));
+        assert!(events.iter().any(|e| matches!(e, LiveEvent::Status(LiveStatus::Failed(_)))));
     }
 }

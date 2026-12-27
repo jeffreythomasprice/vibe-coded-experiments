@@ -11,7 +11,7 @@ use whisper_rs::{
     WhisperVadContextParams, WhisperVadParams,
 };
 
-use crate::assemble::Word;
+use crate::{assemble::Word, gpu};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WhisperFailure {
@@ -21,6 +21,12 @@ pub enum WhisperFailure {
     Load { path: String, source: WhisperError },
     #[error("whisper failed: {0}")]
     Run(WhisperError),
+    #[error(
+        "not enough free GPU memory for the transcription model: about {} MiB needed, {} MiB free. Close other programs using the GPU, or set transcription.gpu = false",
+        .needed >> 20,
+        .free >> 20
+    )]
+    InsufficientMemory { needed: u64, free: u64 },
     #[error("cancelled")]
     Cancelled,
 }
@@ -72,6 +78,10 @@ impl Whisper {
     pub fn load(model: &Path, vad_model: &Path, language: &str, gpu: bool) -> Result<Self, WhisperFailure> {
         let path = model.to_str().ok_or_else(|| WhisperFailure::BadPath(model.display().to_string()))?;
         let vad = vad_model.to_str().ok_or_else(|| WhisperFailure::BadPath(vad_model.display().to_string()))?;
+        whisper_rs::install_logging_hooks();
+        if gpu {
+            gpu::ensure_room_for(model)?;
+        }
         let mut params = WhisperContextParameters::default();
         params.use_gpu(gpu);
         let ctx = WhisperContext::new_with_params(path, params)

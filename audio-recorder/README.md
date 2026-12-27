@@ -13,7 +13,7 @@ cargo test                          # schema, core, cli
 cargo run -p audio-recorder-cli -- devices --watch
 cargo run -p audio-recorder-cli -- record      # Ctrl-C to stop
 ./dev.sh                                       # GUI in dev mode (live reload)
-cd crates/app && cargo tauri build --no-bundle # release binary in target/release
+pushd crates/app && cargo tauri build --no-bundle; popd # release binary in target/release
 ```
 
 The GUI sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself (blank window on NVIDIA/X11 otherwise); if the window is still blank try `WEBKIT_DISABLE_COMPOSITING_MODE=1`.

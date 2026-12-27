@@ -14,13 +14,16 @@ use audio_recorder_core::{
     compress::CompressError,
     config::{CleanupSettings, CompressionSettings, LlmSettings, SummarizationSettings, TranscriptionSettings},
     jobs::{JobError, JobStore},
-    library, summary,
+    library, llm, summary,
     summary::SummaryError,
     transcript,
 };
 use audio_recorder_schema::jobs::{Job, JobKind, JobState};
 
-use crate::{Progress, ProgressFn, TranscribeError, transcribe_session};
+use crate::{
+    Progress, ProgressFn,
+    child::{self, ChildError},
+};
 
 const SAVE_INTERVAL: Duration = Duration::from_millis(500);
 const KEEP_FINISHED: usize = 20;
@@ -78,9 +81,14 @@ impl JobRunner {
         if !job.replace && transcript::exists(&dir) {
             return Err(RunError::Failed("a transcript already exists; retranscribe to replace it".into()));
         }
-        match transcribe_session(&dir, &self.transcription, progress, cancel) {
-            Ok(_) => Ok(()),
-            Err(TranscribeError::Cancelled) => Err(RunError::Cancelled),
+        if self.transcription.gpu
+            && let Err(e) = llm::unload_ollama(&self.llm, &cancel)
+        {
+            tracing::warn!("could not free the GPU memory held by ollama: {e}");
+        }
+        match child::transcribe(child::worker_command(), &dir, &self.transcription, progress, &cancel) {
+            Ok(()) => Ok(()),
+            Err(ChildError::Cancelled) => Err(RunError::Cancelled),
             Err(e) => Err(RunError::Failed(e.to_string())),
         }
     }

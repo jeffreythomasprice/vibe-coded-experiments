@@ -1,11 +1,13 @@
 in flight:
 
+various bugfixes related to crashing in whisper
+
 
 todo:
 
 test retranscription, should have exactly 5 speakers
 test cleaned up transcript
-verify that timestamps show in ISO8601
+test summary
 
 
 we should have an export command in the actions menu

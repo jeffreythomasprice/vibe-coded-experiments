@@ -1,7 +1,9 @@
 pub mod assemble;
 pub mod audio;
+pub mod child;
 pub mod cluster;
 pub mod diarize;
+mod gpu;
 pub mod live;
 pub mod models;
 pub mod whisper;

@@ -69,7 +69,8 @@
       "required": ["model", "stream"],
       "properties": {
         "model": { "type": "string" },
-        "stream": { "type": "boolean" }
+        "stream": { "type": "boolean" },
+        "keep_alive": { "type": "integer" }
       }
     },
     "OllamaRunningModel": {

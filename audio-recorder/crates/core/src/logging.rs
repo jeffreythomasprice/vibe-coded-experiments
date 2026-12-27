@@ -17,6 +17,9 @@ pub enum LoggingError {
     Open { path: PathBuf, source: io::Error },
 }
 
+/// whisper.cpp prints dozens of info lines for every model it loads.
+const DEFAULT_FILTER: &str = "info,whisper_rs=warn";
+
 pub struct LogGuard(#[allow(dead_code)] Option<WorkerGuard>);
 
 pub fn open_file(path: &Path) -> Result<File, LoggingError> {
@@ -32,7 +35,7 @@ pub fn open_file(path: &Path) -> Result<File, LoggingError> {
 }
 
 pub fn init(file: Option<File>) -> LogGuard {
-    let filter = || EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = || EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
     let stderr = tracing_subscriber::fmt::layer().with_writer(io::stderr).with_filter(filter());
     let (file_layer, guard) = match file {
         Some(file) => {

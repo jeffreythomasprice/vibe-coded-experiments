@@ -1,0 +1,5 @@
+{
+  "type": "insufficient_memory",
+  "needed": 2000,
+  "free": 1000
+}

@@ -1,0 +1,406 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Messages between the app and its transcription process",
+  "definitions": {
+    "ModelPathDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "explicit"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "explicit": {
+          "type": "boolean"
+        }
+      }
+    },
+    "LiveSettingsDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "partials",
+        "whisper_model"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "partials": {
+          "type": "boolean"
+        },
+        "whisper_model": {
+          "$ref": "#/definitions/ModelPathDto"
+        }
+      }
+    },
+    "TranscriptionSettingsDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auto",
+        "language",
+        "diarize",
+        "gpu",
+        "whisper_model",
+        "vad_model",
+        "segmentation_model",
+        "embedding_model",
+        "num_speakers",
+        "cluster_threshold",
+        "live"
+      ],
+      "properties": {
+        "auto": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": "string"
+        },
+        "diarize": {
+          "type": "boolean"
+        },
+        "gpu": {
+          "type": "boolean"
+        },
+        "whisper_model": {
+          "$ref": "#/definitions/ModelPathDto"
+        },
+        "vad_model": {
+          "$ref": "#/definitions/ModelPathDto"
+        },
+        "segmentation_model": {
+          "$ref": "#/definitions/ModelPathDto"
+        },
+        "embedding_model": {
+          "$ref": "#/definitions/ModelPathDto"
+        },
+        "num_speakers": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cluster_threshold": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "live": {
+          "$ref": "#/definitions/LiveSettingsDto"
+        }
+      }
+    },
+    "RegionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "WordDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start_s",
+        "end_s",
+        "text"
+      ],
+      "properties": {
+        "start_s": {
+          "type": "number"
+        },
+        "end_s": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "WorkerRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "dir",
+            "settings"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "transcribe"
+              ]
+            },
+            "dir": {
+              "type": "string"
+            },
+            "settings": {
+              "$ref": "#/definitions/TranscriptionSettingsDto"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "settings"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "load_live"
+              ]
+            },
+            "settings": {
+              "$ref": "#/definitions/TranscriptionSettingsDto"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "samples"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "regions"
+              ]
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "samples"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "decode"
+              ]
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "WorkerEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "stage",
+            "fraction"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "progress"
+              ]
+            },
+            "stage": {
+              "type": "string"
+            },
+            "fraction": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "ready"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "regions"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "regions"
+              ]
+            },
+            "regions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/RegionDto"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "words"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "words"
+              ]
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/WordDto"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "done"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "needed",
+            "free"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "insufficient_memory"
+              ]
+            },
+            "needed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "free": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "message"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "failed"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "message"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "aborted"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

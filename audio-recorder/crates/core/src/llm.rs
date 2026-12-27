@@ -1,17 +1,18 @@
 use std::{
+    net::IpAddr,
     num::NonZeroU64,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use audio_recorder_schema::{
     Schema, SchemaError, from_json_str,
     llm::{
         AnthropicRequest, AnthropicResponse, ChatMessage, OllamaChatRequest, OllamaChatResponse, OllamaLoadRequest,
-        OllamaOptions, OllamaPsResponse, OllamaShowRequest, OllamaShowResponse,
+        OllamaOptions, OllamaPsResponse, OllamaRunningModel, OllamaShowRequest, OllamaShowResponse,
     },
     to_json_string_pretty,
 };
@@ -23,6 +24,8 @@ const ANTHROPIC_CONTEXT: u32 = 200_000;
 const PROMPT_MARGIN: u32 = 64;
 const CANCEL_POLL: Duration = Duration::from_millis(200);
 const ERROR_BODY_LIMIT: usize = 500;
+const UNLOAD_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const UNLOAD_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
@@ -50,6 +53,8 @@ pub enum LlmError {
     PromptTruncated { prompt_tokens: u32, estimated_tokens: u32 },
     #[error("ollama did not report a context size for {model}; set llm.ollama.num_ctx")]
     UnknownContext { model: String },
+    #[error("ollama still had {model} loaded after being asked to unload it")]
+    StillLoaded { model: String },
     #[error("cancelled")]
     Cancelled,
 }
@@ -217,24 +222,69 @@ fn detect_ollama_context(settings: &LlmSettings) -> Result<u32, LlmError> {
     }
 
     let url = format!("{host}/api/generate");
-    let request = to_json_string_pretty(&OllamaLoadRequest { model: model.clone(), stream: false })
+    let request = to_json_string_pretty(&OllamaLoadRequest { model: model.clone(), stream: false, keep_alive: None })
         .map_err(LlmError::Serialize)?;
     let reply = post(settings.timeout, &url, &[], &request)?;
     if !(200..300).contains(&reply.status) {
         return Err(status_error("ollama", &url, reply));
     }
 
-    let url = format!("{host}/api/ps");
-    let running: OllamaPsResponse = ollama_body(&url, get(settings.timeout, &url)?)?;
+    let running = running_model(host, model, settings.timeout)?;
+    let tokens = running.and_then(|m| known(m.context_length));
+    let tokens = tokens.ok_or_else(|| LlmError::UnknownContext { model: model.clone() })?;
+    tracing::info!("{model}: ollama loaded it with a {tokens} token context");
+    Ok(tokens)
+}
+
+fn running_model(host: &str, model: &str, timeout: Duration) -> Result<Option<OllamaRunningModel>, LlmError> {
     let tagged = |name: &str| match name.rsplit('/').next().is_some_and(|last| last.contains(':')) {
         true => name.to_string(),
         false => format!("{name}:latest"),
     };
+    let url = format!("{host}/api/ps");
+    let running: OllamaPsResponse = ollama_body(&url, get(timeout, &url)?)?;
     let wanted = tagged(model);
-    let tokens = running.models.iter().find(|m| tagged(&m.name) == wanted).and_then(|m| known(m.context_length));
-    let tokens = tokens.ok_or_else(|| LlmError::UnknownContext { model: model.clone() })?;
-    tracing::info!("{model}: ollama loaded it with a {tokens} token context");
-    Ok(tokens)
+    Ok(running.models.into_iter().find(|m| tagged(&m.name) == wanted))
+}
+
+fn is_loopback(host: &str) -> bool {
+    let authority = host.split_once("://").map_or(host, |(_, rest)| rest);
+    let authority = authority.split('/').next().unwrap_or_default();
+    let name = match authority.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    name.eq_ignore_ascii_case("localhost")
+        || name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
+}
+
+/// Frees the GPU memory held by the configured model, if a local Ollama has it loaded.
+pub fn unload_ollama(settings: &LlmSettings, cancel: &AtomicBool) -> Result<bool, LlmError> {
+    if settings.provider != LlmProvider::Ollama || !is_loopback(&settings.ollama.host) {
+        return Ok(false);
+    }
+    let OllamaSettings { host, model, .. } = settings.ollama.clone();
+    cancellable(cancel, move || {
+        if running_model(&host, &model, UNLOAD_REQUEST_TIMEOUT)?.is_none() {
+            return Ok(false);
+        }
+        let url = format!("{host}/api/generate");
+        let request = OllamaLoadRequest { model: model.clone(), stream: false, keep_alive: Some(0) };
+        let request = to_json_string_pretty(&request).map_err(LlmError::Serialize)?;
+        let reply = post(UNLOAD_REQUEST_TIMEOUT, &url, &[], &request)?;
+        if !(200..300).contains(&reply.status) {
+            return Err(status_error("ollama", &url, reply));
+        }
+        let deadline = Instant::now() + UNLOAD_WAIT;
+        while running_model(&host, &model, UNLOAD_REQUEST_TIMEOUT)?.is_some() {
+            if Instant::now() >= deadline {
+                return Err(LlmError::StillLoaded { model });
+            }
+            std::thread::sleep(CANCEL_POLL);
+        }
+        tracing::info!("unloaded {model} from ollama to free GPU memory");
+        Ok(true)
+    })
 }
 
 fn ollama_chat(settings: &LlmSettings, window: ContextWindow, system: &str, user: &str) -> Result<String, LlmError> {
@@ -459,6 +509,59 @@ mod tests {
         let window = context_window(&settings, &AtomicBool::new(false)).unwrap();
         let err = complete(&settings, window, "s", "u", &AtomicBool::new(false)).unwrap_err();
         assert!(matches!(err, LlmError::MissingApiKey), "{err}");
+    }
+
+    fn unload_server(loaded: &'static str) -> (LlmSettings, crate::testing::Requests) {
+        let mut unloaded = false;
+        let state = std::sync::Mutex::new(move |path: &str| match path {
+            "/api/generate" => {
+                unloaded = true;
+                (200, "{}".to_string())
+            }
+            _ if unloaded => (200, r#"{ "models": [] }"#.to_string()),
+            _ => (200, format!(r#"{{ "models": [ {{ "name": "{loaded}" }} ] }}"#)),
+        });
+        let (host, seen) = crate::testing::fake_server(move |path, _| (state.lock().unwrap())(path));
+        let mut settings = LlmSettings::default();
+        settings.ollama.host = host;
+        settings.ollama.model = "m".into();
+        (settings, seen)
+    }
+
+    #[test]
+    fn unloads_only_the_configured_model() {
+        let (settings, seen) = unload_server("m:latest");
+        assert!(unload_ollama(&settings, &AtomicBool::new(false)).unwrap());
+        let seen = seen.lock().unwrap();
+        let paths: Vec<_> = seen.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(paths, ["/api/ps", "/api/generate", "/api/ps"]);
+        let request: OllamaLoadRequest = from_json_str(&seen[1].1).unwrap();
+        assert_eq!((request.model.as_str(), request.keep_alive), ("m", Some(0)));
+
+        let (settings, seen) = unload_server("other:7b");
+        assert!(!unload_ollama(&settings, &AtomicBool::new(false)).unwrap());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn unload_leaves_remote_and_other_providers_alone() {
+        let mut settings = LlmSettings::default();
+        settings.ollama.host = "http://gpu.example:11434".into();
+        assert!(!unload_ollama(&settings, &AtomicBool::new(false)).unwrap());
+        settings.ollama.host = "http://127.0.0.1:1".into();
+        assert!(matches!(unload_ollama(&settings, &AtomicBool::new(false)), Err(LlmError::Http { .. })));
+        settings.provider = LlmProvider::Anthropic;
+        assert!(!unload_ollama(&settings, &AtomicBool::new(false)).unwrap());
+    }
+
+    #[test]
+    fn loopback_hosts_are_recognised() {
+        for host in ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434", "0.0.0.0:11434"] {
+            assert!(is_loopback(host), "{host}");
+        }
+        for host in ["http://gpu.example:11434", "http://10.0.0.2:11434", "http://localhost.example.com"] {
+            assert!(!is_loopback(host), "{host}");
+        }
     }
 
     #[test]

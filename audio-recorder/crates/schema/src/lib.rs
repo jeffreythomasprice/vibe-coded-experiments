@@ -107,6 +107,10 @@ pub fn from_json_str<T: Schema>(text: &str) -> Result<T, SchemaError> {
     from_value(value)
 }
 
+pub fn to_json_string<T: Schema>(value: &T) -> Result<String, SchemaError> {
+    Ok(to_value(value)?.to_string())
+}
+
 pub fn to_json_string_pretty<T: Schema>(value: &T) -> Result<String, SchemaError> {
     let json = to_value(value)?;
     serde_json::to_string_pretty(&json).map_err(|source| SchemaError::Convert { schema: T::NAME, source })

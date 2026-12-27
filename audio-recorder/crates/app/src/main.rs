@@ -4,6 +4,7 @@ mod dto;
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
+    process::ExitCode,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -14,7 +15,7 @@ use std::{
 use audio_recorder_core::{
     ConfigError,
     balance, ResolvedConfig,
-    jobs::{JobStore, post_session_kinds},
+    jobs::{JobStore, is_active, post_session_kinds},
     logging, paths,
     playback::Playback,
     session::{Recorder, RecorderError, RecorderEvent},
@@ -24,6 +25,7 @@ use audio_recorder_schema::{
     ipc::{ConfirmQuitDto, JobList, MixChangedDto, SessionState},
 };
 use audio_recorder_transcribe::{
+    child,
     live::LiveTranscriber,
     worker::{self, JobRunner},
 };
@@ -298,8 +300,9 @@ fn spawn_bridges(app: &AppHandle) {
                     emit_validated(&handle, EVENT_JOBS, &payload);
                     last = current;
                 }
-                let queued = jobs.iter().any(|j| j.state == audio_recorder_schema::jobs::JobState::Queued);
-                if queued && !state.worker_active.load(Ordering::Acquire) && !state.jobs.worker_running().unwrap_or(true) {
+                // A job left running by a crash needs a worker too, to be queued again.
+                let pending = jobs.iter().any(|j| is_active(&j.state));
+                if pending && !state.worker_active.load(Ordering::Acquire) && !state.jobs.worker_running().unwrap_or(true) {
                     kick_worker(&handle);
                 }
             }
@@ -334,7 +337,7 @@ fn setup(app: &mut tauri::App) -> Result<(), StartupError> {
         .transcription
         .live
         .enabled
-        .then(|| LiveTranscriber::spawn(config.transcription.clone(), recorder.subscribe_audio()));
+        .then(|| LiveTranscriber::spawn(config.transcription.clone(), config.llm.clone(), recorder.subscribe_audio()));
     app.manage(AppState {
         recorder,
         playback: Playback::start(),
@@ -354,7 +357,10 @@ fn setup(app: &mut tauri::App) -> Result<(), StartupError> {
     Ok(())
 }
 
-fn main() {
+fn main() -> ExitCode {
+    if let Some(code) = child::run_if_requested() {
+        return code;
+    }
     for (var, value) in [("WEBKIT_DISABLE_DMABUF_RENDERER", "1")] {
         if std::env::var_os(var).is_none() {
             // SAFETY: called first thing in main, before any other thread exists.
@@ -413,7 +419,7 @@ fn main() {
         .run(tauri::generate_context!());
     if let Err(e) = result {
         tracing::error!("{e}");
-        drop(_log_guard);
-        std::process::exit(1);
+        return ExitCode::FAILURE;
     }
+    ExitCode::SUCCESS
 }

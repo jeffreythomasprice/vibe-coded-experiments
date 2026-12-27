@@ -28,6 +28,7 @@ use audio_recorder_core::{
 };
 use audio_recorder_schema::jobs::{Job, JobKind, JobState};
 use audio_recorder_transcribe::{
+    child,
     live::{LiveEvent, LiveStatus, LiveTranscriber},
     models::{self, ModelError},
     worker::{self, JobRunner},
@@ -525,7 +526,7 @@ fn run(cli: Cli, config: &ResolvedConfig) -> Result<(), CliError> {
             let transcriber = live_enabled.then(|| {
                 let mut settings = config.transcription.clone();
                 settings.live.enabled = true;
-                LiveTranscriber::spawn(settings, recorder.subscribe_audio())
+                LiveTranscriber::spawn(settings, config.llm.clone(), recorder.subscribe_audio())
             });
             let live_events = transcriber.as_ref().map(LiveTranscriber::events).unwrap_or_else(crossbeam_channel::never);
             let dir = recorder.start_session()?;
@@ -837,6 +838,9 @@ fn set_enabled(config: &ResolvedConfig, device: &str, enabled: bool) -> Result<(
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = child::run_if_requested() {
+        return code;
+    }
     let cli = Cli::parse();
     let config = match ResolvedConfig::load() {
         Ok(config) => config,

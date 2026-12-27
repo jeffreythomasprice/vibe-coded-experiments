@@ -21,6 +21,7 @@ const SCHEMAS: &[(&str, &str, Targets)] = &[
     ("summary", "summary.schema.json", Targets::Root("Summary")),
     ("cleanup", "cleanup.schema.json", Targets::Root("Cleanup")),
     ("llm", "llm.schema.json", Targets::AllDefinitions),
+    ("worker", "worker.schema.json", Targets::AllDefinitions),
 ];
 
 fn main() {

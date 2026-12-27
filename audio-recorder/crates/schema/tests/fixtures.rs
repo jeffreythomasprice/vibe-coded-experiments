@@ -146,6 +146,23 @@ fn cleanup_fixtures() {
 }
 
 #[test]
+fn worker_protocol_fixtures() {
+    use audio_recorder_schema::worker::{WorkerEvent, WorkerRequest};
+    for (name, text) in fixtures("worker", "valid-request-") {
+        from_json_str::<WorkerRequest>(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    for (name, text) in fixtures("worker", "valid-event-") {
+        from_json_str::<WorkerEvent>(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    for (name, text) in fixtures("worker", "invalid-request-") {
+        assert!(from_json_str::<WorkerRequest>(&text).is_err(), "{name}");
+    }
+    for (name, text) in fixtures("worker", "invalid-event-") {
+        assert!(from_json_str::<WorkerEvent>(&text).is_err(), "{name}");
+    }
+}
+
+#[test]
 fn llm_wire_formats() {
     use audio_recorder_schema::llm::{AnthropicResponse, OllamaChatResponse};
     let a: AnthropicResponse = from_json_str(

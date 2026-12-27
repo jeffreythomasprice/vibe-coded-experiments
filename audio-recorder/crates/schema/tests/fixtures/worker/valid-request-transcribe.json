@@ -1,0 +1,36 @@
+{
+  "type": "transcribe",
+  "dir": "/s/a",
+  "settings": {
+    "auto": true,
+    "language": "auto",
+    "diarize": true,
+    "gpu": true,
+    "whisper_model": {
+      "path": "/m/a.bin",
+      "explicit": false
+    },
+    "vad_model": {
+      "path": "/m/a.bin",
+      "explicit": false
+    },
+    "segmentation_model": {
+      "path": "/m/a.bin",
+      "explicit": false
+    },
+    "embedding_model": {
+      "path": "/m/a.bin",
+      "explicit": false
+    },
+    "num_speakers": null,
+    "cluster_threshold": 0.6,
+    "live": {
+      "enabled": true,
+      "partials": true,
+      "whisper_model": {
+        "path": "/m/a.bin",
+        "explicit": false
+      }
+    }
+  }
+}

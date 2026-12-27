@@ -186,19 +186,24 @@ impl JobStore {
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), JobError> {
+        // While this is held no worker can be running or claiming a job, so it is cancelled here.
+        let lock = self.try_lock_worker()?;
         let mut job = self.get(id)?;
-        match job.state {
-            JobState::Queued => {
-                job.state = JobState::Cancelled;
-                job.finished_at = Some(timestamp());
-                self.save(&job)
-            }
-            JobState::Running => {
-                let path = self.cancel_path(id);
-                Self::io(&path, fs::write(&path, b""))
-            }
-            _ => Ok(()),
+        if !is_active(&job.state) {
+            return Ok(());
         }
+        if lock.is_some() {
+            return self.finish(&mut job, JobState::Cancelled, None);
+        }
+        // The marker also covers a queued job that the worker claims before it is saved below.
+        let path = self.cancel_path(id);
+        Self::io(&path, fs::write(&path, b""))?;
+        if job.state == JobState::Queued {
+            job.state = JobState::Cancelled;
+            job.finished_at = Some(timestamp());
+            self.save(&job)?;
+        }
+        Ok(())
     }
 
     pub fn cancel_requested(&self, id: &str) -> bool {
@@ -229,7 +234,9 @@ impl JobStore {
 
     pub fn requeue_stale(&self, _lock: &WorkerLock) -> Result<(), JobError> {
         for mut job in self.list()? {
-            if job.state == JobState::Running {
+            if job.state == JobState::Running && self.cancel_requested(&job.id) {
+                self.finish(&mut job, JobState::Cancelled, None)?;
+            } else if job.state == JobState::Running {
                 job.state = JobState::Queued;
                 job.stage = None;
                 job.fraction = None;
@@ -338,19 +345,47 @@ mod tests {
     }
 
     #[test]
-    fn cancel_queued_is_immediate_and_running_uses_marker() {
+    fn a_worker_is_asked_to_stop_a_running_job() {
         let s = store("cancel");
         let (a, _) = s.enqueue(JobKind::Transcribe, "a", false).unwrap();
+        let (b, _) = s.enqueue(JobKind::Transcribe, "b", false).unwrap();
+        let lock = s.try_lock_worker().unwrap().unwrap();
         s.cancel(&a.id).unwrap();
         assert_eq!(s.get(&a.id).unwrap().state, JobState::Cancelled);
-        let (b, _) = s.enqueue(JobKind::Transcribe, "b", false).unwrap();
         let mut running = s.claim_next().unwrap().unwrap();
         assert_eq!(running.id, b.id);
-        assert!(!s.cancel_requested(&b.id));
         s.cancel(&b.id).unwrap();
         assert!(s.cancel_requested(&b.id));
+        assert_eq!(s.get(&b.id).unwrap().state, JobState::Running);
         s.finish(&mut running, JobState::Cancelled, None).unwrap();
         assert!(!s.cancel_requested(&b.id));
+        drop(lock);
+    }
+
+    #[test]
+    fn without_a_worker_every_active_job_cancels_at_once() {
+        let s = store("cancel-stale");
+        let (running, _) = s.enqueue(JobKind::Transcribe, "a", false).unwrap();
+        s.claim_next().unwrap().unwrap();
+        let (queued, _) = s.enqueue(JobKind::Transcribe, "b", false).unwrap();
+        for id in [&running.id, &queued.id] {
+            s.cancel(id).unwrap();
+            assert_eq!(s.get(id).unwrap().state, JobState::Cancelled);
+            assert!(!s.cancel_requested(id));
+        }
+        assert!(!s.worker_running().unwrap());
+    }
+
+    #[test]
+    fn a_dead_workers_cancelled_job_is_not_requeued() {
+        let s = store("cancel-dead");
+        let (job, _) = s.enqueue(JobKind::Transcribe, "a", false).unwrap();
+        let lock = s.try_lock_worker().unwrap().unwrap();
+        s.claim_next().unwrap().unwrap();
+        s.cancel(&job.id).unwrap();
+        s.requeue_stale(&lock).unwrap();
+        assert_eq!(s.get(&job.id).unwrap().state, JobState::Cancelled);
+        assert!(!s.cancel_requested(&job.id));
     }
 
     #[test]
