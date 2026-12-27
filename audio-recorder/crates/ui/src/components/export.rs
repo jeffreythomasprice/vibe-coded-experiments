@@ -1,19 +1,12 @@
 use audio_recorder_schema::ipc::{
-    AudioState, Empty, ExportFormats, ExportResultDto, ExportSessionArgs, ExportTags, ExportTranscripts, NoArgs, SessionSummaryDto,
+    AudioState, EnqueueExportResult, ExportFormats, ExportSessionArgs, ExportTags, ExportTranscripts, SessionSummaryDto,
 };
 use leptos::{html, prelude::*, task::spawn_local};
 
 use crate::{
     ipc,
-    store::{Store, run},
+    store::{Store, refresh_jobs},
 };
-
-#[derive(Clone, PartialEq)]
-enum Phase {
-    Options,
-    Exporting,
-    Done(String),
-}
 
 fn check(label: &'static str, flag: RwSignal<bool>) -> AnyView {
     view! {
@@ -61,9 +54,8 @@ fn ExportDialog(store: Store, session: SessionSummaryDto) -> impl IntoView {
     let speaker = RwSignal::new(true);
     let summary = RwSignal::new(has_summary);
 
-    let phase = RwSignal::new(Phase::Options);
+    let picking = RwSignal::new(false);
     let error: RwSignal<Option<String>> = RwSignal::new(None);
-    let cancelling = RwSignal::new(false);
 
     let no_text = move || !(cleaned.get() || original.get() || live.get());
     let nothing = move || {
@@ -86,34 +78,30 @@ fn ExportDialog(store: Store, session: SessionSummaryDto) -> impl IntoView {
             summary: summary.get_untracked(),
         };
         error.set(None);
-        cancelling.set(false);
-        store.export_progress.set(None);
-        phase.set(Phase::Exporting);
+        picking.set(true);
         spawn_local(async move {
-            match ipc::call::<ExportSessionArgs, ExportResultDto>("export_session", &args).await {
-                Ok(ExportResultDto { path: Some(path) }) => phase.set(Phase::Done(path)),
-                Ok(ExportResultDto { path: None }) => phase.set(Phase::Options),
+            match ipc::call::<ExportSessionArgs, EnqueueExportResult>("enqueue_export", &args).await {
+                Ok(EnqueueExportResult { job: Some(_) }) => {
+                    close();
+                    refresh_jobs(store);
+                }
+                Ok(EnqueueExportResult { job: None }) => picking.set(false),
                 Err(e) => {
                     error.set(Some(format!("Export failed: {e}")));
-                    phase.set(Phase::Options);
+                    picking.set(false);
                 }
             }
         });
     };
-    let cancel_export = move |_| {
-        cancelling.set(true);
-        run(store, "cancel_export", NoArgs::default(), |_: Empty| {});
-    };
 
     let dialog = NodeRef::<html::Div>::new();
     Effect::new(move |_| {
-        phase.track();
         if let Some(el) = dialog.get() {
             let _ = el.focus();
         }
     });
     let dismiss = move || {
-        if phase.get_untracked() != Phase::Exporting {
+        if !picking.get_untracked() {
             close();
         }
     };
@@ -170,57 +158,6 @@ fn ExportDialog(store: Store, session: SessionSummaryDto) -> impl IntoView {
         .into_any()
     };
 
-    let options = view! {
-        <div class:hidden=move || phase.get() != Phase::Options>
-            {audio}
-            {transcripts}
-            <fieldset>
-                <legend>"Summary"</legend>
-                {check_or_note(has_summary, "Include summary", summary, "This session has no summary.")}
-            </fieldset>
-            {move || error.get().map(|e| view! { <p class="summary-error" role="alert">{e}</p> })}
-            <div class="dialog-actions">
-                <button class="btn" on:click=move |_| close()>"Cancel"</button>
-                <button class="btn" disabled=nothing on:click=start>"Export\u{2026}"</button>
-            </div>
-        </div>
-    };
-
-    let status = move || match phase.get() {
-        Phase::Options => None,
-        Phase::Exporting => {
-            let progress = store.export_progress.get().filter(|p| p.name == name.get_value());
-            let percent = progress.as_ref().map_or(0, |p| (p.fraction * 100.0).round() as u32);
-            let stage = match &progress {
-                _ if cancelling.get() => "Cancelling".to_string(),
-                Some(p) => format!("{} · {percent}%", p.stage),
-                None => "Choose a folder to export into".to_string(),
-            };
-            Some(
-                view! {
-                    <p>{stage}</p>
-                    <div class="meter wide" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=percent>
-                        <div class="meter-fill" style:width=format!("{percent}%")></div>
-                    </div>
-                    <div class="dialog-actions">
-                        <button class="btn" disabled=move || cancelling.get() on:click=cancel_export>"Cancel"</button>
-                    </div>
-                }
-                .into_any(),
-            )
-        }
-        Phase::Done(path) => Some(
-            view! {
-                <p>"Exported to"</p>
-                <p class="path">{path}</p>
-                <div class="dialog-actions">
-                    <button class="btn" on:click=move |_| close()>"Close"</button>
-                </div>
-            }
-            .into_any(),
-        ),
-    };
-
     view! {
         <div class="overlay" on:click=move |_| dismiss()>
             <div
@@ -238,8 +175,17 @@ fn ExportDialog(store: Store, session: SessionSummaryDto) -> impl IntoView {
                 }
             >
                 <h2 id="export-title">"Export session"</h2>
-                {options}
-                {status}
+                {audio}
+                {transcripts}
+                <fieldset>
+                    <legend>"Summary"</legend>
+                    {check_or_note(has_summary, "Include summary", summary, "This session has no summary.")}
+                </fieldset>
+                {move || error.get().map(|e| view! { <p class="summary-error" role="alert">{e}</p> })}
+                <div class="dialog-actions">
+                    <button class="btn" disabled=move || picking.get() on:click=move |_| close()>"Cancel"</button>
+                    <button class="btn" disabled=move || nothing() || picking.get() on:click=start>"Export\u{2026}"</button>
+                </div>
             </div>
         </div>
     }

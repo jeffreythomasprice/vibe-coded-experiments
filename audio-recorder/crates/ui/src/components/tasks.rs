@@ -20,6 +20,7 @@ fn kind_label(job: &JobDto) -> String {
         JobDtoKind::Compress => "Track compression".to_string(),
         JobDtoKind::Clean => format!("Transcript cleanup{}", if job.replace { " (replacing)" } else { "" }),
         JobDtoKind::Summarize => format!("Summary{}", if job.replace { " (replacing)" } else { "" }),
+        JobDtoKind::Export => "Export".to_string(),
     }
 }
 
@@ -107,6 +108,7 @@ fn TaskRow(store: Store, job: JobDto) -> impl IntoView {
                     })}
             </div>
             {(!detail.is_empty()).then(|| view! { <div class="meta task-detail">{detail}{percent.map(|p| format!(" · {p}%"))}</div> })}
+            {job.output.map(|path| view! { <div class="meta task-detail task-output">"Exported to "{path}</div> })}
             {(job.state == JobDtoState::Running)
                 .then(|| {
                     view! {

@@ -1,9 +1,7 @@
 in flight:
 
+
 todo:
-
-export should be a task like any other in the task queue, not a popup that overrides the normal controls
-
 
 link multiple sessions together, plus extra notes files, to get better summaries
 e.g. link it to my hand-written notes

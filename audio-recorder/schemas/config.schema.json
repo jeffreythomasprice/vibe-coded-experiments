@@ -29,6 +29,9 @@
     },
     "cleanup": {
       "$ref": "#/definitions/CleanupConfig"
+    },
+    "export": {
+      "$ref": "#/definitions/ExportConfig"
     }
   },
   "definitions": {
@@ -193,6 +196,15 @@
         "model": {
           "type": "string",
           "default": "claude-sonnet-5-5"
+        }
+      }
+    },
+    "ExportConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "type": "string"
         }
       }
     },

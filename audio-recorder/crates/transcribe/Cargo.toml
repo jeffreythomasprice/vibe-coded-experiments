@@ -23,3 +23,4 @@ kodama = "0.3.0"
 
 [dev-dependencies]
 hound = "3"
+jiff = "1"

@@ -7,7 +7,7 @@
   "properties": {
     "version": { "type": "integer", "const": 1 },
     "id": { "type": "string" },
-    "kind": { "type": "string", "enum": ["transcribe", "compress", "summarize", "clean"] },
+    "kind": { "type": "string", "enum": ["transcribe", "compress", "summarize", "clean", "export"] },
     "session": { "type": "string" },
     "replace": { "type": "boolean" },
     "state": { "type": "string", "enum": ["queued", "running", "done", "failed", "cancelled"] },
@@ -16,6 +16,41 @@
     "finished_at": { "type": ["string", "null"] },
     "stage": { "type": ["string", "null"] },
     "fraction": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-    "error": { "type": ["string", "null"] }
+    "error": { "type": ["string", "null"] },
+    "export": { "$ref": "#/definitions/ExportRequest" },
+    "output": { "type": "string" }
+  },
+  "definitions": {
+    "ExportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["destination", "mix", "tracks", "transcripts", "tags", "summary"],
+      "properties": {
+        "destination": { "type": "string" },
+        "mix": { "$ref": "#/definitions/ExportFormats" },
+        "tracks": { "$ref": "#/definitions/ExportFormats" },
+        "transcripts": { "$ref": "#/definitions/ExportTranscripts" },
+        "tags": { "$ref": "#/definitions/ExportTags" },
+        "summary": { "type": "boolean" }
+      }
+    },
+    "ExportFormats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["compressed", "lossless"],
+      "properties": { "compressed": { "type": "boolean" }, "lossless": { "type": "boolean" } }
+    },
+    "ExportTranscripts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cleaned", "original", "live"],
+      "properties": { "cleaned": { "type": "boolean" }, "original": { "type": "boolean" }, "live": { "type": "boolean" } }
+    },
+    "ExportTags": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamps", "source", "speaker"],
+      "properties": { "timestamps": { "type": "boolean" }, "source": { "type": "boolean" }, "speaker": { "type": "boolean" } }
+    }
   }
 }

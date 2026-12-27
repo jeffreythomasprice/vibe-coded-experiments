@@ -6,7 +6,8 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use audio_recorder_schema::manifest::Manifest;
+use audio_recorder_schema::{jobs::ExportRequest, manifest::Manifest};
+use jiff::{civil::DateTime, tz::TimeZone};
 
 use crate::{
     balance::{self, BalanceError},
@@ -83,6 +84,44 @@ pub struct ExportOptions {
     pub transcripts: Transcripts,
     pub tags: RenderOptions,
     pub summary: bool,
+}
+
+impl From<&ExportRequest> for ExportOptions {
+    fn from(r: &ExportRequest) -> Self {
+        Self {
+            mix: Formats { compressed: r.mix.compressed, lossless: r.mix.lossless },
+            tracks: Formats { compressed: r.tracks.compressed, lossless: r.tracks.lossless },
+            transcripts: Transcripts { cleaned: r.transcripts.cleaned, original: r.transcripts.original, live: r.transcripts.live },
+            tags: RenderOptions { source: r.tags.source, speaker: r.tags.speaker, timestamps: r.tags.timestamps },
+            summary: r.summary,
+        }
+    }
+}
+
+impl ExportOptions {
+    pub fn check_selection(&self) -> Result<(), ExportError> {
+        let nothing = self.mix == Formats::default()
+            && self.tracks == Formats::default()
+            && self.transcripts == Transcripts::default()
+            && !self.summary;
+        if nothing { Err(ExportError::NothingSelected) } else { Ok(()) }
+    }
+}
+
+/// Session names are UTC timestamps, with a `-<n>` suffix when two started in the same second.
+fn folder_name(session: &str, timezone: &TimeZone) -> String {
+    const STAMP: usize = "0000-00-00T00-00-00".len();
+    let local = || {
+        let (stamp, suffix) = session.split_at_checked(STAMP)?;
+        let numbered = suffix.strip_prefix('-').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if !suffix.is_empty() && !numbered {
+            return None;
+        }
+        let utc = DateTime::strptime("%Y-%m-%dT%H-%M-%S", stamp).ok()?.to_zoned_datetime(TimeZone::UTC).ok()?;
+        let local = utc.with_time_zone(timezone.clone()).strftime("%Y-%m-%dT%H-%M-%S%z");
+        Some(format!("{local}{suffix}"))
+    };
+    local().unwrap_or_else(|| session.to_string())
 }
 
 /// Progress of the current stage.
@@ -327,17 +366,16 @@ pub fn export_session(
     dest_parent: &Path,
     options: &ExportOptions,
     settings: &CompressionSettings,
+    timezone: &TimeZone,
     progress: &Progress,
     cancel: &AtomicBool,
 ) -> Result<PathBuf, ExportError> {
     if manifest::is_recording(dir) {
         return Err(ExportError::SessionActive);
     }
-    let transcripts = options.transcripts != Transcripts::default();
-    if options.mix == Formats::default() && options.tracks == Formats::default() && !transcripts && !options.summary {
-        return Err(ExportError::NothingSelected);
-    }
-    let name = dir.file_name().map_or_else(|| "session".into(), |n| n.to_string_lossy().into_owned());
+    options.check_selection()?;
+    let session = dir.file_name().map_or_else(|| "session".into(), |n| n.to_string_lossy().into_owned());
+    let name = folder_name(&session, timezone);
     let staging = create_staging(dest_parent, &name)?;
     Job { dir, out: &staging.0, progress, cancel }.run(options, settings)?;
     let target = numbered(dest_parent, &name).find(|p| p.symlink_metadata().is_err()).expect("the candidate names are endless");
@@ -459,7 +497,7 @@ mod tests {
     }
 
     fn run(dir: &Path, out: &Path, options: &ExportOptions) -> Result<PathBuf, ExportError> {
-        export_session(dir, out, options, &SETTINGS, &|_, _| {}, &AtomicBool::new(false))
+        export_session(dir, out, options, &SETTINGS, &TimeZone::UTC, &|_, _| {}, &AtomicBool::new(false))
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -522,10 +560,22 @@ mod tests {
     }
 
     #[test]
+    fn folder_names_are_local_time_with_an_offset() {
+        let eastern = TimeZone::get("America/New_York").unwrap();
+        assert_eq!(folder_name("2026-12-27T01-05-50", &eastern), "2026-12-26T20-05-50-0500");
+        assert_eq!(folder_name("2026-07-01T12-00-00", &eastern), "2026-07-01T08-00-00-0400");
+        assert_eq!(folder_name("2026-12-27T01-05-50", &TimeZone::UTC), "2026-12-27T01-05-50+0000");
+        assert_eq!(folder_name("2026-12-27T01-05-50-1", &eastern), "2026-12-26T20-05-50-0500-1");
+        for other in ["s", "meeting", "2026-12-27T01-05-50-copy", "2026-13-27T01-05-50", "2026-12-27T01-05-5é"] {
+            assert_eq!(folder_name(other, &eastern), other);
+        }
+    }
+
+    #[test]
     fn cancel_removes_the_partial_folder() {
         let (dir, out) = session("cancel");
         add_text(&dir);
-        let result = export_session(&dir, &out, &defaults(), &SETTINGS, &|_, _| {}, &AtomicBool::new(true));
+        let result = export_session(&dir, &out, &defaults(), &SETTINGS, &TimeZone::UTC, &|_, _| {}, &AtomicBool::new(true));
         assert!(matches!(result, Err(ExportError::Cancelled)));
         assert!(names(&out).is_empty());
     }

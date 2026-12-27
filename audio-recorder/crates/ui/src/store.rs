@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use audio_recorder_schema::{
     Schema,
     ipc::{
-        AudioVersion, DeviceDto, DeviceList, ExportProgressDto, JobDto, JobDtoKind, JobDtoState, JobList, LiveTranscriptEventDto, MixDto, NoArgs, PlaybackStateDto, RecorderEventDto,
+        AudioVersion, DeviceDto, DeviceList, JobDto, JobDtoKind, JobDtoState, JobList, LiveTranscriptEventDto, MixDto, NoArgs, PlaybackStateDto, RecorderEventDto,
         SessionDetailDto, SessionList, SessionNameArgs, SessionState, SessionStatusDto, SessionSummaryDto, SettingsDto, SnippetDto,
     },
     theme::Theme,
@@ -66,7 +66,6 @@ pub struct Store {
     pub playback: RwSignal<PlaybackStateDto>,
     pub confirm: RwSignal<Option<Confirm>>,
     pub export: RwSignal<Option<SessionSummaryDto>>,
-    pub export_progress: RwSignal<Option<ExportProgressDto>>,
     pub tab: RwSignal<Tab>,
     pub jobs: RwSignal<Vec<JobDto>>,
     pub transcript_rev: RwSignal<u32>,
@@ -100,7 +99,6 @@ impl Store {
             playback: RwSignal::new(idle_playback()),
             confirm: RwSignal::new(None),
             export: RwSignal::new(None),
-            export_progress: RwSignal::new(None),
             tab: RwSignal::new(Tab::Sessions),
             jobs: RwSignal::new(Vec::new()),
             transcript_rev: RwSignal::new(0),

@@ -6,7 +6,7 @@ use std::{
 
 use audio_recorder_schema::{
     SchemaError, from_json_str,
-    jobs::{Job, JobKind, JobState},
+    jobs::{ExportRequest, Job, JobKind, JobState},
     to_json_string_pretty,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339, macros::format_description};
@@ -160,12 +160,23 @@ impl JobStore {
         if let Some(existing) = self.list()?.into_iter().find(|j| j.kind == kind && j.session == session && is_active(&j.state)) {
             return Ok((existing, false));
         }
+        Ok((self.create(kind, session, replace, None)?, true))
+    }
+
+    /// Unlike other kinds, exports are never deduplicated: each has its own options and folder.
+    pub fn enqueue_export(&self, session: &str, request: ExportRequest) -> Result<Job, JobError> {
+        self.create(JobKind::Export, session, false, Some(request))
+    }
+
+    fn create(&self, kind: JobKind, session: &str, replace: bool, export: Option<ExportRequest>) -> Result<Job, JobError> {
         let job = Job {
             version: JOB_VERSION,
             id: self.new_id(),
             kind,
             session: session.to_string(),
             replace,
+            export,
+            output: None,
             state: JobState::Queued,
             created_at: timestamp(),
             started_at: None,
@@ -175,14 +186,14 @@ impl JobStore {
             error: None,
         };
         self.save(&job)?;
-        Ok((job, true))
+        Ok(job)
     }
 
     pub fn has_active_audio_job(&self, session: &str) -> Result<bool, JobError> {
         Ok(self
             .list()?
             .iter()
-            .any(|j| j.session == session && is_active(&j.state) && matches!(j.kind, JobKind::Transcribe | JobKind::Compress)))
+            .any(|j| j.session == session && is_active(&j.state) && matches!(j.kind, JobKind::Transcribe | JobKind::Compress | JobKind::Export)))
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), JobError> {
@@ -282,6 +293,8 @@ impl JobStore {
 
 #[cfg(test)]
 mod tests {
+    use audio_recorder_schema::jobs::{ExportFormats, ExportTags, ExportTranscripts};
+
     use super::*;
 
     fn store(tag: &str) -> JobStore {
@@ -327,6 +340,28 @@ mod tests {
         assert!(!s.has_active_audio_job("b").unwrap());
         s.cancel(&job.id).unwrap();
         assert!(!s.has_active_audio_job("a").unwrap());
+    }
+
+    #[test]
+    fn exports_are_not_deduplicated_and_block_audio_deletion() {
+        let s = store("export");
+        let request = export_request();
+        let a = s.enqueue_export("a", request.clone()).unwrap();
+        let b = s.enqueue_export("a", request).unwrap();
+        assert_ne!(a.id, b.id);
+        assert_eq!(s.list().unwrap().len(), 2);
+        assert!(s.has_active_audio_job("a").unwrap());
+    }
+
+    fn export_request() -> ExportRequest {
+        ExportRequest {
+            destination: "/out".into(),
+            mix: ExportFormats { compressed: true, lossless: false },
+            tracks: ExportFormats { compressed: false, lossless: false },
+            transcripts: ExportTranscripts { cleaned: false, original: false, live: false },
+            tags: ExportTags { timestamps: true, source: false, speaker: true },
+            summary: true,
+        }
     }
 
     #[test]

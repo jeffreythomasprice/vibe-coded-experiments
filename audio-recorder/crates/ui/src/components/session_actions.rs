@@ -37,7 +37,7 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
     let summarize = active(JobDtoKind::Summarize);
     let compress = active(JobDtoKind::Compress);
     let clean = active(JobDtoKind::Clean);
-    let audio_busy = transcribe.is_some() || compress.is_some();
+    let audio_busy = transcribe.is_some() || compress.is_some() || active(JobDtoKind::Export).is_some();
     let readable = s.error.is_none();
     let mut items = Vec::new();
 
@@ -108,7 +108,17 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
         }));
     }
 
-    for (id, label) in [(transcribe, "Cancel transcription"), (clean, "Cancel cleanup"), (summarize, "Cancel summary"), (compress, "Cancel compression")] {
+    let cancellable = [
+        (transcribe, "Cancel transcription"),
+        (clean, "Cancel cleanup"),
+        (summarize, "Cancel summary"),
+        (compress, "Cancel compression"),
+    ];
+    let exports = jobs
+        .iter()
+        .filter(|j| j.kind == JobDtoKind::Export && j.session == s.name && job_active(j))
+        .map(|j| (Some(j.id.clone()), "Cancel export"));
+    for (id, label) in cancellable.into_iter().chain(exports) {
         if let Some(id) = id {
             items.push(item(open, label.into(), false, move || {
                 run(store, "cancel_job", JobIdArgs { id: id.clone() }, move |_: Empty| refresh_jobs(store));
@@ -119,7 +129,6 @@ fn entries(store: Store, s: &SessionSummaryDto, open: RwSignal<bool>) -> Vec<Any
     if readable {
         let session = s.clone();
         items.push(item(open, "Export\u{2026}".into(), false, move || {
-            store.export_progress.set(None);
             store.export.set(Some(session.clone()));
         }));
     }

@@ -373,13 +373,14 @@ fn describe_job(job: &Job) -> String {
         (Some(stage), Some(f), _) => format!("{stage} {:.0}%", f * 100.0),
         (Some(stage), None, _) => stage.clone(),
         (None, _, Some(error)) => error.clone(),
-        _ => String::new(),
+        _ => job.output.clone().unwrap_or_default(),
     };
     let kind = match job.kind {
         JobKind::Transcribe => "transcribe",
         JobKind::Compress => "compress",
         JobKind::Summarize => "summarize",
         JobKind::Clean => "clean",
+        JobKind::Export => "export",
     };
     format!("{}  {kind:<10}  {state:<9}  {}  {detail}", job.id, job.session).trim_end().to_string()
 }

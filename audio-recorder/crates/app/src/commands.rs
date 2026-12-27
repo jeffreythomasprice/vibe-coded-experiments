@@ -68,7 +68,7 @@ pub enum CommandError {
     AlreadyCompressed(String),
     #[error(transparent)]
     Compress(#[from] CompressError),
-    #[error("{0} is being transcribed or compressed; wait for that task or cancel it")]
+    #[error("{0} is being transcribed, compressed or exported; wait for that task or cancel it")]
     AudioBusy(String),
     #[error(transparent)]
     Manifest(#[from] audio_recorder_core::session::manifest::ManifestError),
@@ -82,10 +82,8 @@ pub enum CommandError {
     RecordingActive,
     #[error(transparent)]
     Export(#[from] ExportError),
-    #[error("another export is already running")]
-    ExportRunning,
-    #[error("{0} is being exported; wait for that or cancel it")]
-    Exporting(String),
+    #[error("the folder name {} is not valid UTF-8", .0.display())]
+    FolderName(std::path::PathBuf),
 }
 
 impl CommandError {
@@ -109,7 +107,7 @@ impl CommandError {
             CommandError::Summary(_) | CommandError::NoSummary(_) | CommandError::AlreadySummarized(_) => IpcErrorKind::Summarization,
             CommandError::Cleanup(_) | CommandError::AlreadyCleaned(_) => IpcErrorKind::Cleanup,
             CommandError::Playback(_) | CommandError::RecordingActive => IpcErrorKind::Playback,
-            CommandError::Export(_) | CommandError::ExportRunning | CommandError::Exporting(_) => IpcErrorKind::Export,
+            CommandError::Export(_) | CommandError::FolderName(_) => IpcErrorKind::Export,
         };
         IpcError { kind, message: self.to_string() }
     }
@@ -286,9 +284,6 @@ pub fn delete_session(args: Value, state: State<'_, AppState>) -> Result<Value, 
         if active.is_some_and(|s| dto::session_name(&s.dir) == a.name) {
             return Err(CommandError::RecordingActive);
         }
-        if state.exports.is_exporting(&a.name) {
-            return Err(CommandError::Exporting(a.name));
-        }
         if state.playback.state().session.as_deref().map(dto::session_name).as_deref() == Some(a.name.as_str()) {
             state.playback.stop();
         }
@@ -397,9 +392,6 @@ pub fn delete_audio(args: Value, state: State<'_, AppState>) -> Result<Value, Va
         }
         if state.jobs.has_active_audio_job(&a.name)? {
             return Err(CommandError::AudioBusy(a.name));
-        }
-        if state.exports.is_exporting(&a.name) {
-            return Err(CommandError::Exporting(a.name));
         }
         if state.playback.state().session.as_deref().map(dto::session_name).as_deref() == Some(a.name.as_str()) {
             state.playback.stop();

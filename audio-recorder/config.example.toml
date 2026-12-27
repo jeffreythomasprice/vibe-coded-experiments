@@ -43,6 +43,11 @@ whisper_model = "ggml-small.bin"
 [cleanup]
 auto = true             # after transcription, have the LLM fix obvious mis-hearings
 
+[export]
+# Timezone used in export folder names, such as "UTC" or "America/New_York".
+# Default: the system timezone
+# timezone = "America/New_York"
+
 [summarization]
 auto = true
 # Default: the transcript's language

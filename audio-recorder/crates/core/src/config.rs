@@ -6,11 +6,13 @@ use std::{
 
 use audio_recorder_schema::{
     SchemaError,
-    config::{CleanupConfig, CompressionConfig, Config, LlmConfig, SampleFormat, SummarizationConfig, TranscriptionConfig},
+    config::{CleanupConfig, CompressionConfig, Config, ExportConfig, LlmConfig, SampleFormat, SummarizationConfig, TranscriptionConfig},
     from_toml_layers,
 };
 
 pub use audio_recorder_schema::config::LlmProvider;
+
+use jiff::tz::TimeZone;
 
 use crate::paths::{self, PathsError};
 
@@ -32,6 +34,8 @@ pub enum ConfigError {
     Paths(#[from] PathsError),
     #[error("config.example.toml has no value for {0}")]
     MissingDefault(&'static str),
+    #[error("unknown export.timezone {name:?}: {source}")]
+    Timezone { name: String, source: jiff::Error },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -244,6 +248,27 @@ impl CleanupSettings {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExportSettings {
+    /// `None` is the system timezone.
+    pub timezone: Option<TimeZone>,
+}
+
+impl ExportSettings {
+    fn resolve(config: &ExportConfig) -> Result<Self, ConfigError> {
+        let timezone = config
+            .timezone
+            .as_deref()
+            .map(|name| TimeZone::get(name).map_err(|source| ConfigError::Timezone { name: name.to_string(), source }))
+            .transpose()?;
+        Ok(Self { timezone })
+    }
+
+    pub fn timezone(&self) -> TimeZone {
+        self.timezone.clone().unwrap_or_else(TimeZone::system)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedConfig {
     pub sessions_dir: PathBuf,
@@ -254,6 +279,7 @@ pub struct ResolvedConfig {
     pub llm: LlmSettings,
     pub summarization: SummarizationSettings,
     pub cleanup: CleanupSettings,
+    pub export: ExportSettings,
     pub source: Option<PathBuf>,
 }
 
@@ -302,7 +328,8 @@ impl ResolvedConfig {
         let llm = LlmSettings::resolve(&config.llm.clone().unwrap_or_default(), std::env::var(ANTHROPIC_API_KEY_ENV).ok());
         let summarization = config.summarization.as_ref().map(SummarizationSettings::resolve).unwrap_or_default();
         let cleanup = config.cleanup.as_ref().map(CleanupSettings::resolve).unwrap_or_default();
-        Ok(Self { sessions_dir, sample_format: config.sample_format, log_file, transcription, compression, llm, summarization, cleanup, source })
+        let export = ExportSettings::resolve(&config.export.clone().unwrap_or_default())?;
+        Ok(Self { sessions_dir, sample_format: config.sample_format, log_file, transcription, compression, llm, summarization, cleanup, export, source })
     }
 }
 
@@ -420,6 +447,19 @@ mod tests {
         let cfg = ResolvedConfig::load_from(&[path]).unwrap();
         assert!(!cfg.summarization.auto);
         assert_eq!(cfg.summarization.language, None);
+    }
+
+    #[test]
+    fn export_timezone() {
+        let dir = tmp("timezone");
+        let cfg = ResolvedConfig::load_from(&[dir.join("missing.toml")]).unwrap();
+        assert_eq!(cfg.export.timezone, None);
+        let path = write(&dir, "a", "[export]\ntimezone = \"America/New_York\"\n");
+        let cfg = ResolvedConfig::load_from(&[path]).unwrap();
+        assert_eq!(cfg.export.timezone().iana_name(), Some("America/New_York"));
+        let path = write(&dir, "b", "[export]\ntimezone = \"Mars/Olympus\"\n");
+        let err = ResolvedConfig::load_from(&[path]).unwrap_err();
+        assert!(matches!(err, ConfigError::Timezone { .. }), "{err}");
     }
 
     #[test]

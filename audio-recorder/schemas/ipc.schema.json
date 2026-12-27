@@ -902,7 +902,8 @@
         "finished_at",
         "stage",
         "fraction",
-        "error"
+        "error",
+        "output"
       ],
       "properties": {
         "id": {
@@ -914,7 +915,8 @@
             "transcribe",
             "compress",
             "summarize",
-            "clean"
+            "clean",
+          "export"
           ]
         },
         "session": {
@@ -966,6 +968,31 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "EnqueueExportResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job"
+      ],
+      "properties": {
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/JobDto"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       }
@@ -1273,24 +1300,6 @@
         "transcripts": { "$ref": "#/definitions/ExportTranscripts" },
         "tags": { "$ref": "#/definitions/ExportTags" },
         "summary": { "type": "boolean" }
-      }
-    },
-    "ExportResultDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["path"],
-      "properties": {
-        "path": { "type": ["string", "null"] }
-      }
-    },
-    "ExportProgressDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["name", "stage", "fraction"],
-      "properties": {
-        "name": { "type": "string" },
-        "stage": { "type": "string" },
-        "fraction": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     }
   }

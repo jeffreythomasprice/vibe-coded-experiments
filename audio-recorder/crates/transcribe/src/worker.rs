@@ -1,5 +1,5 @@
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -12,7 +12,8 @@ use audio_recorder_core::{
     cleanup::CleanupError,
     compress,
     compress::CompressError,
-    config::{CleanupSettings, CompressionSettings, LlmSettings, SummarizationSettings, TranscriptionSettings},
+    config::{CleanupSettings, CompressionSettings, ExportSettings, LlmSettings, SummarizationSettings, TranscriptionSettings},
+    export::{self, ExportError, ExportOptions},
     jobs::{JobError, JobStore},
     library, llm, summary,
     summary::SummaryError,
@@ -37,7 +38,8 @@ pub enum RunError {
 }
 
 pub trait Runner: Sync {
-    fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError>;
+    /// Returns what the job wrote outside its session, if anything.
+    fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError>;
 
     fn follow_ups(&self, _job: &Job) -> Vec<(JobKind, bool)> {
         Vec::new()
@@ -55,6 +57,7 @@ pub struct JobRunner {
     pub llm: LlmSettings,
     pub summarization: SummarizationSettings,
     pub cleanup: CleanupSettings,
+    pub export: ExportSettings,
 }
 
 impl JobRunner {
@@ -66,6 +69,7 @@ impl JobRunner {
             llm: config.llm.clone(),
             summarization: config.summarization.clone(),
             cleanup: config.cleanup,
+            export: config.export.clone(),
         }
     }
 
@@ -138,16 +142,34 @@ impl JobRunner {
             Err(e) => Err(RunError::Failed(e.to_string())),
         }
     }
+
+    fn export(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<PathBuf, RunError> {
+        let dir = library::session_dir(&self.sessions_dir, &job.session).map_err(|e| RunError::Failed(e.to_string()))?;
+        let request = job.export.as_ref().ok_or_else(|| RunError::Failed("the task has no export options".into()))?;
+        let report = |stage: &str, fraction: f32| {
+            progress(Progress { stage: stage.to_string(), fraction: Some(fraction.clamp(0.0, 1.0)) });
+        };
+        let options = ExportOptions::from(request);
+        let timezone = self.export.timezone();
+        let destination = Path::new(&request.destination);
+        match export::export_session(&dir, destination, &options, &self.compression, &timezone, &report, &cancel) {
+            Ok(folder) => Ok(folder),
+            Err(ExportError::Cancelled) => Err(RunError::Cancelled),
+            Err(e) => Err(RunError::Failed(e.to_string())),
+        }
+    }
 }
 
 impl Runner for JobRunner {
-    fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError> {
-        match job.kind {
+    fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
+        let done = match job.kind {
             JobKind::Transcribe => self.transcribe(job, progress, cancel),
             JobKind::Compress => self.compress(job, progress, cancel),
             JobKind::Summarize => self.summarize(job, progress, cancel),
             JobKind::Clean => self.clean(job, progress, cancel),
-        }
+            JobKind::Export => return self.export(job, progress, cancel).map(Some),
+        };
+        done.map(|()| None)
     }
 
     fn follow_ups(&self, job: &Job) -> Vec<(JobKind, bool)> {
@@ -224,7 +246,8 @@ fn run_one(store: &JobStore, runner: &dyn Runner, job: Job, stop: &AtomicBool) -
 
     let mut job = shared.lock().expect("progress lock").0.clone();
     match outcome {
-        Ok(()) => {
+        Ok(output) => {
+            job.output = output.map(|p| p.to_string_lossy().into_owned());
             store.finish(&mut job, JobState::Done, None)?;
             for (kind, replace) in runner.follow_ups(&job) {
                 if let Err(e) = store.enqueue(kind, &job.session, replace) {
@@ -252,7 +275,9 @@ fn run_one(store: &JobStore, runner: &dyn Runner, job: Job, stop: &AtomicBool) -
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
-    use audio_recorder_core::jobs::post_session_kinds;
+    use audio_recorder_core::{jobs::post_session_kinds, session::manifest};
+    use audio_recorder_schema::jobs::{ExportFormats, ExportRequest, ExportTags, ExportTranscripts};
+    use jiff::tz::TimeZone;
 
     use super::*;
 
@@ -264,7 +289,7 @@ mod tests {
     }
 
     impl Runner for Stub {
-        fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<(), RunError> {
+        fn run(&self, job: &Job, progress: ProgressFn, cancel: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.order.lock().unwrap().push(job.session.clone());
             progress(Progress { stage: "working".into(), fraction: Some(0.5) });
@@ -277,7 +302,7 @@ mod tests {
             if job.session == self.fail {
                 return Err(RunError::Failed("boom".into()));
             }
-            Ok(())
+            Ok(None)
         }
     }
 
@@ -315,9 +340,9 @@ mod tests {
     fn a_finished_job_queues_its_follow_ups_which_run_in_the_same_pass() {
         struct Chained(Mutex<Vec<(JobKind, bool)>>);
         impl Runner for Chained {
-            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
+            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
                 self.0.lock().unwrap().push((job.kind, job.replace));
-                if job.session == "bad" { Err(RunError::Failed("boom".into())) } else { Ok(()) }
+                if job.session == "bad" { Err(RunError::Failed("boom".into())) } else { Ok(None) }
             }
             fn follow_ups(&self, job: &Job) -> Vec<(JobKind, bool)> {
                 if matches!(job.kind, JobKind::Transcribe) { vec![(JobKind::Summarize, true)] } else { Vec::new() }
@@ -371,9 +396,10 @@ mod tests {
     }
 
     impl Runner for PostSession {
-        fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
+        fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
             self.ran.lock().unwrap().push(job.kind);
-            if job.kind == JobKind::Transcribe { (self.transcribe)() } else { Ok(()) }
+            let done = if job.kind == JobKind::Transcribe { (self.transcribe)() } else { Ok(()) };
+            done.map(|()| None)
         }
         fn follow_ups(&self, job: &Job) -> Vec<(JobKind, bool)> {
             self.runner.follow_ups(job)
@@ -485,8 +511,8 @@ mod tests {
     fn a_failed_cleanup_does_not_stop_the_summary() {
         struct FailsCleanup;
         impl Runner for FailsCleanup {
-            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
-                if job.kind == JobKind::Clean { Err(RunError::Failed("boom".into())) } else { Ok(()) }
+            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
+                if job.kind == JobKind::Clean { Err(RunError::Failed("boom".into())) } else { Ok(None) }
             }
         }
         let s = store("failed-clean");
@@ -501,11 +527,11 @@ mod tests {
     fn a_panicking_runner_fails_the_job_but_not_the_worker() {
         struct Panics;
         impl Runner for Panics {
-            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<(), RunError> {
+            fn run(&self, job: &Job, _: ProgressFn, _: Arc<AtomicBool>) -> Result<Option<PathBuf>, RunError> {
                 if job.session == "a" {
                     panic!("boom");
                 }
-                Ok(())
+                Ok(None)
             }
         }
         let s = store("panic");
@@ -515,6 +541,43 @@ mod tests {
         let jobs = s.list().unwrap();
         assert_eq!(jobs[0].state, JobState::Failed);
         assert_eq!(jobs[1].state, JobState::Done);
+    }
+
+    #[test]
+    fn an_export_records_its_folder_and_fails_on_a_missing_item() {
+        let sessions = s_dir("export-sessions");
+        let session = sessions.join("2026-12-27T01-05-50");
+        let out = s_dir("export-out");
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        manifest::save(&session, &manifest::new_manifest("2026-12-27T01:05:50Z".into())).unwrap();
+        std::fs::write(
+            session.join(transcript::TRANSCRIPT_FILE),
+            r#"{ "version": 1, "created_at": "t", "model": "m", "language": null, "diarized": false, "sources": {}, "speakers": {}, "snippets": [] }"#,
+        )
+        .unwrap();
+        let request = |summary| ExportRequest {
+            destination: out.to_string_lossy().into_owned(),
+            mix: ExportFormats { compressed: false, lossless: false },
+            tracks: ExportFormats { compressed: false, lossless: false },
+            transcripts: ExportTranscripts { cleaned: false, original: true, live: false },
+            tags: ExportTags { timestamps: true, source: false, speaker: true },
+            summary,
+        };
+        let s = store("export");
+        let good = s.enqueue_export("2026-12-27T01-05-50", request(false)).unwrap();
+        let bad = s.enqueue_export("2026-12-27T01-05-50", request(true)).unwrap();
+        let mut config = ResolvedConfig::load_from(&[]).unwrap();
+        config.sessions_dir = sessions;
+        config.export.timezone = Some(TimeZone::get("America/New_York").unwrap());
+        assert_eq!(run_until_idle(&s, &JobRunner::new(&config), &AtomicBool::new(false)).unwrap(), Some(2));
+        let folder = out.join("2026-12-26T20-05-50-0500");
+        let done = s.get(&good.id).unwrap();
+        assert_eq!((done.state, done.output), (JobState::Done, Some(folder.to_string_lossy().into_owned())));
+        assert!(folder.join("transcript-original.txt").is_file());
+        let failed = s.get(&bad.id).unwrap();
+        assert_eq!((failed.state, failed.output), (JobState::Failed, None));
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
     }
 
     #[test]

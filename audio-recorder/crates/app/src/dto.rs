@@ -191,6 +191,7 @@ pub fn job(j: &Job) -> JobDto {
             JobKind::Compress => JobDtoKind::Compress,
             JobKind::Summarize => JobDtoKind::Summarize,
             JobKind::Clean => JobDtoKind::Clean,
+            JobKind::Export => JobDtoKind::Export,
         },
         session: j.session.clone(),
         replace: j.replace,
@@ -207,6 +208,7 @@ pub fn job(j: &Job) -> JobDto {
         stage: j.stage.clone(),
         fraction: j.fraction,
         error: j.error.clone(),
+        output: j.output.clone(),
     }
 }
 
