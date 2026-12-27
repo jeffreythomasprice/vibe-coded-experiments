@@ -91,8 +91,13 @@ pub fn format_timestamp(ns: u64) -> String {
 }
 
 pub fn render(transcript: &Transcript, options: RenderOptions) -> String {
-    let mut out = String::new();
-    for snippet in &transcript.snippets {
+    render_lines(transcript, options).map(|line| line + "\n").collect()
+}
+
+/// One line per snippet, in order.
+pub fn render_lines(transcript: &Transcript, options: RenderOptions) -> impl Iterator<Item = String> + '_ {
+    transcript.snippets.iter().map(move |snippet| {
+        let mut out = String::new();
         if options.timestamps {
             out.push('[');
             out.push_str(&format_timestamp(snippet.start_ns));
@@ -112,10 +117,9 @@ pub fn render(transcript: &Transcript, options: RenderOptions) -> String {
                 out.push_str("] ");
             }
         }
-        out.push_str(snippet.text.trim());
-        out.push('\n');
-    }
-    out
+        out.push_str(&snippet.text.trim().replace(['\r', '\n'], " "));
+        out
+    })
 }
 
 #[cfg(test)]

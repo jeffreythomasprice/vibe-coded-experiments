@@ -1,16 +1,15 @@
 in flight:
 
-various bugfixes related to crashing in whisper
+fixing summary timestamps
 
 
 todo:
 
-test retranscription, should have exactly 5 speakers
-test cleaned up transcript
 test summary
 
 
 we should have an export command in the actions menu
+
 this should present a modal dialog with some options:
 - which of the uncompressed or compressed audio to include, or both
 	- default should be compressed only if available, uncompressed only otherwise
@@ -22,4 +21,11 @@ this should present a modal dialog with some options:
 	- default should be time and speaker
 - whether to include the sumamry
 	- default yes
+
+if any of those items are unavailable (e.g. no summary exists, or no transcript exists) we should present a warning to that effect on the dialog isntead of any controls about that item, but still allow the export, just omitting that item
+
 we should change the transcript options on the main UI to match, i.e. do not show source by default
+
+
+link multiple sessions together, plus extra notes files, to get better summaries
+e.g. link it to my hand-written notes

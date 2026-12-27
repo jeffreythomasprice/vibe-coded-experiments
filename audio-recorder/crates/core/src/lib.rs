@@ -2,6 +2,7 @@ mod atomic;
 pub mod audio_file;
 pub mod balance;
 pub mod chunk;
+mod cite;
 pub mod cleanup;
 pub mod compress;
 pub mod config;
