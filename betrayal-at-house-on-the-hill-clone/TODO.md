@@ -5,14 +5,15 @@ in flight:
 
 todo:
 
-needs testing:
-- starting the haunt should clearly identify who is the traitor, and the "Pass to X" screens should clearly identify which characters are involved
-- end game screen
-- various non-stat-check rolls also present dice, e.g. random haunt nonsense, attacks
-- big dialogs with scrollbars, e.g. maybe haunt text
-- spirit board should show the room preview too
-- item button next to end turn, clicking on items in portrait shows the same item menu; can use, drop, or give items
-- space ends turn
+when being forced to place a room, e.g. because an omen needs it, we currently place buttons near the end turn button to indicate positioning
+we should just show the placeholder graphic and use the rotation buttons like normal room placement to allow the user to position the new room
+
+
+if a hero is out of the game as a result of some victory condition, e.g. leaving the house for haunt 46, we currently show them as dead with the skull symbol
+we should instead list them as "Escaped" or something in the portrait hover text, and have some other, happier, symbol to put over their portrait to indicate that they are out of the game
+
+
+we need an omen tracker UI element so we can see how many omens have been found and what we'll have to roll next time to get or avoid the haunt
 
 
 event log

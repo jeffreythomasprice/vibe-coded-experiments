@@ -69,15 +69,6 @@ pub(crate) fn horror_line(
     widgets::text_centered(ui, font, text, top_middle, scale, color, UI_LAYER);
 }
 
-/// The light of the logo as a failing bulb has it: steady, with the odd dip.
-fn flicker(time: f32) -> f32 {
-    if (time * 23.0).sin() * (time * 7.3).sin() > 0.93 {
-        0.55
-    } else {
-        1.0
-    }
-}
-
 impl Scene for Title {
     fn name(&self) -> &'static str {
         "title"
@@ -102,7 +93,7 @@ impl Scene for Title {
         }
     }
 
-    fn draw(&self, _world: &mut DrawList, ui: &mut DrawList, viewport: Vec2, time: f32) {
+    fn draw(&self, _world: &mut DrawList, ui: &mut DrawList, viewport: Vec2, _time: f32) {
         let window = viewport / ui_scale(viewport);
         ui.rect(Vec2::ZERO, window, BACKGROUND, UI_LAYER);
 
@@ -118,7 +109,7 @@ impl Scene for Title {
         let line = LOGO_PX * scale;
         let extra = EDITION_GAP + EDITION_HEIGHT + PROMPT_GAP;
         let top = (window.y * 0.5 - line * LOGO.len() as f32 * 0.6 - extra * 0.5).round();
-        let lit = (255.0 * flicker(time)) as u8;
+        let lit = 255;
         for (index, text) in LOGO.iter().enumerate() {
             let y = top + index as f32 * line;
             let middle = (window.x / 2.0).round();
@@ -139,8 +130,6 @@ impl Scene for Title {
             UI_LAYER,
         );
 
-        let pulse = 0.5 + 0.5 * (time * 2.5).sin();
-        let alpha = (110.0 + 145.0 * pulse) as u8;
         let y = (logo_bottom + EDITION_GAP + EDITION_HEIGHT + PROMPT_GAP).round();
         widgets::text_centered(
             ui,
@@ -148,7 +137,7 @@ impl Scene for Title {
             PROMPT,
             vec2((window.x / 2.0).round(), y),
             2.0,
-            [200, 190, 170, alpha],
+            [200, 190, 170, 255],
             UI_LAYER,
         );
     }
