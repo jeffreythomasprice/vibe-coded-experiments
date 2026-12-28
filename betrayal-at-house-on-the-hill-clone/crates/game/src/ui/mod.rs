@@ -3,6 +3,7 @@
 
 pub(crate) mod dice;
 pub(crate) mod layout;
+pub(crate) mod scroll;
 pub(crate) mod widgets;
 
 use camera::Rect;

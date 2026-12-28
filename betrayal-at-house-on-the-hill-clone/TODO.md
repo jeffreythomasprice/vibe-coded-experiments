@@ -7,11 +7,7 @@ needs testing:
 - starting the haunt should clearly identify who is the traitor, and the "Pass to X" screens should clearly identify which characters are involved
 - end game screen
 - various non-stat-check rolls also present dice, e.g. random haunt nonsense, attacks
-
-
-when a dialog is really long we currently put a "more" and "back" button
-it would be nice instead if we supported a scrollbar and had the text be scrollable, either either clicking or dragging on the scrollbar in the right place, or via the mouse wheel
-then we can get rid of the "more" and "back" buttons
+- big dialogs with scrollbars, e.g. maybe haunt text
 
 
 when automatically panning the camera we should double the pan speed

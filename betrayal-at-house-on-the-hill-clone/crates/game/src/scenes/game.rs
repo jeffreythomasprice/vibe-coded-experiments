@@ -48,6 +48,7 @@ impl Scene for Map {
     fn update(&mut self, ctx: &mut Ctx, dt: f32, viewport: Vec2) -> Transition {
         Map::update(self, dt, viewport);
         self.show_new_rooms(ctx.table);
+        self.clamp_scrolls(ctx.table, viewport);
         if self.end_due(dt) {
             let summary = self.end_summary();
             return Transition::Push(Box::new(EndScreen::new(summary, ctx)));

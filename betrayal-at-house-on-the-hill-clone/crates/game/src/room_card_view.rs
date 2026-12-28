@@ -1,11 +1,12 @@
 //! A room being read, as a card: its name and text, and the cards that were drawn in it,
-//! each of which can be opened. A long list of cards goes over pages.
+//! each of which can be opened. A long list of cards scrolls.
 
 use camera::Rect;
 use glam::{Vec2, vec2};
 
 use crate::gfx::{DrawList, FontId, SpriteId, SpriteTable, WHITE};
 use crate::ui::layout::{self, Column};
+use crate::ui::scroll::{BAR, Scrollbar};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, CARD_LAYER, theme, ui_scale, wrap};
 
@@ -38,8 +39,6 @@ pub(crate) struct RoomInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RoomControl {
     Card(usize),
-    /// Turns to this page of the cards.
-    Page(usize),
     Close,
 }
 
@@ -63,12 +62,14 @@ pub(crate) struct RoomLayout {
     pub(crate) text: (Vec<String>, Vec2),
     rows: Vec<Row>,
     pub(crate) buttons: Vec<(Button, RoomControl)>,
+    /// Set when there are more cards than fit.
+    pub(crate) scroll: Option<Scrollbar>,
 }
 
 impl RoomLayout {
     pub fn new(
         info: &RoomInfo,
-        page: usize,
+        scroll: usize,
         table: &SpriteTable,
         font: FontId,
         viewport: Vec2,
@@ -94,64 +95,81 @@ impl RoomLayout {
             column.next(tall(&text)).min
         };
 
-        // As many cards to a page as fit on the screen with the buttons.
+        // The cards are listed in what is left of the screen, and scroll if they are too many.
         let beside = inner - PICTURE - 16.0;
-        let wrapped_cards: Vec<(&CardLine, Vec<String>, Vec<String>)> = info
-            .cards
-            .iter()
-            .map(|card| {
-                let title = wrapped(&card.title, 1.0, beside);
-                let lines = card
-                    .lines
-                    .iter()
-                    .flat_map(|line| wrapped(line, 1.0, beside))
-                    .collect();
-                (card, title, lines)
-            })
-            .collect();
+        let wrap_cards = |beside: f32| -> Vec<(&CardLine, Vec<String>, Vec<String>)> {
+            info.cards
+                .iter()
+                .map(|card| {
+                    let title = wrapped(&card.title, 1.0, beside);
+                    let lines = card
+                        .lines
+                        .iter()
+                        .flat_map(|line| wrapped(line, 1.0, beside))
+                        .collect();
+                    (card, title, lines)
+                })
+                .collect()
+        };
         let room = window.y - column.bottom() - BUTTON_HEIGHT - 3.0 * GAP - 2.0 * PAD;
-        let mut pages: Vec<Vec<usize>> = vec![Vec::new()];
-        let mut used = 0.0;
-        for (place, (_, title, lines)) in wrapped_cards.iter().enumerate() {
-            let height = Row::height(title, lines) + GAP;
-            if used + height > room && used > 0.0 {
-                pages.push(Vec::new());
-                used = 0.0;
-            }
-            used += height;
-            if let Some(page) = pages.last_mut() {
-                page.push(place);
-            }
+        let heights = |cards: &[(&CardLine, Vec<String>, Vec<String>)]| -> Vec<f32> {
+            cards
+                .iter()
+                .map(|(_, title, lines)| Row::height(title, lines) + GAP)
+                .collect()
+        };
+        let mut wrapped_cards = wrap_cards(beside);
+        let scrolling = heights(&wrapped_cards).iter().sum::<f32>() - GAP > room;
+        if scrolling {
+            wrapped_cards = wrap_cards(beside - BAR - GAP);
         }
-        let page = page.min(pages.len() - 1);
+        let heights = heights(&wrapped_cards);
+        let start = column.bottom() + GAP;
 
         let mut rows = Vec::new();
-        for &place in &pages[page] {
-            let (card, title, lines) = &wrapped_cards[place];
-            rows.push(Row {
-                rect: column.next(Row::height(title, lines)),
-                place: card.place,
-                picture: card.picture,
-                title: title.clone(),
-                lines: lines.clone(),
-            });
+        let mut view = None;
+        if scrolling {
+            let bar = Scrollbar::new(
+                layout::rect(
+                    vec2(left + WIDTH - PAD - BAR, start),
+                    vec2(BAR, (room - GAP).max(1.0)),
+                ),
+                heights,
+                room,
+                scroll,
+            );
+            for place in bar.shown() {
+                let (card, title, lines) = &wrapped_cards[place];
+                let mut rect = column.next(Row::height(title, lines));
+                rect.max.x -= BAR + GAP;
+                rows.push(Row {
+                    rect,
+                    place: card.place,
+                    picture: card.picture,
+                    title: title.clone(),
+                    lines: lines.clone(),
+                });
+            }
+            view = Some(bar);
+        } else {
+            for (card, title, lines) in &wrapped_cards {
+                rows.push(Row {
+                    rect: column.next(Row::height(title, lines)),
+                    place: card.place,
+                    picture: card.picture,
+                    title: title.clone(),
+                    lines: lines.clone(),
+                });
+            }
         }
-        let height = (column.bottom() + PAD).round();
+        // The same height whatever is scrolled to, so that the buttons stay put.
+        let height = if scrolling {
+            (start + room - GAP + PAD).round()
+        } else {
+            (column.bottom() + PAD).round()
+        };
 
-        let mut wanted = vec![("Close".to_owned(), Style::Go, RoomControl::Close, 70.0)];
-        if pages.len() > 1 {
-            let turn = |to: Option<usize>, text: &str| {
-                let style = if to.is_some() {
-                    Style::Plain
-                } else {
-                    Style::Disabled
-                };
-                let control = RoomControl::Page(to.unwrap_or(page));
-                (text.to_owned(), style, control, BUTTON_HEIGHT)
-            };
-            wanted.insert(0, turn(page.checked_sub(1), "<"));
-            wanted.push(turn(Some(page + 1).filter(|&to| to < pages.len()), ">"));
-        }
+        let wanted = [("Close".to_owned(), Style::Go, RoomControl::Close, 70.0)];
 
         let under = GAP + BUTTON_HEIGHT;
         let top = ((window.y - height - under) / 2.0).max(4.0).round();
@@ -160,6 +178,7 @@ impl RoomLayout {
             min: rect.min + down,
             max: rect.max + down,
         };
+        let scroll = view.map(|bar| bar.moved(down));
         let total = wanted.iter().map(|(.., width)| width + GAP).sum::<f32>() - GAP;
         let mut x = (window.x / 2.0 - total / 2.0).round();
         let buttons = wanted
@@ -184,6 +203,7 @@ impl RoomLayout {
                 })
                 .collect(),
             buttons,
+            scroll,
         }
     }
 
@@ -236,6 +256,9 @@ impl RoomLayout {
             ui::lines(list, font, &row.title, at, theme::ACCENT, CARD_LAYER);
             let at = at + vec2(0.0, 10.0 * row.title.len() as f32);
             ui::lines(list, font, &row.lines, at, theme::DIMMED, CARD_LAYER);
+        }
+        if let Some(bar) = &self.scroll {
+            bar.draw(list, pointer, CARD_LAYER);
         }
         for (button, _) in &self.buttons {
             button.draw(list, font, pointer, 1.0, CARD_LAYER);

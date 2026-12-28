@@ -45,19 +45,9 @@ impl Map {
     }
 
     /// Does what a button of the sheet asks.
-    pub(super) fn turn_sheet(&mut self, control: SheetControl, pages: usize) {
-        if let Some(Sheet::Page { page, .. }) = self.sheets.front_mut() {
-            match control {
-                SheetControl::Previous => {
-                    *page = page.saturating_sub(1);
-                    return;
-                }
-                SheetControl::Next => {
-                    *page = (*page + 1).min(pages.saturating_sub(1));
-                    return;
-                }
-                SheetControl::Done => {}
-            }
+    pub(super) fn turn_sheet(&mut self, control: SheetControl) {
+        match control {
+            SheetControl::Done => {}
         }
         if self.sheets.pop_front().is_none()
             && let Some(ask) = self.game.asking()
@@ -67,11 +57,14 @@ impl Map {
     }
 
     pub(super) fn click_sheet(&mut self, table: &SpriteTable, cursor: Vec2, viewport: Vec2) {
+        if self.press_scrollbar(table, cursor, viewport) {
+            return;
+        }
         let Some(layout) = self.sheet_layout(table, viewport) else {
             return;
         };
         if let Some(control) = layout.control_at(cursor / ui_scale(viewport)) {
-            self.turn_sheet(control, layout.pages);
+            self.turn_sheet(control);
         }
     }
 
@@ -98,7 +91,7 @@ impl Map {
         Sheet::Page {
             title: format!("Haunt {number}: {name} - {side}"),
             body: body.to_owned(),
-            page: 0,
+            scroll: 0,
         }
     }
 
@@ -166,7 +159,7 @@ impl Map {
             Sheet::Page {
                 title: format!("For {name} only"),
                 body: format!("Your secret tokens: {}\n\n{meaning}", numbers.join(" and ")),
-                page: 0,
+                scroll: 0,
             },
         ]
     }

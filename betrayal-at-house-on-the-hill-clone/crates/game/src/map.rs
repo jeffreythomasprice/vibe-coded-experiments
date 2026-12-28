@@ -27,6 +27,7 @@ mod flow;
 mod haunt;
 mod reading;
 mod reveal;
+mod scrolling;
 mod tips;
 mod tokens;
 
@@ -204,6 +205,10 @@ pub(crate) struct Map {
     unread: Option<String>,
     /// The left button went down on the minimap and is still held.
     scrubbing: bool,
+    /// A scrollbar's thumb being dragged.
+    scroll_drag: Option<scrolling::ScrollDrag>,
+    /// What is left of the wheel's notches, which the list scrolls by whole items.
+    wheel_rest: f32,
     pub(crate) dice: Option<DiceRoll>,
     /// The dice of the fight just rolled, for a while.
     pub(crate) fight: Option<FightDice>,
@@ -309,6 +314,8 @@ impl Map {
             reading: None,
             unread: None,
             scrubbing: false,
+            scroll_drag: None,
+            wheel_rest: 0.0,
             dice: None,
             fight: None,
             shown: std::collections::VecDeque::new(),
@@ -500,6 +507,7 @@ impl Map {
     }
 
     pub fn cursor_moved(&mut self, to: Option<Vec2>, viewport: Vec2) {
+        self.drag_scrollbar(to, viewport);
         if let (Some(from), Some(to)) = (self.drag, to) {
             self.camera.drag(to - from, viewport);
             self.drag = Some(to);
@@ -533,6 +541,7 @@ impl Map {
     /// The left button was released.
     pub fn release(&mut self) {
         self.scrubbing = false;
+        self.scroll_drag = None;
     }
 
     /// The right button was pressed or released. Held and moved it drags the map; clicked
@@ -548,6 +557,9 @@ impl Map {
 
     /// Zooms about the pointer by `notches` of the wheel; positive is closer.
     pub fn wheel(&mut self, notches: f32, viewport: Vec2) {
+        if self.scroll_by_wheel(notches) {
+            return;
+        }
         let anchor = self.pointer_on_map(viewport).unwrap_or(viewport / 2.0);
         self.camera
             .zoom_by(WHEEL_ZOOM.powf(notches), anchor, viewport);
@@ -576,7 +588,7 @@ impl Map {
         {
             let page = matches!(sheet, crate::sheet_view::Sheet::Page { .. });
             if key == Key::EndTurn && page && !repeat {
-                self.turn_sheet(crate::sheet_view::SheetControl::Done, 1);
+                self.turn_sheet(crate::sheet_view::SheetControl::Done);
             }
             return;
         }
@@ -666,6 +678,7 @@ impl Map {
         self.drag = None;
         self.pressed_at = None;
         self.scrubbing = false;
+        self.scroll_drag = None;
     }
 
     /// Whose the open card is, when it is not one of this seat's characters to act on.
@@ -2987,7 +3000,7 @@ counters = [{ id = "task", name = "Task" }]
     }
 
     #[test]
-    fn a_long_list_of_cards_goes_over_pages_that_fit_the_screen() -> TestResult {
+    fn a_long_list_of_cards_scrolls_within_the_screen() -> TestResult {
         let mut game = three_players()?;
         let cards: Vec<String> = game
             .3
@@ -3011,24 +3024,85 @@ counters = [{ id = "task", name = "Task" }]
         });
         game.3.read_room("foyer".to_owned());
         let window = VIEWPORT / ui_scale(VIEWPORT);
-        let mut shown = 0;
-        for page in 0..cards.len() {
-            if let Some(reading) = &mut game.3.reading {
-                reading.page = page;
-            }
-            let layout = game.3.room_layout(&game.1, VIEWPORT).ok_or("no layout")?;
-            let last = layout.buttons.last().ok_or("no buttons")?.0.rect;
-            assert!(layout.panel.min.y >= 0.0 && last.max.y <= window.y);
-            shown += layout.row_rects().len();
-            let more = layout.buttons.iter().any(|(button, control)| {
-                button.style != Style::Disabled
-                    && matches!(control, RoomControl::Page(to) if *to > page)
-            });
-            if !more {
-                break;
-            }
+        let layout = game.3.room_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+        let bar = layout.scroll.as_ref().ok_or("no scrollbar")?;
+        let last = layout.buttons.last().ok_or("no buttons")?.0.rect;
+        assert!(layout.panel.min.y >= 0.0 && last.max.y <= window.y);
+        // Only Close is left, and the cards shown are the first few.
+        assert_eq!(layout.buttons.len(), 1);
+        assert_eq!(bar.shown().start, 0);
+        assert!(layout.row_rects().len() < cards.len());
+
+        // Scrolling to the end shows the last card, and the panel does not move.
+        let panel = layout.panel;
+        let last_first = bar.max_first();
+        let mut seen = 0;
+        if let Some(reading) = &mut game.3.reading {
+            reading.scroll = usize::MAX;
         }
-        assert_eq!(shown, cards.len());
+        game.3.clamp_scrolls(&game.1, VIEWPORT);
+        let layout = game.3.room_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+        let bar = layout.scroll.as_ref().ok_or("no scrollbar")?;
+        assert_eq!(bar.first(), last_first);
+        assert_eq!(bar.shown().end, cards.len());
+        assert_eq!(layout.panel, panel);
+        seen += layout.row_rects().len();
+        assert!(seen > 0);
+
+        // The wheel scrolls it back up, and does not zoom the map.
+        let zoom = game.3.camera().zoom;
+        game.3.wheel(1.0, VIEWPORT);
+        assert_eq!(game.3.camera().zoom, zoom);
+        game.3.clamp_scrolls(&game.1, VIEWPORT);
+        let first = game.3.reading.as_ref().map(|reading| reading.scroll);
+        assert_eq!(first, Some(last_first - 1));
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_sheet_scrolls_by_wheel_track_and_thumb() -> TestResult {
+        use crate::sheet_view::Sheet;
+        let mut game = three_players()?;
+        game.3.sheets.clear();
+        let body: String = (0..200).map(|n| format!("Line {n}.\n\n")).collect();
+        game.3.sheets.push_back(Sheet::Page {
+            title: "Long".to_owned(),
+            body,
+            scroll: 0,
+        });
+        let scroll = |game: &Rig| match game.3.sheets.front() {
+            Some(Sheet::Page { scroll, .. }) => *scroll,
+            _ => usize::MAX,
+        };
+        let layout = game.3.sheet_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+        let bar = layout.scroll.clone().ok_or("no scrollbar")?;
+        // Only Done is left to press.
+        assert_eq!(layout.buttons.len(), 1);
+
+        game.3.wheel(-1.0, VIEWPORT);
+        assert_eq!(scroll(&game), 3);
+        game.3.wheel(1.0, VIEWPORT);
+        assert_eq!(scroll(&game), 0);
+
+        // A click low on the track jumps well down.
+        let scale = ui_scale(VIEWPORT);
+        let low = vec2(bar.track.min.x + 1.0, bar.track.max.y - 2.0) * scale;
+        game.3.cursor_moved(Some(low), VIEWPORT);
+        game.3.click(&mut game.1, VIEWPORT)?;
+        assert_eq!(scroll(&game), bar.max_first());
+        assert!(!game.3.sheets.is_empty());
+
+        // Dragging the thumb back up to the top, then letting go.
+        let thumb = game.3.sheet_layout(&game.1, VIEWPORT).ok_or("no layout")?;
+        let thumb = thumb.scroll.ok_or("no scrollbar")?.thumb();
+        let on = vec2(thumb.min.x + 1.0, thumb.min.y + 1.0) * scale;
+        game.3.cursor_moved(Some(on), VIEWPORT);
+        game.3.click(&mut game.1, VIEWPORT)?;
+        game.3.cursor_moved(Some(vec2(on.x, 0.0)), VIEWPORT);
+        assert_eq!(scroll(&game), 0);
+        game.3.release();
+        game.3.cursor_moved(Some(low), VIEWPORT);
+        assert_eq!(scroll(&game), 0);
         Ok(())
     }
 

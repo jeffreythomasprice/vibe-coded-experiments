@@ -6,6 +6,7 @@ use glam::{Vec2, vec2};
 
 use crate::gfx::{Color, DrawList, FontId, SpriteTable, WHITE};
 use crate::ui::layout::rect;
+use crate::ui::scroll::{BAR, Scrollbar};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, TOOLTIP_LAYER, theme, ui_scale, wrap};
 
@@ -27,14 +28,13 @@ pub(crate) enum Sheet {
     Page {
         title: String,
         body: String,
-        page: usize,
+        /// The first line shown.
+        scroll: usize,
     },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SheetControl {
-    Previous,
-    Next,
     /// Puts the sheet away.
     Done,
 }
@@ -54,7 +54,8 @@ pub(crate) struct SheetLayout {
     lines: Vec<Line>,
     pub(crate) buttons: Vec<(Button, SheetControl)>,
     cover: bool,
-    pub(crate) pages: usize,
+    /// Set when the text is longer than the sheet is tall.
+    pub(crate) scroll: Option<Scrollbar>,
 }
 
 /// The lines of `body`, wrapped to `width`.
@@ -118,22 +119,28 @@ impl SheetLayout {
                         SheetControl::Done,
                     )],
                     cover: true,
-                    pages: 1,
+                    scroll: None,
                 }
             }
-            Sheet::Page { title, body, page } => {
+            Sheet::Page {
+                title,
+                body,
+                scroll,
+            } => {
                 let width = WIDTH.min(window.x - 16.0);
                 let inner = width - 2.0 * PAD;
                 let title = wrap(table, font, title, 2.0, inner);
-                let lines = typeset(table, font, body, inner);
+                let mut lines = typeset(table, font, body, inner);
                 let head = 2.0 * LINE * title.len() as f32 + PAD;
                 let room = window.y - head - BUTTON.y - 4.0 * PAD - 8.0;
                 let fit = ((room / LINE).floor() as usize).max(4);
-                let pages = lines.len().div_ceil(fit).max(1);
-                let page = (*page).min(pages - 1);
-                let shown: Vec<Line> = lines.into_iter().skip(page * fit).take(fit).collect();
-                // The same height on every page, so that the buttons stay put.
-                let body_lines = if pages > 1 { fit } else { shown.len() };
+                let long = lines.len() > fit;
+                if long {
+                    // Room for the bar beside the text.
+                    lines = typeset(table, font, body, inner - BAR - PAD / 2.0);
+                }
+                // The same height whatever is scrolled to, so that the button stays put.
+                let body_lines = if long { fit } else { lines.len() };
                 let height = head + LINE * body_lines as f32 + BUTTON.y + 3.0 * PAD;
                 let min = vec2(
                     (window.x - width) / 2.0,
@@ -141,23 +148,27 @@ impl SheetLayout {
                 );
                 let panel = rect(min.round(), vec2(width, height.round()));
 
-                let mut wanted = vec![("Done", Style::Go, SheetControl::Done)];
-                if pages > 1 {
-                    let style = |on: bool| if on { Style::Plain } else { Style::Disabled };
-                    wanted.insert(0, ("Back", style(page > 0), SheetControl::Previous));
-                    wanted.push(("More", style(page + 1 < pages), SheetControl::Next));
-                }
-                let total = wanted.len() as f32 * (BUTTON.x + PAD) - PAD;
+                let bar = long.then(|| {
+                    let top = panel.min.y + head;
+                    let track = rect(
+                        vec2(panel.max.x - PAD - BAR, top),
+                        vec2(BAR, LINE * fit as f32),
+                    );
+                    Scrollbar::new(track, vec![LINE; lines.len()], LINE * fit as f32, *scroll)
+                });
+                let shown: Vec<Line> = match &bar {
+                    Some(bar) => lines[bar.shown()].to_vec(),
+                    None => lines,
+                };
+
+                let total = BUTTON.x;
                 let left = (window.x - total) / 2.0;
                 let top = panel.max.y - PAD - BUTTON.y;
-                let buttons = wanted
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (text, style, control))| {
-                        let at = vec2(left + i as f32 * (BUTTON.x + PAD), top).round();
-                        (Button::new(rect(at, BUTTON), text, style), control)
-                    })
-                    .collect();
+                let at = vec2(left, top).round();
+                let buttons = vec![(
+                    Button::new(rect(at, BUTTON), "Done", Style::Go),
+                    SheetControl::Done,
+                )];
                 Self {
                     panel,
                     title,
@@ -165,7 +176,7 @@ impl SheetLayout {
                     lines: shown,
                     buttons,
                     cover: false,
-                    pages,
+                    scroll: bar,
                 }
             }
         }
@@ -211,6 +222,9 @@ impl SheetLayout {
                 LAYER,
             );
             y += LINE;
+        }
+        if let Some(bar) = &self.scroll {
+            bar.draw(list, pointer, LAYER);
         }
         for (button, _) in &self.buttons {
             button.draw(list, font, pointer, 1.0, LAYER);

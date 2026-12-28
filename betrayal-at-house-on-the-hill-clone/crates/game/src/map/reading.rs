@@ -21,8 +21,8 @@ pub(crate) struct Reading {
     pub room: String,
     /// The card from it that is open, as a place in `Game::history`.
     pub card: Option<usize>,
-    /// Which page of the room's cards is showing.
-    pub page: usize,
+    /// The first of the room's cards shown.
+    pub scroll: usize,
 }
 
 impl Map {
@@ -34,7 +34,7 @@ impl Map {
         self.reading = Some(Reading {
             room,
             card: None,
-            page: 0,
+            scroll: 0,
         });
     }
 
@@ -156,7 +156,7 @@ impl Map {
         };
         Some(RoomLayout::new(
             &info,
-            reading.page,
+            reading.scroll,
             table,
             self.font,
             viewport,
@@ -215,6 +215,9 @@ impl Map {
             }
             return;
         }
+        if self.press_scrollbar(table, cursor, viewport) {
+            return;
+        }
         let layout = self.room_layout(table, viewport);
         let control = layout.as_ref().and_then(|layout| layout.control_at(at));
         let off = layout.is_none_or(|layout| !layout.covers(at));
@@ -223,7 +226,6 @@ impl Map {
         };
         match control {
             Some(RoomControl::Card(place)) => reading.card = Some(place),
-            Some(RoomControl::Page(page)) => reading.page = page,
             Some(RoomControl::Close) => self.reading = None,
             None if off => self.reading = None,
             None => {}
