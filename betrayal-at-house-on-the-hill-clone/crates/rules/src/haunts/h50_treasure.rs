@@ -4,7 +4,7 @@ use data::{Area, DamageKind, Stat, Winner};
 use house::Pos;
 
 use super::{Room, ruin};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const CLUE: &str = "clue_token";
@@ -19,6 +19,13 @@ const PUZZLE: &str = "puzzle";
 const SPOILS: &str = "spoils";
 /// The room whose hidden clue the puzzle box takes.
 const EXTRA: &str = "extra_clue";
+const SEARCH_ROLL: &str = "search_roll:";
+const SEARCH_HARM: &str = "search_harm:";
+const DODGE_ROLL: &str = "dodge_roll:";
+const DODGE_HARM: &str = "dodge_harm:";
+const CEILING: &str = "ceiling:";
+const HURT: &str = "hurt:";
+const PUZZLE_ROLL: &str = "puzzle_roll:";
 
 #[derive(Default)]
 pub(super) struct Treasure {
@@ -129,15 +136,21 @@ impl Treasure {
         );
     }
 
-    fn hurt_freely(&mut self, game: &mut Game, member: usize, dice: u32, rng: &mut fastrand::Rng) {
-        let harm = game.dice_roll(dice, rng);
-        if harm > 0 {
-            self.pain.push((member, harm));
-            self.ask_point(game, member);
-        }
+    /// The dice are rolled on a card; the harm is then put on traits of their choosing.
+    fn hurt_freely(game: &mut Game, member: usize, dice: u32) {
+        game.roll_card(
+            RollCard::new(
+                format!("{HURT}{member}"),
+                member,
+                "Harm to your traits",
+                RollDice::Fixed(dice),
+            )
+            .text("You lose that many points from traits of your choosing.")
+            .total(),
+        );
     }
 
-    fn found(&mut self, game: &mut Game, member: usize, clue: u32, rng: &mut fastrand::Rng) {
+    fn found(&mut self, game: &mut Game, member: usize, clue: u32, _rng: &mut fastrand::Rng) {
         self.held.push((member, clue));
         game.notice(format!("{} finds clue {clue}", game.name_of(member)));
         match clue {
@@ -151,10 +164,17 @@ impl Treasure {
             19 => {
                 let floor = game.room_of(member).map(|at| at.0);
                 for each in game.heroes() {
-                    if game.room_of(each).map(|at| at.0) == floor
-                        && game.trait_roll(each, Stat::Might, 0, rng) < 3
-                    {
-                        self.hurt_freely(game, each, 3, rng);
+                    if game.room_of(each).map(|at| at.0) == floor {
+                        game.roll_card(
+                            RollCard::new(
+                                format!("{CEILING}{each}"),
+                                each,
+                                "The ceiling falls",
+                                RollDice::Trait(Stat::Might, 0),
+                            )
+                            .text("A roll of 3+ keeps you clear. Less and you lose 3 dice of points from your traits.")
+                            .pass(3, "You keep clear", "The ceiling falls on you"),
+                        );
                     }
                 }
             }
@@ -337,10 +357,18 @@ impl HauntScript for Treasure {
                 } else {
                     Stat::Speed
                 };
-                if game.trait_roll(member, stat, 0, rng) < 4 {
-                    let harm = game.dice_roll(3, rng);
-                    game.damage(member, DamageKind::Physical, harm);
-                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{DODGE_ROLL}{member}"),
+                        member,
+                        "Dodge the ceiling",
+                        RollDice::Trait(stat, 0),
+                    )
+                    .text(
+                        "A roll of 4+ gets you clear. Less and you take 3 dice of physical damage.",
+                    )
+                    .pass(4, "You dodge it", "It comes down on you"),
+                );
             }
             PUZZLE if option == 1 => {
                 let here = game.room_of(member);
@@ -348,12 +376,16 @@ impl HauntScript for Treasure {
                     return;
                 };
                 self.found(game, member, clue, rng);
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5 {
-                    self.extras = Some((member, 2));
-                    self.take_extras(game, rng);
-                } else {
-                    self.hurt_freely(game, member, 4, rng);
-                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{PUZZLE_ROLL}{member}"),
+                        member,
+                        "The puzzle box",
+                        RollDice::Trait(Stat::Knowledge, 0),
+                    )
+                    .text("A roll of 5+ solves it and takes two more clues. Less and the spider bites: 4 dice of points lost from traits.")
+                    .pass(5, "It opens", "The spider bites"),
+                );
             }
             SPOILS => {
                 let Some((winner, loser, margin)) = self.won.take() else {
@@ -421,7 +453,50 @@ impl HauntScript for Treasure {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key.starts_with(SEARCH_ROLL) {
+            self.searched(game, member, total, rng);
+        } else if key.starts_with(SEARCH_HARM) || key.starts_with(DODGE_HARM) {
+            game.damage(member, DamageKind::Physical, total);
+        } else if key.starts_with(DODGE_ROLL) {
+            if row != 0 {
+                game.roll_card(
+                    RollCard::new(
+                        format!("{DODGE_HARM}{member}"),
+                        member,
+                        "The ceiling falls",
+                        RollDice::Fixed(3),
+                    )
+                    .text("You take the total as physical damage.")
+                    .total(),
+                );
+            }
+        } else if key.starts_with(CEILING) {
+            if row != 0 {
+                Self::hurt_freely(game, member, 3);
+            }
+        } else if key.starts_with(PUZZLE_ROLL) {
+            if row == 0 {
+                self.extras = Some((member, 2));
+                self.take_extras(game, rng);
+            } else {
+                Self::hurt_freely(game, member, 4);
+            }
+        } else if key.starts_with(HURT) && total > 0 {
+            self.pain.push((member, total));
+            self.ask_point(game, member);
+        }
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if let Some((clue, to)) = id.strip_prefix(GIVE).and_then(|rest| rest.split_once(':')) {
             if let (Ok(clue), Ok(to)) = (clue.parse::<u32>(), to.parse::<usize>()) {
                 self.pass(game, clue, member, to);
@@ -433,16 +508,47 @@ impl HauntScript for Treasure {
         }
         game.moves_left = game.moves_left.saturating_sub(1);
         let bonus = self.bonus(game, member);
-        let total = game.trait_roll(member, Stat::Knowledge, 0, rng) + bonus;
-        game.notice(format!("The search comes to {total}"));
+        let text = if bonus > 0 {
+            format!(
+                "Your clues add {bonus} to the roll. 16+ finds the treasure, 13-15 brings a room down, 4-12 finds a clue, 1-3 finds nothing and 0 hurts you."
+            )
+        } else {
+            "16+ finds the treasure, 13-15 brings a room down, 4-12 finds a clue, 1-3 finds nothing and 0 hurts you.".to_owned()
+        };
+        game.roll_card(
+            RollCard::new(
+                format!("{SEARCH_ROLL}{member}"),
+                member,
+                "Search for the treasure",
+                RollDice::Trait(Stat::Knowledge, 0),
+            )
+            .text(text)
+            .total(),
+        );
+    }
+}
+
+impl Treasure {
+    /// The search has been rolled for.
+    fn searched(&mut self, game: &mut Game, member: usize, rolled: u32, rng: &mut fastrand::Rng) {
+        let total = rolled + self.bonus(game, member);
+        game.note_card(format!("The search comes to {total}"));
         if total < 13 && self.deadly(game, member) {
             game.kill(member);
             return;
         }
         match total {
             0 => {
-                let harm = game.dice_roll(2, rng);
-                game.damage(member, DamageKind::Physical, harm);
+                game.roll_card(
+                    RollCard::new(
+                        format!("{SEARCH_HARM}{member}"),
+                        member,
+                        "A search gone wrong",
+                        RollDice::Fixed(2),
+                    )
+                    .text("You take the total as physical damage.")
+                    .total(),
+                );
             }
             1..=3 => {}
             4..=12 => {

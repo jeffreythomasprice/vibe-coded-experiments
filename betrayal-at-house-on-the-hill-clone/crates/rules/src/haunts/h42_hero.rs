@@ -5,9 +5,14 @@
 use data::{Area, Stat};
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{DefeatResult, FightReport, Foe, Game, HauntOption, HauntScript, Hit, Outcome};
+use crate::game::{
+    DefeatResult, FightReport, Foe, Game, HauntOption, HauntScript, Hit, Outcome, RollCard,
+    RollDice,
+};
 use crate::haunt::Role;
 
+const GATE: &str = "hero_gate";
+const REACH: &str = "hero_reach";
 const STATUE: &str = "statue_token";
 const REMAINS: &str = "remains";
 const GATES: [&str; 3] = ["catacombs", "chasm", "pentagram_chamber"];
@@ -197,7 +202,7 @@ impl HauntScript for Hero {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             OPEN_SANITY | OPEN_MIND => {
                 let stat = if id == OPEN_SANITY {
@@ -205,9 +210,11 @@ impl HauntScript for Hero {
                 } else {
                     Stat::Knowledge
                 };
-                if game.trait_roll(member, stat, 0, rng) >= 4 {
-                    game.finish(traitor_wins("the gate to Hell is open"));
-                }
+                game.roll_card(
+                    RollCard::new(GATE, member, "Open the gate", RollDice::Trait(stat, 0))
+                        .text(format!("{} 4+ opens the gate to Hell.", stat.name()))
+                        .pass(4, "The gate to Hell opens", "The gate holds"),
+                );
             }
             MOVE_SANITY | MOVE_MIND => {
                 let stat = if id == MOVE_SANITY {
@@ -215,24 +222,14 @@ impl HauntScript for Hero {
                 } else {
                     Stat::Knowledge
                 };
-                let reach = game.trait_roll(member, stat, 0, rng);
-                let Some(from) = self.statue else {
-                    return;
-                };
-                let rooms: Vec<(Area, house::Pos)> = game
-                    .open_rooms()
-                    .into_iter()
-                    .map(|room| (room.1, room.2))
-                    .filter(|&room| {
-                        room != from
-                            && game
-                                .rooms_between(from, room)
-                                .is_some_and(|distance| distance <= reach)
-                    })
-                    .collect();
-                if !rooms.is_empty() {
-                    game.ask_room(member, WALK, "Where does the Statue go?", rooms, Vec::new());
-                }
+                game.roll_card(
+                    RollCard::new(REACH, member, "Will the Statue", RollDice::Trait(stat, 0))
+                        .text(format!(
+                            "The Statue can be moved to a room that many rooms away, as far as the {} roll."
+                            , stat.name()
+                        ))
+                        .total(),
+                );
             }
             _ => {
                 if let Some(item) = id.strip_prefix(GIVE)
@@ -245,6 +242,40 @@ impl HauntScript for Hero {
                         game.spawn_haunt_monster(MONSTER, area, pos, 1);
                     }
                 }
+            }
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        reach: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == GATE {
+            if row == 0 {
+                game.finish(traitor_wins("the gate to Hell is open"));
+            }
+        } else if key == REACH {
+            let Some(from) = self.statue else {
+                return;
+            };
+            let rooms: Vec<(Area, house::Pos)> = game
+                .open_rooms()
+                .into_iter()
+                .map(|room| (room.1, room.2))
+                .filter(|&room| {
+                    room != from
+                        && game
+                            .rooms_between(from, room)
+                            .is_some_and(|distance| distance <= reach)
+                })
+                .collect();
+            if !rooms.is_empty() {
+                game.ask_room(member, WALK, "Where does the Statue go?", rooms, Vec::new());
             }
         }
     }

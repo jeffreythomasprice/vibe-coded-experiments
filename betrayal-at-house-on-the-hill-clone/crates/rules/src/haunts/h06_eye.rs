@@ -3,12 +3,14 @@
 use data::{DamageKind, Stat};
 
 use super::Room;
-use crate::game::{FightReport, Foe, Game, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const SHIP: &str = "spaceship_token";
 const CONTROLLED: &str = "controlled";
 const IMMUNE: &str = "immune";
+const MIND: &str = "eye_mind:";
+const ALIEN: &str = "eye_alien:";
 
 #[derive(Default)]
 pub(super) struct Eye {
@@ -21,7 +23,7 @@ impl Eye {
     }
 
     /// The Alien reaches for the minds of those in its room.
-    fn reach(game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn reach(game: &mut Game, token: u32) {
         let at = game.monster_room(token);
         let prey: Vec<usize> = game
             .heroes()
@@ -29,10 +31,16 @@ impl Eye {
             .filter(|&hero| game.room_of(hero) == at && Self::may_control(game, hero))
             .collect();
         for &hero in &prey {
-            if game.dice_roll(6, rng) > game.trait_roll(hero, Stat::Sanity, 0, rng) {
-                game.add_state(hero, CONTROLLED);
-                game.notice(format!("{} is under its control", game.name_of(hero)));
-            }
+            game.roll_card(
+                RollCard::new(
+                    format!("{MIND}{hero}"),
+                    hero,
+                    "Resist the Alien",
+                    RollDice::Trait(Stat::Sanity, 0),
+                )
+                .text("The Alien reaches for your mind and rolls 6 dice next. Your Sanity roll must be at least as high.")
+                .total(),
+            );
         }
         // Doing that takes the place of its attack.
         if let Some(each) = game.monsters.iter_mut().find(|e| e.monster.token == token) {
@@ -62,8 +70,48 @@ impl HauntScript for Eye {
         }
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        Self::reach(game, token, rng);
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        Self::reach(game, token);
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(hero) = key
+            .strip_prefix(MIND)
+            .and_then(|part| part.parse::<usize>().ok())
+        {
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{ALIEN}{hero}:{total}"),
+                    roller,
+                    "The Alien reaches",
+                    RollDice::Fixed(6),
+                )
+                .text(format!(
+                    "{} rolled {total} for Sanity. The Alien takes control with a higher total.",
+                    game.name_of(hero)
+                ))
+                .total(),
+            );
+        } else if let Some(rest) = key.strip_prefix(ALIEN) {
+            let mut parts = rest.split(':');
+            let hero = parts.next().and_then(|part| part.parse::<usize>().ok());
+            let sanity = parts.next().and_then(|part| part.parse::<u32>().ok());
+            if let (Some(hero), Some(sanity)) = (hero, sanity)
+                && total > sanity
+            {
+                game.add_state(hero, CONTROLLED);
+                game.note_card(format!("{} is under its control", game.name_of(hero)));
+            }
+        }
     }
 
     /// The controlled walk to the Spaceship, and board it.

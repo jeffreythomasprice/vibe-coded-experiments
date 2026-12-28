@@ -4,7 +4,7 @@ use data::{Area, CharacterSex, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const NAMING: [&str; 3] = ["bedroom", "dining_room", "library"];
@@ -213,14 +213,43 @@ impl HauntScript for Bride {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        let (stat, needed, counter) = match id {
-            NAME => (Stat::Knowledge, 5, "name"),
-            LOCATE => (Stat::Knowledge, 4, "found"),
-            DIG => (Stat::Might, 4, "dug"),
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        let (stat, needed, title) = match id {
+            NAME => (Stat::Knowledge, 5, "Learn the groom's name"),
+            LOCATE => (Stat::Knowledge, 4, "Find the body"),
+            DIG => (Stat::Might, 4, "Dig up the body"),
             _ => return,
         };
-        if game.trait_roll(member, stat, 0, rng) >= needed {
+        let card = RollCard::new(
+            format!("bride:{id}"),
+            member,
+            title,
+            RollDice::Trait(stat, 0),
+        )
+        .text(format!("Roll {}: {needed} or more succeeds", stat.name()))
+        .pass(needed, "You succeed", "No luck");
+        game.roll_card(card);
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let Some(id) = key.strip_prefix("bride:") else {
+            return;
+        };
+        let counter = match id {
+            NAME => "name",
+            LOCATE => "found",
+            DIG => "dug",
+            _ => return,
+        };
+        if row == 0 {
             game.set_counter(counter, 1);
             if id == DIG {
                 game.grant(member, REMAINS);

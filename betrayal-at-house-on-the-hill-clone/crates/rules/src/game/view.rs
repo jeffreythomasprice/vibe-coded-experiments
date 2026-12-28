@@ -66,6 +66,8 @@ pub struct GameView {
     pub(crate) attacked: bool,
     pub(crate) attack_barred: bool,
     pub(crate) pending_attack: Option<(Foe, data::Stat, Option<u32>)>,
+    pub(crate) strike_due: Option<(Foe, data::Stat, Option<u32>, Vec<u8>)>,
+    pub(crate) prerolled: Option<Vec<u8>>,
     pub(crate) floors: crate::piles::Floors<(Area, Pos), cards::Item>,
     pub(crate) monsters: Vec<MonsterToken>,
     pub(crate) villains: crate::monsters::VillainRound,
@@ -141,6 +143,8 @@ impl Game {
             attacked: self.attacked.clone(),
             attack_barred: self.attack_barred.clone(),
             pending_attack: self.pending_attack.clone(),
+            strike_due: self.strike_due.clone(),
+            prerolled: self.prerolled.clone(),
             floors: self.floors.clone(),
             monsters: self.monsters.clone(),
             villains: self.villains.clone(),
@@ -220,6 +224,8 @@ impl Game {
             attacked: view.attacked,
             attack_barred: view.attack_barred,
             pending_attack: view.pending_attack,
+            strike_due: view.strike_due,
+            prerolled: view.prerolled,
             floors: view.floors,
             monsters: view.monsters,
             villains: view.villains,
@@ -250,6 +256,19 @@ impl Game {
     }
 }
 
+/// The few things about a state worth a line in a log. It has no positions, which change
+/// every frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateSummary {
+    pub active: String,
+    pub moves_left: u32,
+    pub card_open: bool,
+    pub asking: bool,
+    pub haunt: Option<u32>,
+    pub monsters: usize,
+    pub monsters_alive: usize,
+}
+
 impl std::fmt::Debug for GameView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GameView").finish_non_exhaustive()
@@ -257,6 +276,26 @@ impl std::fmt::Debug for GameView {
 }
 
 impl GameView {
+    pub fn summary(&self) -> StateSummary {
+        StateSummary {
+            active: self
+                .party
+                .get(self.active)
+                .map(|member| member.name.clone())
+                .unwrap_or_default(),
+            moves_left: self.moves_left,
+            card_open: self.card.is_some(),
+            asking: self.asking.is_some(),
+            haunt: self.haunt.as_ref().map(|haunt| haunt.number),
+            monsters: self.monsters.len(),
+            monsters_alive: self
+                .monsters
+                .iter()
+                .filter(|token| !token.monster.dead)
+                .count(),
+        }
+    }
+
     /// Takes out what `viewer` may not see: which cards come next, tokens that are not
     /// theirs, who the hidden traitor is, and what is asked of someone else in secret.
     fn hide_from(&mut self, viewer: &Viewer) {
@@ -294,6 +333,23 @@ mod tests {
         let data: GameData = include_str!("../../../../data.toml").parse()?;
         let game = Game::new(&data, &[0, 1, 2], 1, &mut fastrand::Rng::with_seed(4))?;
         Ok((data, game))
+    }
+
+    #[test]
+    fn a_summary_changes_with_the_turn_and_not_with_time() -> TestResult {
+        let (_, mut game) = game()?;
+        let mut rng = fastrand::Rng::with_seed(2);
+        let everyone = Viewer {
+            members: vec![0, 1, 2],
+        };
+        let before = game.view_for(&everyone).summary();
+        for _ in 0..100 {
+            game.tick(0.1, &mut rng);
+        }
+        assert_eq!(game.view_for(&everyone).summary(), before);
+        game.end_turn(&mut rng);
+        assert_ne!(game.view_for(&everyone).summary(), before);
+        Ok(())
     }
 
     #[test]

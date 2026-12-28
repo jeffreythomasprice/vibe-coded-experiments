@@ -4,7 +4,7 @@ use data::{Area, CardKind, Stat};
 use house::Pos;
 
 use super::heroes_win;
-use crate::game::{Game, HauntOption, HauntScript};
+use crate::game::{Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const ORGAN: &str = "organ_room";
@@ -13,6 +13,10 @@ const PLAY: &str = "play_organ";
 const SPOIL: &str = "spoil_controls";
 const PLACE: &str = "place_organ";
 const POISON: &str = "poison";
+const AIR: &str = "lost:air";
+const SONG: &str = "lost:song";
+const TAMPER: &str = "lost:spoil";
+const CLUE: &str = "lost:clue:";
 /// Each clue: the action, its room, the trait, and the counter it sets.
 const CLUES: [(&str, &str, Stat, &str, &str); 3] = [
     (
@@ -176,12 +180,50 @@ impl HauntScript for Lost {
     }
 
     /// The air eats at the heroes.
-    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
+    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, _rng: &mut fastrand::Rng) {
         if role != Role::Hero {
             return;
         }
-        self.poison = game.dice_roll(2, rng);
-        self.ask_poison(game, member);
+        game.roll_card(
+            RollCard::new(AIR, member, "The air burns", RollDice::Fixed(2))
+                .text("Roll 2 dice; the total is the points of poison to take from your traits.")
+                .total(),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == AIR {
+            self.poison = total;
+            self.ask_poison(game, member);
+        } else if key == SONG {
+            let hobby = if Self::musical(game, member) { 2 } else { 0 };
+            let song = i64::from(total) + Self::bonus(game) + hobby;
+            let needed = Self::needed(game.party.len());
+            game.note_card(format!("The song comes to {song} of {needed}"));
+            if song >= needed {
+                game.finish(heroes_win("the house comes home"));
+            }
+        } else if key == TAMPER {
+            if row == 0
+                && let Some(at) = game.room_of(member)
+            {
+                game.tokens.entry(at).or_default().push(SPENT.to_owned());
+                game.change_counter("spoiled", 1);
+            }
+        } else if let Some(id) = key.strip_prefix(CLUE)
+            && row == 0
+            && let Some(&(_, _, _, counter, _)) = CLUES.iter().find(|clue| clue.0 == id)
+        {
+            game.set_counter(counter, 1);
+        }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
@@ -210,30 +252,43 @@ impl HauntScript for Lost {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id == PLAY {
-            let hobby = if Self::musical(game, member) { 2 } else { 0 };
-            let song = i64::from(game.trait_roll(member, Stat::Knowledge, 0, rng))
-                + Self::bonus(game)
-                + hobby;
-            game.notice(format!(
-                "The song comes to {song} of {}",
-                Self::needed(game.party.len())
-            ));
-            if song >= Self::needed(game.party.len()) {
-                game.finish(heroes_win("the house comes home"));
-            }
+            game.roll_card(
+                RollCard::new(
+                    SONG,
+                    member,
+                    "Play the organ",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text(format!(
+                    "Your Knowledge roll, with the music books, omens and helpers in the room, must come to {} to bring the house home.",
+                    Self::needed(game.party.len())
+                ))
+                .total(),
+            );
         } else if id == SPOIL {
-            if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 4
-                && let Some(at) = game.room_of(member)
-            {
-                game.tokens.entry(at).or_default().push(SPENT.to_owned());
-                game.change_counter("spoiled", 1);
-            }
-        } else if let Some(&(_, _, stat, counter, _)) = CLUES.iter().find(|clue| clue.0 == id)
-            && game.trait_roll(member, stat, 0, rng) >= 5
-        {
-            game.set_counter(counter, 1);
+            game.roll_card(
+                RollCard::new(
+                    TAMPER,
+                    member,
+                    "Spoil the controls",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("Knowledge 4+ spoils the controls here.")
+                .pass(4, "The controls are spoiled", "You fail to spoil them"),
+            );
+        } else if let Some(&(clue, _, stat, _, label)) = CLUES.iter().find(|clue| clue.0 == id) {
+            game.roll_card(
+                RollCard::new(
+                    format!("{CLUE}{clue}"),
+                    member,
+                    label.split(" (").next().unwrap_or(label),
+                    RollDice::Trait(stat, 0),
+                )
+                .text(format!("{stat:?} 5+ finds the clue."))
+                .pass(5, "You find it", "You find nothing"),
+            );
         }
     }
 }

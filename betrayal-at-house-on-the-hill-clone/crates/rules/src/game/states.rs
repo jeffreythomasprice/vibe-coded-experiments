@@ -2,7 +2,7 @@
 //! comes to.
 
 use cards::{Guard, Item};
-use data::{Area, CardKind, RollKind, Stat, StateDef};
+use data::{Area, CardKind, StateDef};
 use house::Pos;
 
 use super::{Event, Game};
@@ -205,36 +205,6 @@ impl Game {
 }
 
 impl Game {
-    /// Rolls the member's trait, with what adds to it and `extra` dice, and shows the dice.
-    pub fn trait_roll(
-        &mut self,
-        member: usize,
-        stat: Stat,
-        extra: i32,
-        rng: &mut fastrand::Rng,
-    ) -> u32 {
-        let pool = self
-            .explorer_pool(member, stat, 0, RollKind::Trait)
-            .with(extra);
-        let faces = cards::dice::roll(pool.dice(), rng);
-        let total = cards::dice::total(&faces);
-        self.events.push(Event::Thrown(faces));
-        let who = self
-            .party
-            .get(member)
-            .map_or_else(String::new, |member| member.name.clone());
-        self.notice(format!("{who} rolls {}: {total}", stat.name()));
-        total
-    }
-
-    /// Rolls this many dice and shows them.
-    pub fn dice_roll(&mut self, dice: u32, rng: &mut fastrand::Rng) -> u32 {
-        let faces = cards::dice::roll(dice, rng);
-        let total = cards::dice::total(&faces);
-        self.events.push(Event::Thrown(faces));
-        total
-    }
-
     /// The heroes alive and in the house.
     pub fn heroes(&self) -> Vec<usize> {
         (0..self.party.len())

@@ -4,7 +4,7 @@
 use data::{DamageKind, Stat};
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const STAIRS: &str = "stairs_from_basement";
@@ -12,6 +12,8 @@ const SOUL: &str = "soul";
 const BODY: &str = "body_token";
 const STRIKE: &str = "strike_body:";
 const DRIFT: &str = "drift";
+const POSSESS: &str = "souls_possess:";
+const BLOW: &str = "souls_blow:";
 const DAZED: &str = "dazed";
 /// The rooms a Soul goes up and down between.
 const SHAFTS: [(&str, &str); 3] = [
@@ -180,22 +182,60 @@ impl HauntScript for Souls {
         (!empty.is_empty()).then_some(empty)
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
         let at = game.monster_room(token);
-        let players = game.party.len();
         let Some(body) = self
             .bodies
-            .iter_mut()
+            .iter()
             .find(|body| Some(body.at) == at && Self::vacant(game, body))
         else {
             return;
         };
-        if game.dice_roll(6, rng) > body.sanity {
-            body.marks += 1;
-            game.change_counter("possession", 1);
-            if body.marks >= players {
-                game.finish(traitor_wins("the Astral Spirit has a body"));
+        let (owner, sanity) = (body.owner, body.sanity);
+        let name = game.name_of(owner);
+        let roller = game.villain_roller();
+        game.roll_card(
+            RollCard::new(
+                format!("{POSSESS}{owner}"),
+                roller,
+                "Possess the body",
+                RollDice::Fixed(6),
+            )
+            .text(format!(
+                "The Astral Spirit tries to take {name}'s body: more than {sanity} (their starting \
+                 Sanity) takes hold."
+            ))
+            .pass(sanity + 1, "The body is claimed", "The body resists"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(owner) = key
+            .strip_prefix(POSSESS)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            let players = game.party.len();
+            if row == 0
+                && let Some(body) = self.bodies.iter_mut().find(|body| body.owner == owner)
+            {
+                body.marks += 1;
+                let marks = body.marks;
+                game.change_counter("possession", 1);
+                if marks >= players {
+                    game.finish(traitor_wins("the Astral Spirit has a body"));
+                }
             }
+        } else if let Some(owner) = key.strip_prefix(BLOW).and_then(|s| s.parse::<usize>().ok()) {
+            self.striking = Some(owner);
+            game.damage(owner, DamageKind::Mental, total);
         }
     }
 
@@ -262,7 +302,7 @@ impl HauntScript for Souls {
             .collect()
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id == DRIFT {
             let rooms = game
                 .room_of(member)
@@ -275,8 +315,16 @@ impl HauntScript for Souls {
             return;
         };
         game.attacked = true;
-        let harm = game.dice_roll(2, rng);
-        self.striking = Some(owner);
-        game.damage(owner, DamageKind::Mental, harm);
+        let name = game.name_of(owner);
+        game.roll_card(
+            RollCard::new(
+                format!("{BLOW}{owner}"),
+                member,
+                "Attack the body",
+                RollDice::Fixed(2),
+            )
+            .text(format!("{name} takes the total as mental damage."))
+            .total(),
+        );
     }
 }

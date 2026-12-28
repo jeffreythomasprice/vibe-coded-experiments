@@ -4,7 +4,7 @@ use data::{Area, DamageKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 
 const KEY: &str = "key";
 const KEY_TOKEN: &str = "key_token";
@@ -12,6 +12,11 @@ const COLLAR: &str = "collared";
 const TAKE: &str = "take_key";
 const UNLOCK: &str = "unlock:";
 const JUMP: &str = "jump_for_key";
+const GET: &str = "collars:get:";
+const XRAY: &str = "collars:xray:";
+const XRAY_HARM: &str = "collars:xray_harm:";
+const SNAP: &str = "collars:snap:";
+const LAND: &str = "collars:land:";
 /// Left in a Vault that has been opened.
 const OPENED: &str = "vault_empty_token";
 
@@ -36,6 +41,8 @@ pub(super) struct Collars {
     /// Each explorer's number, by seat.
     numbers: Vec<i64>,
     begun: bool,
+    /// Whether each explorer has passed every X-ray roll so far.
+    xray: Vec<(usize, bool)>,
 }
 
 impl Collars {
@@ -69,36 +76,54 @@ impl Collars {
         }
     }
 
-    fn take(game: &mut Game, member: usize, rng: &mut fastrand::Rng) {
+    fn take(&mut self, game: &mut Game, member: usize) {
         let room = game.room_id_of(member);
-        let got = match HIDING.iter().find(|each| each.0 == room) {
+        match HIDING.iter().find(|each| each.0 == room) {
             Some(&(_, Some((stat, needed)))) => {
-                let got = game.trait_roll(member, stat, 0, rng) >= needed;
-                // As though leaving the room: failing costs what its tile says.
-                let cost = match room.as_str() {
-                    "attic" => Some(Stat::Might),
-                    "junk_room" => Some(Stat::Speed),
-                    "pentagram_chamber" => Some(Stat::Sanity),
-                    _ => None,
-                };
-                if let Some(lost) = cost.filter(|_| !got) {
-                    game.change_trait(member, lost, -1);
-                }
-                got
+                game.roll_card(
+                    RollCard::new(
+                        format!("{GET}{member}:{room}"),
+                        member,
+                        "Reach the Key",
+                        RollDice::Trait(stat, 0),
+                    )
+                    .text(format!(
+                        "{stat:?} {needed}+ gets the Key out of the {}.",
+                        room.replace('_', " ")
+                    ))
+                    .pass(needed, "You take the Key", "You cannot reach it"),
+                );
             }
             // The X-ray shows the Key inside them.
             Some(("operating_laboratory", None)) => {
-                let all = Stat::ALL
-                    .iter()
-                    .all(|&stat| game.trait_roll(member, stat, 0, rng) >= 3);
-                let harm = game.dice_roll(2, rng);
-                game.damage(member, DamageKind::Physical, harm);
-                all
+                self.xray.retain(|each| each.0 != member);
+                self.xray.push((member, true));
+                for stat in Stat::ALL {
+                    game.roll_card(
+                        RollCard::new(
+                            format!("{XRAY}{member}"),
+                            member,
+                            format!("X-ray: {stat:?}"),
+                            RollDice::Trait(stat, 0),
+                        )
+                        .text(format!(
+                            "{stat:?} 3+ to master the X-ray; every trait must make it to get the Key."
+                        ))
+                        .pass(3, "Steady", "The X-ray gets the better of you"),
+                    );
+                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{XRAY_HARM}{member}"),
+                        member,
+                        "X-ray burns",
+                        RollDice::Fixed(2),
+                    )
+                    .text("Roll 2 dice; the total is physical damage.")
+                    .total(),
+                );
             }
-            _ => true,
-        };
-        if got {
-            Self::collect(game, member);
+            _ => Self::collect(game, member),
         }
     }
 }
@@ -151,7 +176,7 @@ impl HauntScript for Collars {
         game: &mut Game,
         member: usize,
         _role: crate::haunt::Role,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         // The first to end a turn in the opened Vault has its Key.
         let opened = game.room_of(member).is_some_and(|at| {
@@ -176,12 +201,78 @@ impl HauntScript for Collars {
             if game.party[wearer].dead || self.numbers.get(wearer).is_none_or(|&n| n > turn) {
                 continue;
             }
-            if i64::from(game.dice_roll(3, rng)) < turn {
-                game.notice(format!("{}'s collar snaps shut", game.name_of(wearer)));
-                game.kill(wearer);
-            }
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{SNAP}{wearer}:{turn}"),
+                    roller,
+                    format!("{}'s collar", game.name_of(wearer)),
+                    RollDice::Fixed(3),
+                )
+                .text(format!(
+                    "Roll 3 dice. A total under {turn} and the collar snaps shut."
+                ))
+                .row(u32::try_from(turn).unwrap_or(0), "The collar holds")
+                .row(0, "The collar snaps shut"),
+            );
         }
         game.check_outcome();
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(rest) = key.strip_prefix(GET) {
+            let room = rest.split_once(':').map_or("", |parts| parts.1);
+            if row == 0 {
+                Self::collect(game, member);
+            } else {
+                // As though leaving the room: failing costs what its tile says.
+                let cost = match room {
+                    "attic" => Some(Stat::Might),
+                    "junk_room" => Some(Stat::Speed),
+                    "pentagram_chamber" => Some(Stat::Sanity),
+                    _ => None,
+                };
+                if let Some(lost) = cost {
+                    game.change_trait(member, lost, -1);
+                }
+            }
+        } else if key.starts_with(XRAY) {
+            if row != 0
+                && let Some(each) = self.xray.iter_mut().find(|each| each.0 == member)
+            {
+                each.1 = false;
+            }
+        } else if key.starts_with(XRAY_HARM) {
+            game.damage(member, DamageKind::Physical, total);
+            let passed = self
+                .xray
+                .iter()
+                .find(|each| each.0 == member)
+                .is_some_and(|each| each.1);
+            self.xray.retain(|each| each.0 != member);
+            if passed {
+                Self::collect(game, member);
+            }
+        } else if let Some(rest) = key.strip_prefix(SNAP) {
+            // The roll missed the turn: the collar snaps.
+            if row != 0
+                && let Some(wearer) = rest.split(':').next().and_then(|s| s.parse::<usize>().ok())
+                && !game.party[wearer].dead
+            {
+                game.note_card(format!("{}'s collar snaps shut", game.name_of(wearer)));
+                game.kill(wearer);
+            }
+        } else if key.starts_with(LAND) {
+            game.damage(member, DamageKind::Physical, total);
+        }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {
@@ -213,15 +304,23 @@ impl HauntScript for Collars {
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         if id == TAKE {
-            Self::take(game, member, rng);
+            self.take(game, member);
         } else if id == JUMP {
             let Some(to) = game.house.find("ballroom") else {
                 return;
             };
             Self::collect(game, member);
             game.place_explorer(member, to, rng);
-            let harm = game.dice_roll(1, rng);
-            game.damage(member, DamageKind::Physical, harm);
+            game.roll_card(
+                RollCard::new(
+                    format!("{LAND}{member}"),
+                    member,
+                    "A rough landing",
+                    RollDice::Fixed(1),
+                )
+                .text("Roll 1 die; the total is physical damage.")
+                .total(),
+            );
         } else if let Some(wearer) = id.strip_prefix(UNLOCK).and_then(|s| s.parse().ok()) {
             game.take_item(member, KEY);
             game.take_item(member, KEY);

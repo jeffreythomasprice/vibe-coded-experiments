@@ -3,7 +3,7 @@
 use data::Stat;
 
 use super::heroes_win;
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The weapons that may be the cursed one.
@@ -16,6 +16,8 @@ const FEARS: [(Stat, Stat); 4] = [
     (Stat::Knowledge, Stat::Might),
     (Stat::Knowledge, Stat::Speed),
 ];
+const NERVE: &str = "jack_nerve";
+const STUDIED: &str = "jack_study";
 const STUDY_MIGHT: &str = "study_might";
 const STUDY_KNOWLEDGE: &str = "study_knowledge";
 
@@ -43,7 +45,7 @@ impl Jack {
 
 impl HauntScript for Jack {
     /// He comes back to the front door, stronger.
-    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
+    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, _rng: &mut fastrand::Rng) {
         if role != Role::Hero {
             if game.living_monsters("jack").is_empty()
                 && let Some((area, pos)) = game.house.find("entrance_hall")
@@ -57,7 +59,25 @@ impl HauntScript for Jack {
                 }
                 game.notice("Crimson Jack returns, stronger");
             }
-        } else if Self::here(game, member) && game.trait_roll(member, Stat::Sanity, 0, rng) < 3 {
+        } else if Self::here(game, member) {
+            game.roll_card(
+                RollCard::new(NERVE, member, "Face Crimson Jack", RollDice::Trait(Stat::Sanity, 0))
+                    .text("Keep your nerve: Sanity 3+, or lose a point from a mental and a physical trait.")
+                    .pass(3, "You hold firm", "Fear takes hold"),
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == NERVE && row != 0 {
             game.ask(
                 member,
                 FEAR,
@@ -70,6 +90,8 @@ impl HauntScript for Jack {
                     .map(|(mental, physical)| format!("{} and {}", mental.name(), physical.name()))
                     .collect(),
             );
+        } else if key == STUDIED && row == 0 {
+            game.change_counter("study", 1);
         }
     }
 
@@ -124,9 +146,19 @@ impl HauntScript for Jack {
                 } else {
                     Stat::Knowledge
                 };
-                if game.trait_roll(member, stat, 0, rng) >= 5 {
-                    game.change_counter("study", 1);
-                }
+                game.roll_card(
+                    RollCard::new(
+                        STUDIED,
+                        member,
+                        "Study the weapon",
+                        RollDice::Trait(stat, 0),
+                    )
+                    .text(format!(
+                        "Work out the weapon's curse: {} 5+ adds to what the heroes understand.",
+                        stat.name()
+                    ))
+                    .pass(5, "You learn something", "It stays a mystery"),
+                );
             }
             _ => {}
         }

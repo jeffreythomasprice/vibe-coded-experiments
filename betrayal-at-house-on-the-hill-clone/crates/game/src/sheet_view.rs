@@ -21,7 +21,7 @@ const BUTTON: Vec2 = vec2(90.0, 18.0);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Sheet {
     /// Hides the game until the named player says the screen is theirs.
-    Cover { to: String },
+    Cover { to: String, names: Vec<String> },
     /// Something to read, in the simple markup of the haunt pages: `# ` headings, `- `
     /// bullets and blank lines between paragraphs.
     Page {
@@ -49,6 +49,8 @@ struct Line {
 pub(crate) struct SheetLayout {
     panel: Rect,
     title: Vec<String>,
+    /// Who the cover is for, one to a line, under the title.
+    names: Vec<String>,
     lines: Vec<Line>,
     pub(crate) buttons: Vec<(Button, SheetControl)>,
     cover: bool,
@@ -95,8 +97,13 @@ impl SheetLayout {
     pub fn new(sheet: &Sheet, table: &SpriteTable, font: FontId, viewport: Vec2) -> Self {
         let window = viewport / ui_scale(viewport);
         match sheet {
-            Sheet::Cover { to } => {
-                let title = wrap(table, font, &format!("Pass to {to}"), 2.0, window.x - 32.0);
+            Sheet::Cover { to, names } => {
+                let said = if names.is_empty() {
+                    format!("Pass to {to}")
+                } else {
+                    format!("Pass to {to}:")
+                };
+                let title = wrap(table, font, &said, 2.0, window.x - 32.0);
                 let button = rect(
                     (window / 2.0 - vec2(BUTTON.x, -20.0)).round(),
                     vec2(BUTTON.x * 2.0, BUTTON.y),
@@ -104,6 +111,7 @@ impl SheetLayout {
                 Self {
                     panel: rect(Vec2::ZERO, window),
                     title,
+                    names: names.clone(),
                     lines: Vec::new(),
                     buttons: vec![(
                         Button::new(button, "I am ready", Style::Go),
@@ -153,6 +161,7 @@ impl SheetLayout {
                 Self {
                     panel,
                     title,
+                    names: Vec::new(),
                     lines: shown,
                     buttons,
                     cover: false,
@@ -173,7 +182,8 @@ impl SheetLayout {
         let middle = (self.panel.min.x + self.panel.max.x) / 2.0;
         let mut y = if self.cover {
             widgets::fill(list, self.panel, CURTAIN, LAYER);
-            (self.panel.max.y / 2.0 - 20.0 * self.title.len() as f32).round()
+            let rows = self.title.len() + self.names.len();
+            (self.panel.max.y / 2.0 - 20.0 * rows as f32).round()
         } else {
             widgets::panel(list, self.panel, theme::EDGE, LAYER);
             self.panel.min.y + PAD
@@ -181,6 +191,11 @@ impl SheetLayout {
         for line in &self.title {
             let at = vec2(middle, y);
             widgets::text_centered(list, font, line, at, 2.0, theme::ACCENT, LAYER);
+            y += 2.0 * LINE;
+        }
+        for name in &self.names {
+            let at = vec2(middle, y);
+            widgets::text_centered(list, font, name, at, 2.0, WHITE, LAYER);
             y += 2.0 * LINE;
         }
         y += PAD;

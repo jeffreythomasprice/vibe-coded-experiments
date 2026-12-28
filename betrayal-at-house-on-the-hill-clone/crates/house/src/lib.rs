@@ -333,6 +333,7 @@ impl House {
         let stairs = self.stairs_for(&id, &|other| other == id || self.find(other).is_some());
         let board = self.board_mut(area).ok_or(HouseError::NeverFits)?;
         board.insert(data, pos, tile, &stairs, rng)?;
+        tracing::info!(room = %id, ?area, ?pos, "room placed");
         let mut changed = self.link_stairs(data, rng);
         changed.retain(|&at| at != (area, pos));
         Ok(changed)

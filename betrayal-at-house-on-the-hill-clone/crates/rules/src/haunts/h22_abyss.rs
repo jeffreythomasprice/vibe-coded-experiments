@@ -4,7 +4,7 @@ use data::{Area, CardKind};
 use house::Pos;
 
 use super::{Room, ruin};
-use crate::game::{Game, HauntOption, HauntScript};
+use crate::game::{Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const SACRIFICE: &str = "sacrifice_symbol";
@@ -12,6 +12,7 @@ const START: &str = "abyss_start";
 const SINK: &str = "abyss_site";
 const SWALLOW: &str = "swallow";
 const SEARCH: &str = "abyss_search";
+const COLLAPSE: &str = "abyss_collapse";
 const PASSAGES: [(&str, &str); 2] = [
     ("secret_stairs", "Secret Stairs"),
     ("secret_passage", "Secret Passage"),
@@ -258,13 +259,31 @@ impl HauntScript for Abyss {
             4 => 3,
             _ => 4,
         };
-        let count = if dice == 0 {
-            1
-        } else {
-            game.dice_roll(dice, rng)
-        };
-        self.owed = (member, count);
-        self.collapse(game, rng);
+        if dice == 0 {
+            self.owed = (member, 1);
+            self.collapse(game, rng);
+            return;
+        }
+        game.roll_card(
+            RollCard::new(COLLAPSE, member, "The Abyss spreads", RollDice::Fixed(dice))
+                .text("That many rooms next to the Abyss collapse into it.")
+                .total(),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _row: usize,
+        total: u32,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == COLLAPSE {
+            self.owed = (member, total);
+            self.collapse(game, rng);
+        }
     }
 
     fn actions(&self, game: &Game, member: usize) -> Vec<HauntOption> {

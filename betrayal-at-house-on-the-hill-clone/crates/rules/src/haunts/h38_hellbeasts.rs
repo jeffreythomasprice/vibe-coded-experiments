@@ -3,10 +3,11 @@
 use data::{DamageKind, Stat};
 
 use super::Room;
-use crate::game::{Game, HauntScript};
+use crate::game::{Game, HauntScript, RollCard, RollDice, parse_place, place_key};
 
 /// As many Firebats as there are tokens for.
 const MOST: usize = 20;
+const BURN: &str = "burn:";
 
 #[derive(Default)]
 pub(super) struct Hellbeasts {
@@ -43,7 +44,7 @@ impl HauntScript for Hellbeasts {
             .iter()
             .find_map(|each| each.kind.stat(Stat::Speed))
             .unwrap_or(3);
-        let roll = crate::monsters::group_moves(speed, rng);
+        let roll = game.shown_moves("The Firebats", speed, rng);
         self.roll = Some(roll);
         self.born = Self::breed(game, usize::try_from(roll).unwrap_or(0));
     }
@@ -58,31 +59,62 @@ impl HauntScript for Hellbeasts {
 
     /// Once they have all moved, the bats burn whoever they share a room with: one roll
     /// for each room, taken by everyone in it.
-    fn round_end(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let mut burnt: Vec<(Room, u32)> = Vec::new();
+    fn round_end(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
+        let mut rooms: Vec<Room> = Vec::new();
         for hero in game.heroes() {
             let Some(at) = game.room_of(hero) else {
                 continue;
             };
-            let damage = match burnt.iter().find(|each| each.0 == at) {
-                Some(&(_, damage)) => damage,
-                None => {
-                    let bats = game
-                        .living_monsters("firebat")
-                        .into_iter()
-                        .filter(|&bat| game.monster_room(bat) == Some(at))
-                        .count();
-                    if bats == 0 {
-                        continue;
-                    }
-                    let dice = u32::try_from(bats).unwrap_or(1).min(cards::dice::MAX_DICE);
-                    let damage = game.dice_roll(dice, rng);
-                    burnt.push((at, damage));
-                    damage
-                }
-            };
-            game.damage(hero, DamageKind::Physical, damage);
+            if rooms.contains(&at) {
+                continue;
+            }
+            let bats = game
+                .living_monsters("firebat")
+                .into_iter()
+                .filter(|&bat| game.monster_room(bat) == Some(at))
+                .count();
+            if bats == 0 {
+                continue;
+            }
+            rooms.push(at);
+            let dice = u32::try_from(bats).unwrap_or(1).min(cards::dice::MAX_DICE);
+            let name = game.room_name(at.0, at.1);
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{BURN}{}", place_key(at)),
+                    roller,
+                    "Firebats burn",
+                    RollDice::Fixed(dice),
+                )
+                .text(format!(
+                    "Everyone in the {name} takes the total as physical damage."
+                ))
+                .total(),
+            );
         }
         self.born.clear();
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let Some(rest) = key.strip_prefix(BURN) else {
+            return;
+        };
+        let Some(at) = parse_place(&mut rest.split(':')) else {
+            return;
+        };
+        for hero in game.heroes() {
+            if game.room_of(hero) == Some(at) {
+                game.damage(hero, DamageKind::Physical, total);
+            }
+        }
     }
 }

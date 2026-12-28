@@ -3,7 +3,7 @@
 
 use data::Stat;
 
-use crate::game::{Game, HauntOption, HauntScript};
+use crate::game::{Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const RITUAL_ROOMS: [&str; 7] = [
@@ -22,6 +22,9 @@ const KNOWLEDGE: &str = "ritual_knowledge";
 const WEAR_BODY: &str = "wear_body";
 const WEAR_MIND: &str = "wear_mind";
 const FEED: &str = "feed";
+const AGE: &str = "aging:decade:";
+const BLOOD: &str = "aging:blood";
+const RITUAL: &str = "aging:ritual";
 const BODY: [Stat; 2] = [Stat::Might, Stat::Speed];
 const MIND: [Stat; 2] = [Stat::Sanity, Stat::Knowledge];
 
@@ -121,14 +124,26 @@ impl HauntScript for Aging {
         game.traitor() == Some(member)
     }
 
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
         if game.traitor() != Some(member) {
             return;
         }
         for hero in game.heroes() {
             let medal = u32::from(game.held(hero, MEDALLION) > 0);
-            let decades = game.dice_roll(1, rng).saturating_sub(medal);
-            self.grow_older(game, hero, decades);
+            let text = if medal > 0 {
+                "Roll 1 die: that many decades pass, one fewer for the Medallion"
+            } else {
+                "Roll 1 die: that many decades pass"
+            };
+            let card = RollCard::new(
+                format!("{AGE}{hero}"),
+                game.villain_roller(),
+                format!("{} ages", game.name_of(hero)),
+                RollDice::Fixed(1),
+            )
+            .text(text)
+            .total();
+            game.roll_card(card);
         }
     }
 
@@ -143,7 +158,7 @@ impl HauntScript for Aging {
         }
     }
 
-    fn watch(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+    fn watch(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
         let deaths = std::mem::take(&mut self.unfed);
         let alive = game
             .traitor()
@@ -151,12 +166,45 @@ impl HauntScript for Aging {
         if deaths == 0 || !alive {
             return;
         }
-        let asked = self.points > 0;
         for _ in 0..deaths {
-            self.points += game.dice_roll(3, rng);
+            let card = RollCard::new(
+                BLOOD,
+                game.villain_roller(),
+                "Feed on death",
+                RollDice::Fixed(3),
+            )
+            .text("Roll 3 dice: that many points to put on traits")
+            .total();
+            game.roll_card(card);
         }
-        if !asked {
-            self.ask_feed(game);
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(hero) = key.strip_prefix(AGE).and_then(|s| s.parse::<usize>().ok()) {
+            let medal = u32::from(game.held(hero, MEDALLION) > 0);
+            let decades = total.saturating_sub(medal);
+            self.grow_older(game, hero, decades);
+        } else if key == BLOOD {
+            let asked = self.points > 0;
+            self.points += total;
+            if !asked {
+                self.ask_feed(game);
+            }
+        } else if key == RITUAL
+            && row == 0
+            && let Some(at) = game.room_of(member)
+        {
+            game.tokens.entry(at).or_default().push(MARK.to_owned());
+            game.change_counter("ritual", 1);
+            game.check_outcome();
         }
     }
 
@@ -215,18 +263,23 @@ impl HauntScript for Aging {
         ]
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         let stat = match id {
             SANITY => Stat::Sanity,
             KNOWLEDGE => Stat::Knowledge,
             _ => return,
         };
-        if game.trait_roll(member, stat, 0, rng) >= 5
-            && let Some(at) = game.room_of(member)
-        {
-            game.tokens.entry(at).or_default().push(MARK.to_owned());
-            game.change_counter("ritual", 1);
-            game.check_outcome();
-        }
+        let card = RollCard::new(
+            RITUAL,
+            member,
+            "Ritual of Rejuvenation",
+            RollDice::Trait(stat, 0),
+        )
+        .text(format!(
+            "Roll {}: 5 or more completes the ritual here",
+            stat.name()
+        ))
+        .pass(5, "The ritual is performed", "The ritual fails");
+        game.roll_card(card);
     }
 }

@@ -5,7 +5,7 @@ use data::{Area, CardKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 use crate::monsters::Mover;
 
@@ -47,6 +47,22 @@ const TOO_BIG: [&str; 5] = [
     "vault",
 ];
 const PLANE_SPEED: u32 = 5;
+const BAT: &str = "bat_plane:";
+const STRUGGLE_MINE: &str = "struggle_mine:";
+const STRUGGLE_CAT: &str = "struggle_cat:";
+const FIND_ROLL: &str = "find_plane_roll:";
+const START_ROLL: &str = "start_plane_roll:";
+const SWAT_ROLL: &str = "swat_plane_roll:";
+const GRAB: &str = "grab:";
+
+/// A hero's struggle against the Cat that holds them.
+struct Struggle {
+    member: usize,
+    /// The dice the Cat rolls; none if it has none.
+    cat: u32,
+    /// What the hero rolled, once they have.
+    mine: Option<u32>,
+}
 
 #[derive(Default)]
 pub(super) struct Small {
@@ -58,6 +74,7 @@ pub(super) struct Small {
     batted: Vec<u32>,
     /// Heroes the Cats have eaten.
     eaten: usize,
+    struggles: Vec<Struggle>,
 }
 
 impl Small {
@@ -135,7 +152,7 @@ impl Small {
     }
 
     /// A Cat in the plane's room tries to bat it out of the air, once a turn.
-    fn bat(&mut self, game: &mut Game, cat: u32, rng: &mut fastrand::Rng) {
+    fn bat(&mut self, game: &mut Game, cat: u32) {
         let holding = self.caught.iter().any(|&(one, ..)| one == cat);
         let there = game.monster_room(cat);
         if !self.flying || holding || self.batted.contains(&cat) || there != Self::plane(game) {
@@ -150,8 +167,36 @@ impl Small {
             return;
         };
         self.batted.push(cat);
-        if game.dice_roll(speed, rng) >= 7 {
-            self.crash(game);
+        if speed == 0 {
+            return;
+        }
+        game.roll_card(
+            RollCard::new(
+                format!("{BAT}{cat}"),
+                game.villain_roller(),
+                "The Cat swats the plane",
+                RollDice::Fixed(speed),
+            )
+            .text("The Cat rolls its Speed in dice. 7+ knocks the Toy Airplane out of the air.")
+            .pass(7, "The plane is knocked down", "The Cat misses"),
+        );
+    }
+
+    /// The struggle is settled once both have rolled.
+    fn struggled(&mut self, game: &mut Game, member: usize, cat: u32) {
+        let mine = self
+            .struggles
+            .iter()
+            .find(|each| each.member == member)
+            .and_then(|each| each.mine)
+            .unwrap_or(0);
+        self.struggles.retain(|each| each.member != member);
+        if mine > cat {
+            self.release(game, member);
+            game.note_card("They wriggle free");
+        } else {
+            game.end_turn_soon();
+            game.note_card("The Cat holds on");
         }
     }
 
@@ -332,7 +377,7 @@ impl HauntScript for Small {
         key: &str,
         option: usize,
         member: usize,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         if key != STRUGGLE {
             return;
@@ -349,19 +394,102 @@ impl HauntScript for Small {
             .find(|each| each.monster.token == cat)
             .and_then(|each| each.kind.stat(stat))
             .unwrap_or(0);
-        if game.trait_roll(member, stat, 0, rng) > game.dice_roll(dice, rng) {
-            self.release(game, member);
-        } else {
-            game.end_turn_soon();
+        self.struggles.retain(|each| each.member != member);
+        self.struggles.push(Struggle {
+            member,
+            cat: dice,
+            mine: None,
+        });
+        game.roll_card(
+            RollCard::new(
+                format!("{STRUGGLE_MINE}{member}"),
+                member,
+                "Struggle with the Cat",
+                RollDice::Trait(stat, 0),
+            )
+            .text("Roll more than the Cat does to get free.")
+            .total(),
+        );
+        if dice > 0 {
+            game.roll_card(
+                RollCard::new(
+                    format!("{STRUGGLE_CAT}{member}"),
+                    game.villain_roller(),
+                    "The Cat holds on",
+                    RollDice::Fixed(dice),
+                )
+                .text("The Cat's roll against yours.")
+                .total(),
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let seat = |prefix: &str| {
+            key.strip_prefix(prefix)
+                .and_then(|s| s.parse::<usize>().ok())
+        };
+        if key.starts_with(BAT) {
+            if row == 0 {
+                self.crash(game);
+            }
+        } else if let Some(each) = seat(STRUGGLE_MINE) {
+            let Some(place) = self.struggles.iter().position(|s| s.member == each) else {
+                return;
+            };
+            self.struggles[place].mine = Some(total);
+            if self.struggles[place].cat == 0 {
+                self.struggled(game, each, 0);
+            }
+        } else if let Some(each) = seat(STRUGGLE_CAT) {
+            self.struggled(game, each, total);
+        } else if key.starts_with(FIND_ROLL) {
+            if row == 0
+                && let Some(at) = game.room_of(member)
+            {
+                Self::move_plane(game, at);
+                game.note_card("The Toy Airplane is here");
+            } else {
+                game.note_card("The plane is not here");
+            }
+        } else if key.starts_with(START_ROLL) {
+            if row == 0 {
+                self.pilot = Some(member);
+                Self::board(game, member);
+                game.note_card("The engine whirs");
+            } else {
+                game.note_card("It will not start");
+            }
+        } else if key.starts_with(SWAT_ROLL) {
+            if row == 0 {
+                self.crash(game);
+            }
+        } else if let Some(hero) = seat(GRAB) {
+            match row {
+                0 => {
+                    Self::board(game, hero);
+                    game.note_card("The grab holds");
+                }
+                1 => game.note_card("The grab misses"),
+                _ => self.crash(game),
+            }
         }
     }
 
     /// The Cat swallows whom it still has after their chance.
-    fn monster_moved(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        self.bat(game, token, rng);
+    fn monster_moved(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.bat(game, token);
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
         self.batted.retain(|&cat| cat != token);
         let held = self
             .caught
@@ -374,7 +502,7 @@ impl HauntScript for Small {
             game.kill(member);
             Self::set_cat(game, cat, false);
         }
-        self.bat(game, token, rng);
+        self.bat(game, token);
     }
 
     fn on_enter_room(
@@ -454,18 +582,28 @@ impl HauntScript for Small {
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         match id {
             SEARCH => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3
-                    && let Some(at) = game.room_of(member)
-                {
-                    Self::move_plane(game, at);
-                    game.notice("The Toy Airplane is here");
-                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{FIND_ROLL}{member}"),
+                        member,
+                        "Search for the plane",
+                        RollDice::Trait(Stat::Knowledge, 0),
+                    )
+                    .text("A roll of 3+ finds the Toy Airplane here.")
+                    .pass(3, "You find the plane", "You find nothing"),
+                );
             }
             START => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 4 {
-                    self.pilot = Some(member);
-                    Self::board(game, member);
-                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{START_ROLL}{member}"),
+                        member,
+                        "Start the plane",
+                        RollDice::Trait(Stat::Knowledge, 0),
+                    )
+                    .text("A roll of 4+ starts the Toy Airplane, and you pilot it.")
+                    .pass(4, "The engine whirs", "It will not start"),
+                );
             }
             BOARD => Self::board(game, member),
             CLIMB_OUT => {
@@ -486,9 +624,16 @@ impl HauntScript for Small {
             }
             SWAT => {
                 game.attacked = true;
-                if game.trait_roll(member, Stat::Speed, 0, rng) >= 5 {
-                    self.crash(game);
-                }
+                game.roll_card(
+                    RollCard::new(
+                        format!("{SWAT_ROLL}{member}"),
+                        member,
+                        "Knock the plane down",
+                        RollDice::Trait(Stat::Speed, 0),
+                    )
+                    .text("A roll of 5+ knocks the Toy Airplane out of the air.")
+                    .pass(5, "The plane is knocked down", "You miss"),
+                );
             }
             FLY_OUT => {
                 game.moves_left = game.moves_left.saturating_sub(1);
@@ -508,11 +653,21 @@ impl HauntScript for Small {
                 let Some(quickest) = quickest else {
                     return;
                 };
-                match game.trait_roll(quickest, Stat::Speed, 0, rng) {
-                    0 | 1 => self.crash(game),
-                    2 | 3 => game.notice("The grab misses"),
-                    _ => Self::board(game, hero),
-                }
+                let name = game.name_of(hero);
+                game.roll_card(
+                    RollCard::new(
+                        format!("{GRAB}{hero}"),
+                        quickest,
+                        "Pick someone up",
+                        RollDice::Trait(Stat::Speed, 0),
+                    )
+                    .text(format!(
+                        "The quickest aboard grabs for {name}. 4+ lifts them aboard, 2-3 misses and 0-1 crashes the plane."
+                    ))
+                    .row(4, "The grab holds")
+                    .row(2, "The grab misses")
+                    .row(0, "The plane crashes"),
+                );
             }
         }
     }

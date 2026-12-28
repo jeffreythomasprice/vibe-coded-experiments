@@ -211,3 +211,63 @@ fn the_skull_is_asked_before_moving() -> TestResult {
     assert!(asks(&t.game));
     Ok(())
 }
+
+#[test]
+fn groping_and_asking_the_board_are_rolled_for_on_a_card() -> TestResult {
+    let mut t = table(41, 3, &[])?;
+    let traitor = t.traitor()?;
+    let hero = t.game.heroes()[0];
+    // Somewhere the traitor is not.
+    let away = t
+        .game
+        .build_room("kitchen", &mut t.rng)
+        .ok_or("no kitchen")?;
+    assert_ne!(t.game.room_of(traitor), Some(away));
+    t.place(hero, away);
+    t.game.grant(hero, "spirit_board_card");
+
+    for (id, name) in [
+        ("grope", "Grope for the traitor"),
+        ("track_board", "Ask the Spirit Board"),
+    ] {
+        t.game.active = hero;
+        t.game.attacked = false;
+        if let Some(rt) = &mut t.game.rt {
+            rt.acted_this_turn.clear();
+        }
+        t.game.take_events();
+        t.game.do_haunt_action(id, &mut t.rng);
+        let card = t.game.card.as_ref().ok_or("no roll card")?;
+        assert_eq!(card.resolution.face().name, name);
+        assert!(
+            matches!(card.resolution.step(), cards::Step::Roll { .. }),
+            "waits for the Roll button"
+        );
+        assert!(
+            !t.game
+                .take_events()
+                .iter()
+                .any(|event| matches!(event, rules::game::Event::Thrown(_))),
+            "nothing is thrown before it is asked for"
+        );
+        t.game.answer(cards::Answer::Roll, &mut t.rng);
+        assert!(
+            t.game
+                .take_events()
+                .iter()
+                .any(|event| matches!(event, rules::game::Event::Thrown(_))),
+            "the dice are thrown on the card"
+        );
+        let notes = t
+            .game
+            .card
+            .as_ref()
+            .map(|card| card.resolution.notes().to_vec());
+        assert!(
+            id != "grope" || notes.is_some_and(|notes| notes.iter().any(|n| n.contains("nothing"))),
+            "the card says what came of it"
+        );
+        t.clear();
+    }
+    Ok(())
+}

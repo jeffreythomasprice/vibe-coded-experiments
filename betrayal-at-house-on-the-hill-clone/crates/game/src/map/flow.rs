@@ -65,6 +65,7 @@ impl Map {
                         self.camera = view;
                         self.sheets.push_back(crate::sheet_view::Sheet::Cover {
                             to: "everyone".to_owned(),
+                            names: Vec::new(),
                         });
                     }
                     // An invisible explorer takes their turn unseen by the others.
@@ -76,6 +77,7 @@ impl Map {
                                 .looks
                                 .get(member)
                                 .map_or_else(String::new, |look| look.character.name.clone()),
+                            names: Vec::new(),
                         });
                     }
                     self.pan_to_active = !unseen;
@@ -93,6 +95,10 @@ impl Map {
                         attacker_name,
                         defender_name,
                     ));
+                }
+                Event::Shown { label, faces } => {
+                    self.shown
+                        .push_back(FightDice::new(&faces, &[], label, String::new()));
                 }
                 Event::Thrown(faces) => self.dice = Some(DiceRoll::new(&faces)),
                 Event::CardOpened => {
@@ -126,8 +132,8 @@ impl Map {
                     self.notice = Some((format!("Haunt {number}: {name}"), NOTICE_TIME));
                     self.read_haunt_at_start();
                 }
-                // The outcome stays on the status line for good, unlike a notice.
-                Event::HauntOutcome { .. } => self.read_outcome(),
+                // The end screen says how it ended, once the game is put away.
+                Event::HauntOutcome { .. } => {}
                 Event::MonstersChanged => {}
             }
         }
@@ -166,6 +172,9 @@ impl Map {
 
     /// Passes a player's decision to the open card.
     pub(super) fn answer(&mut self, answer: Answer) {
+        if self.card_waits_for().is_some() {
+            return;
+        }
         self.split = 0;
         self.send(Command::Answer(answer));
         self.apply_events();
@@ -173,7 +182,7 @@ impl Map {
 
     /// Puts away the open card, if it has been resolved and its dice have been seen.
     pub(super) fn dismiss(&mut self) {
-        if self.settled() {
+        if self.settled() && self.card_waits_for().is_none() {
             self.send(Command::Dismiss);
             self.apply_events();
         }

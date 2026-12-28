@@ -6,7 +6,7 @@ use data::{Area, DamageKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The rooms Bats can get in by.
@@ -31,6 +31,10 @@ const SWAT: &str = "swat";
 const SWAT_WITH: &str = "swat:";
 const ROOST: &str = "roost";
 const ENTRY: &str = "bat_entry";
+const LATCH: &str = "latch:";
+const ARRIVE: &str = "arrive";
+const SWAT_ROLL: &str = "swat_roll:";
+const SWAT_BAT: &str = "swat_bat";
 /// The start of the key of the question of whom a Bat goes after, ending in its token.
 const PREY: &str = "bat_prey:";
 const ORGAN_WAYS: [&str; 2] = ["play_organ", "play_organ_music"];
@@ -51,6 +55,15 @@ pub(super) struct Bats {
     given: Vec<Room>,
     /// The heroes each Bat that waits for the traitor's word could go after.
     choices: Vec<(u32, Vec<usize>)>,
+    /// A swat under way: who, whom it is at, and what the swatter rolled.
+    swat: Option<Swat>,
+}
+
+#[derive(Clone, Copy)]
+struct Swat {
+    member: usize,
+    bitten: usize,
+    rolled: u32,
 }
 
 impl Bats {
@@ -119,13 +132,62 @@ impl Bats {
         game.ask_room(traitor, ENTRY, &prompt, free, Vec::new());
     }
 
-    /// The Bat tries to latch onto the hero.
-    fn latch(&mut self, game: &mut Game, bat: u32, hero: usize, rng: &mut fastrand::Rng) {
-        if game.dice_roll(1, rng) == 2 {
+    /// The Bat tries to latch onto the hero: a die is rolled for it.
+    fn latch(&mut self, game: &mut Game, bat: u32, hero: usize) {
+        let name = game.name_of(hero);
+        let roller = game.villain_roller();
+        game.roll_card(
+            RollCard::new(
+                format!("{LATCH}{bat}:{hero}"),
+                roller,
+                "A Bat swoops",
+                RollDice::Fixed(1),
+            )
+            .text(format!("A roll of 2 and the Bat latches onto {name}."))
+            .pass(2, "The Bat latches on", "The Bat flutters off"),
+        );
+    }
+
+    /// The die of a Bat's swoop has been rolled.
+    fn latched(&mut self, game: &mut Game, bat: u32, hero: usize, row: usize) {
+        if row == 0
+            && !game.party[hero].dead
+            && game.living_monsters("bat").contains(&bat)
+            && let Some(clinging) = self.clinging.get_mut(hero)
+        {
             game.kill_monster(bat);
-            self.clinging[hero] += 1;
-            game.notice(format!("A Bat latches onto {}", game.name_of(hero)));
+            *clinging += 1;
+            game.note_card(format!("A Bat latches onto {}", game.name_of(hero)));
+            self.count(game);
         }
+    }
+
+    /// The dice for the Bats that get in have been rolled.
+    fn arrive(&mut self, game: &mut Game, coming: u32, rng: &mut fastrand::Rng) {
+        let mut ways: Vec<Room> = game.found(&WAYS_IN);
+        if ways.is_empty() || coming == 0 {
+            return;
+        }
+        let out = game.living_monsters("bat").len() + self.total() as usize;
+        let coming = coming.min(u32::try_from(MOST.saturating_sub(out)).unwrap_or(0));
+        if game.manual_monsters {
+            self.coming = coming;
+            self.given.clear();
+            // Enough for every way in leaves no choice for the first of them.
+            if self.coming as usize >= ways.len() {
+                for &at in &ways {
+                    self.fly_in(game, at);
+                }
+                self.coming -= u32::try_from(ways.len()).unwrap_or(0);
+            }
+            self.ask_entry(game);
+        } else {
+            rng.shuffle(&mut ways);
+            for bat in 0..coming as usize {
+                self.fly_in(game, ways[bat % ways.len()]);
+            }
+        }
+        self.count(game);
     }
 
     fn musician(game: &Game, member: usize) -> bool {
@@ -170,37 +232,21 @@ impl HauntScript for Bats {
     }
 
     /// More get in before the Bats move.
-    fn monster_phase(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+    fn monster_phase(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
         self.new.clear();
         if game.counter("quiet") > 0 {
             return;
         }
         let dice = u32::try_from(game.party.len()).unwrap_or(0);
-        let coming = game.dice_roll(dice, rng);
-        let mut ways: Vec<Room> = game.found(&WAYS_IN);
-        if ways.is_empty() || coming == 0 {
+        if dice == 0 || game.found(&WAYS_IN).is_empty() {
             return;
         }
-        let out = game.living_monsters("bat").len() + self.total() as usize;
-        let coming = coming.min(u32::try_from(MOST.saturating_sub(out)).unwrap_or(0));
-        if game.manual_monsters {
-            self.coming = coming;
-            self.given.clear();
-            // Enough for every way in leaves no choice for the first of them.
-            if self.coming as usize >= ways.len() {
-                for &at in &ways {
-                    self.fly_in(game, at);
-                }
-                self.coming -= u32::try_from(ways.len()).unwrap_or(0);
-            }
-            self.ask_entry(game);
-        } else {
-            rng.shuffle(&mut ways);
-            for bat in 0..coming as usize {
-                self.fly_in(game, ways[bat % ways.len()]);
-            }
-        }
-        self.count(game);
+        let roller = game.villain_roller();
+        game.roll_card(
+            RollCard::new(ARRIVE, roller, "More Bats", RollDice::Fixed(dice))
+                .text("One Bat gets into the house for each point rolled.")
+                .total(),
+        );
     }
 
     /// Coming in counts as a room moved.
@@ -262,7 +308,7 @@ impl HauntScript for Bats {
                 }
                 _ => {
                     if let Some(hero) = rng.choice(prey) {
-                        self.latch(game, bat, hero, rng);
+                        self.latch(game, bat, hero);
                     }
                 }
             }
@@ -276,7 +322,7 @@ impl HauntScript for Bats {
         key: &str,
         option: usize,
         _member: usize,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         let Some(bat) = key.strip_prefix(PREY).and_then(|id| id.parse::<u32>().ok()) else {
             return;
@@ -289,7 +335,7 @@ impl HauntScript for Bats {
             && !game.party[hero].dead
             && game.living_monsters("bat").contains(&bat)
         {
-            self.latch(game, bat, hero, rng);
+            self.latch(game, bat, hero);
         }
         self.count(game);
     }
@@ -351,7 +397,7 @@ impl HauntScript for Bats {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         let weapon = id
             .strip_prefix(SWAT_WITH)
             .and_then(|serial| serial.parse::<u32>().ok());
@@ -363,15 +409,68 @@ impl HauntScript for Bats {
         };
         game.attacked = true;
         let extra = weapon.map_or(0, |serial| game.spend_weapon(serial));
-        let rolled = game.trait_roll(member, Stat::Might, extra, rng);
-        let bat = game.dice_roll(2, rng);
-        if rolled > bat {
-            self.clinging[bitten] -= 1;
-            game.notice("The Bat is killed");
-            self.count(game);
-        } else if bat > rolled {
-            // As in any attack that is lost.
-            game.damage(member, DamageKind::Physical, bat - rolled);
+        self.swat = Some(Swat {
+            member,
+            bitten,
+            rolled: 0,
+        });
+        game.roll_card(
+            RollCard::new(
+                format!("{SWAT_ROLL}{member}"),
+                member,
+                "Swat a Bat",
+                RollDice::Trait(Stat::Might, extra),
+            )
+            .text("Your Might against two dice for the Bat. Win and the Bat is killed; lose and you take the difference.")
+            .total(),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if let Some(rest) = key.strip_prefix(LATCH) {
+            let mut parts = rest.split(':').map(|part| part.parse::<usize>().ok());
+            if let (Some(Some(bat)), Some(Some(hero))) = (parts.next(), parts.next()) {
+                self.latched(game, u32::try_from(bat).unwrap_or(0), hero, row);
+            }
+        } else if key == ARRIVE {
+            self.arrive(game, total, rng);
+        } else if key.starts_with(SWAT_ROLL) {
+            if let Some(swat) = &mut self.swat {
+                swat.rolled = total;
+                let roller = game.villain_roller();
+                game.roll_card(
+                    RollCard::new(SWAT_BAT, roller, "The Bat's roll", RollDice::Fixed(2))
+                        .text("The Bat fights back with two dice.")
+                        .total(),
+                );
+            }
+        } else if key == SWAT_BAT
+            && let Some(Swat {
+                member,
+                bitten,
+                rolled,
+            }) = self.swat.take()
+        {
+            if rolled > total {
+                if let Some(clinging) = self.clinging.get_mut(bitten) {
+                    *clinging = clinging.saturating_sub(1);
+                }
+                game.note_card("The Bat is killed");
+                self.count(game);
+            } else if total > rolled {
+                // As in any attack that is lost.
+                game.damage(member, DamageKind::Physical, total - rolled);
+            } else {
+                game.note_card("Neither wins");
+            }
         }
     }
 

@@ -5,7 +5,9 @@ use house::Pos;
 use rooms::Side;
 
 use super::{Room, door, heroes_win, traitor_wins};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{
+    Game, HauntOption, HauntScript, Outcome, RollCard, RollDice, parse_place, place_key,
+};
 use crate::haunt::Role;
 
 /// The roll that opens the front door.
@@ -17,6 +19,8 @@ const LEAVE: &str = "leave_with_victim";
 const FETCH: &str = "see_victim_out";
 const KILL: &str = "kill_victim";
 const FEAST: &str = "feast";
+const STRIKE: &str = "strike:";
+const STRIKE_BACK: &str = "strike_back:";
 const RETURN: &str = "come_back";
 const DINING: &str = "place_dining_room";
 const ATTIC: &str = "place_attic";
@@ -121,6 +125,15 @@ impl Feast {
             game.change_counter("eaten", 1);
             game.check_outcome();
         }
+    }
+
+    /// An attack on a Victim: the attacker rolls, then the Victim's dice.
+    fn strike(game: &mut Game, at: Room, member: usize, dice: RollDice, title: &str) {
+        game.roll_card(
+            RollCard::new(format!("{STRIKE}{}", place_key(at)), member, title, dice)
+                .text("The Victim then rolls 3 dice. Beat them and the Victim is killed.")
+                .total(),
+        );
     }
 
     fn save(&mut self, game: &mut Game, at: Room) {
@@ -353,7 +366,7 @@ impl HauntScript for Feast {
     }
 
     /// With no hero to go for, it goes for a Victim.
-    fn monster_strike(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) -> bool {
+    fn monster_strike(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) -> bool {
         if self.feeding == Some(token) {
             return true;
         }
@@ -363,9 +376,14 @@ impl HauntScript for Feast {
         if guarded(game, at) || count(game, at, VICTIM) == 0 {
             return false;
         }
-        if game.dice_roll(4, rng) > game.dice_roll(3, rng) {
-            self.slay(game, at);
-        }
+        let roller = game.villain_roller();
+        Self::strike(
+            game,
+            at,
+            roller,
+            RollDice::Fixed(4),
+            "A Freak attacks a Victim",
+        );
         true
     }
 
@@ -380,12 +398,60 @@ impl HauntScript for Feast {
         }
     }
 
-    fn monster_option(&mut self, game: &mut Game, token: u32, id: &str, rng: &mut fastrand::Rng) {
+    fn monster_option(&mut self, game: &mut Game, token: u32, id: &str, _rng: &mut fastrand::Rng) {
         if id == KILL
             && let Some(at) = game.monster_room(token)
-            && game.dice_roll(4, rng) > game.dice_roll(3, rng)
         {
-            self.slay(game, at);
+            let roller = game.villain_roller();
+            Self::strike(
+                game,
+                at,
+                roller,
+                RollDice::Fixed(4),
+                "A Freak attacks a Victim",
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if door::rolled(game, key, row, member) {
+            return;
+        }
+        if let Some(rest) = key.strip_prefix(STRIKE) {
+            let mut parts = rest.split(':');
+            if let Some(at) = parse_place(&mut parts) {
+                let roller = game.villain_roller();
+                game.roll_card(
+                    RollCard::new(
+                        format!("{STRIKE_BACK}{}:{total}", place_key(at)),
+                        roller,
+                        "The Victim fights back",
+                        RollDice::Fixed(3),
+                    )
+                    .text(format!(
+                        "The attacker rolled {total}. The Victim needs more than that to live."
+                    ))
+                    .total(),
+                );
+            }
+        } else if let Some(rest) = key.strip_prefix(STRIKE_BACK) {
+            let mut parts = rest.split(':');
+            let at = parse_place(&mut parts);
+            let theirs = parts.next().and_then(|part| part.parse::<u32>().ok());
+            if let (Some(at), Some(theirs)) = (at, theirs)
+                && theirs > total
+            {
+                game.note_card("The Victim is killed");
+                self.slay(game, at);
+            }
         }
     }
 
@@ -465,9 +531,13 @@ impl HauntScript for Feast {
             }
             KILL => {
                 game.attacked = true;
-                if game.trait_roll(member, Stat::Might, 0, rng) > game.dice_roll(3, rng) {
-                    self.slay(game, here);
-                }
+                Self::strike(
+                    game,
+                    here,
+                    member,
+                    RollDice::Trait(Stat::Might, 0),
+                    "Attack a Victim",
+                );
             }
             FEAST => {
                 if remove(game, here, CORPSE) {

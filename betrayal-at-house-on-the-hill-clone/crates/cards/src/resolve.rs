@@ -804,7 +804,7 @@ impl Resolution {
         let dice = self.dice_now(self.base_dice, table);
         let kinds = self.kinds();
         let member = self.acting;
-        let (offers, stored) = match table.holder(member) {
+        let (offers, stored) = match table.holder(member).filter(|_| !self.face.aidless) {
             Some(holder) => (
                 holder.inventory.aids(&kinds, true),
                 holder.inventory.stored().filter(|_| self.forced.is_none()),

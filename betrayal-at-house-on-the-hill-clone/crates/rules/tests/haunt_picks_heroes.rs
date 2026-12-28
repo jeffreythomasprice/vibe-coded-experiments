@@ -270,10 +270,23 @@ fn the_hero_scared_by_jack_picks_which_traits_lose_a_point() -> TestResult {
             }
             t.game.active = seat;
             t.game.end_turn(&mut t.rng);
+            // Roll what is put to them, until the question comes.
+            for _ in 0..20 {
+                if t.game.asking().is_some() {
+                    break;
+                }
+                let Some(card) = &t.game.card else {
+                    break;
+                };
+                match card.resolution.step() {
+                    Step::Roll { .. } => t.game.answer(Answer::Roll, &mut t.rng),
+                    Step::Done => t.game.dismiss(&mut t.rng),
+                    _ => t.clear(),
+                }
+            }
             if t.game.asking().is_some() {
                 break;
             }
-            t.clear();
         }
         if t.game.asking().is_some() {
             break;
@@ -450,8 +463,24 @@ fn puzzle_box(burn: usize) -> Result<bool, Box<dyn std::error::Error>> {
 }
 
 /// Ends turns round the table until the question has this start, answering others.
+/// Rolls and puts away the cards that are open, leaving any question asked.
+fn put_cards_away(t: &mut Table) {
+    for _ in 0..60 {
+        let (game, rng) = (&mut t.game, &mut t.rng);
+        let Some(card) = &game.card else {
+            return;
+        };
+        match card.resolution.step().clone() {
+            Step::Roll { .. } => game.answer(Answer::Roll, rng),
+            Step::Done => game.dismiss(rng),
+            _ => game.answer(Answer::Nowhere, rng),
+        }
+    }
+}
+
 fn until_asked(t: &mut Table, start: &str) -> TestResult {
     for _ in 0..60 {
+        put_cards_away(t);
         if t.game
             .asking()
             .is_some_and(|ask| ask.prompt.starts_with(start))
@@ -548,6 +577,7 @@ fn a_head_opens_a_door_and_its_player_turns_the_new_room() -> TestResult {
     'rounds: for _ in 0..40 {
         // A head's turn: take the door that opens on no room, if it has one.
         for _ in 0..20 {
+            put_cards_away(&mut t);
             let Some(ask) = t.game.asking().cloned() else {
                 break;
             };

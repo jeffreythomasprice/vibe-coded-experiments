@@ -3,7 +3,9 @@
 use data::{Area, Stat};
 
 use super::heroes_win;
-use crate::game::{AttackInfo, AttackMods, FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{
+    AttackInfo, AttackMods, FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice,
+};
 use crate::haunt::Role;
 
 const LABS: [&str; 2] = ["research_laboratory", "operating_laboratory"];
@@ -11,11 +13,16 @@ const THROW: &str = "throw_torch";
 const PUSH: &str = "push_monster";
 const WHICH: &str = "monster_lab";
 const BUILD: &str = "build_lab";
+const FLING: &str = "frankenstein:throw";
+const DODGE: &str = "frankenstein:dodge";
+const SHOVE: &str = "frankenstein:push";
 
 #[derive(Default)]
 pub(super) struct Frankenstein {
     /// The laboratory being put in the house.
     lab: &'static str,
+    /// What the hero threw the Torch with, while the Monster rolls to dodge.
+    thrown: u32,
 }
 
 impl Frankenstein {
@@ -121,25 +128,66 @@ impl HauntScript for Frankenstein {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            FLING => self.thrown = total,
+            DODGE => {
+                if self.thrown > total {
+                    game.change_counter("torch_hits", 1);
+                    game.note_card("The Torch strikes the Monster");
+                } else {
+                    game.note_card("The Torch misses");
+                }
+            }
+            SHOVE if row == 0 => game.finish(heroes_win("the Monster falls to its death")),
+            _ => {}
+        }
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             "light_torch" => {
                 game.grant(member, "torch");
             }
             THROW if Self::in_reach(game, member) && game.take_item(member, "torch") => {
                 game.attacked = true;
-                let thrown = game.trait_roll(member, Stat::Speed, 0, rng);
-                if thrown > game.dice_roll(3, rng) {
-                    game.change_counter("torch_hits", 1);
-                    game.notice("The Torch strikes the Monster");
-                } else {
-                    game.notice("The Torch misses");
-                }
+                let aim = RollCard::new(
+                    FLING,
+                    member,
+                    "Throw the Torch",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text("Roll Speed: it strikes if you beat the Monster's 3 dice")
+                .total();
+                let dodge = RollCard::new(
+                    DODGE,
+                    game.villain_roller(),
+                    "The Monster dodges",
+                    RollDice::Fixed(3),
+                )
+                .text("Roll 3 dice: the Torch strikes if the thrower rolled higher")
+                .total();
+                game.roll_card(aim);
+                game.roll_card(dodge);
             }
             PUSH => {
-                if game.trait_roll(member, Stat::Might, 0, rng) >= 6 {
-                    game.finish(heroes_win("the Monster falls to its death"));
-                }
+                let card = RollCard::new(
+                    SHOVE,
+                    member,
+                    "Push the Monster",
+                    RollDice::Trait(Stat::Might, 0),
+                )
+                .text("Roll Might: 6 or more sends it over the edge")
+                .pass(6, "It falls to its death", "It holds its ground");
+                game.roll_card(card);
             }
             _ => {}
         }

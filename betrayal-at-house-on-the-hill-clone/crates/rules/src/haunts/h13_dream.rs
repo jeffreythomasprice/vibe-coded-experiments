@@ -3,7 +3,7 @@
 use data::{DamageKind, Stat};
 
 use super::{Room, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The rooms that open to the outside.
@@ -238,13 +238,29 @@ impl HauntScript for Dream {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        let stat = match id {
-            WAKE_SANITY => Stat::Sanity,
-            WAKE_MIGHT => Stat::Might,
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        let (stat, title) = match id {
+            WAKE_SANITY => (Stat::Sanity, "Wake the dreamer with your mind"),
+            WAKE_MIGHT => (Stat::Might, "Wake the dreamer by force"),
             _ => return,
         };
-        if game.trait_roll(member, stat, 0, rng) >= 5 {
+        game.roll_card(
+            RollCard::new(id, member, title, RollDice::Trait(stat, 0))
+                .text("A roll of 5+ brings the dreamer closer to waking.")
+                .pass(5, "The dreamer stirs", "The dreamer sleeps on"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if (key == WAKE_SANITY || key == WAKE_MIGHT) && row == 0 {
             game.change_counter("wake", 1);
             game.check_outcome();
         }

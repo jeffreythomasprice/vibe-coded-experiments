@@ -29,6 +29,14 @@ impl SeatId {
     }
 }
 
+/// The first eight hex digits, enough to tell seats apart in a log.
+impl std::fmt::Display for SeatId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (start, ..) = self.0.as_fields();
+        write!(f, "{start:08x}")
+    }
+}
+
 /// A player's place at the table, and whom they control.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeatInfo {

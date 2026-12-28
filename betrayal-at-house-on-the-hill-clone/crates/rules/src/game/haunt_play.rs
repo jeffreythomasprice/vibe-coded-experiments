@@ -1232,8 +1232,23 @@ impl Game {
                     let amount = match (amount, dice) {
                         (Some(amount), _) => self.amount(amount).max(0) as u32,
                         (None, Some(dice)) => {
+                            // Rolled on a card by the one who takes the damage.
                             let dice = self.amount(dice).max(0) as u32;
-                            cards::dice::total(&cards::dice::roll(dice, rng))
+                            let kind_name = match kind {
+                                data::DamageKind::Physical => "physical",
+                                data::DamageKind::Mental => "mental",
+                            };
+                            self.roll_card(
+                                super::RollCard::new(
+                                    format!("{}damage:{member}:{kind_name}", super::ENGINE),
+                                    member,
+                                    "Damage",
+                                    super::RollDice::Fixed(dice),
+                                )
+                                .text(format!("The total is {kind_name} damage to you."))
+                                .total(),
+                            );
+                            continue;
                         }
                         (None, None) => 0,
                     };
@@ -2169,6 +2184,15 @@ impl Game {
 
     /// Who is to make the pick that the open card waits for, if it is not the one whose card
     /// it is.
+    /// Whose card is open: whoever it is being resolved for, or, once it is only waiting
+    /// to be put away, whoever rolled on it. Only they act on it.
+    pub fn card_owner(&self) -> Option<usize> {
+        let resolution = &self.card.as_ref()?.resolution;
+        resolution
+            .member()
+            .or_else(|| resolution.rolled().map(|rolled| rolled.member))
+    }
+
     pub fn who_picks(&self) -> Option<usize> {
         let member = self.card.as_ref()?.resolution.member()?;
         match self.targeting()? {

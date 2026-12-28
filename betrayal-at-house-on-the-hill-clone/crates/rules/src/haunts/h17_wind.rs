@@ -3,7 +3,7 @@
 use cards::Item;
 use data::{CardKind, DamageKind, Stat};
 
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// Where the Poltergeist finds things for itself.
@@ -21,6 +21,9 @@ const STUB: &str = "candle_stub";
 const LIT: &str = "lit_token";
 const FIND: &str = "find_candle";
 const LIGHT: &str = "light_candle";
+const HIT: &str = "wind_hit:";
+const FOUND: &str = "wind_find";
+const LIT_KEY: &str = "wind_light";
 
 #[derive(Default)]
 pub(super) struct Wind {
@@ -125,7 +128,7 @@ impl HauntScript for Wind {
         }
     }
 
-    fn fought(&mut self, game: &mut Game, fight: &FightReport, rng: &mut fastrand::Rng) -> bool {
+    fn fought(&mut self, game: &mut Game, fight: &FightReport, _rng: &mut fastrand::Rng) -> bool {
         match (fight.winner, fight.loser) {
             (Foe::Explorer(hero), Foe::Monster(token)) => {
                 if fight.stat == Stat::Sanity {
@@ -147,8 +150,23 @@ impl HauntScript for Wind {
                 } else {
                     DamageKind::Physical
                 };
-                let damage = game.dice_roll(1, rng);
-                game.damage(victim, kind, damage);
+                let tag = if kind == DamageKind::Mental {
+                    "mental"
+                } else {
+                    "physical"
+                };
+                let name = game.name_of(victim);
+                let roller = game.villain_roller();
+                game.roll_card(
+                    RollCard::new(
+                        format!("{HIT}{victim}:{tag}"),
+                        roller,
+                        "Poltergeist's blow",
+                        RollDice::Fixed(1),
+                    )
+                    .text(format!("{name} takes the total as {tag} damage."))
+                    .total(),
+                );
                 true
             }
             _ => false,
@@ -176,26 +194,77 @@ impl HauntScript for Wind {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
-            FIND => {
-                if game.trait_roll(member, Stat::Speed, 0, rng) >= 3 {
-                    game.grant(member, STUB);
-                }
-            }
+            FIND => game.roll_card(
+                RollCard::new(
+                    FOUND,
+                    member,
+                    "Find a candle",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text("Look for a candle: Speed 3+ finds a candle stub.")
+                .pass(3, "You find a candle stub", "No candle turns up"),
+            ),
             LIGHT => {
-                let Some(candle) = Self::candle_of(game, member) else {
+                if Self::candle_of(game, member).is_none() {
                     return;
-                };
-                let lit = game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5;
-                game.take_item(member, candle);
-                if lit && let Some(at) = game.room_of(member) {
-                    game.tokens.entry(at).or_default().push(LIT.to_owned());
-                    game.change_counter("candles", 1);
-                    game.check_outcome();
                 }
+                game.roll_card(
+                    RollCard::new(
+                        LIT_KEY,
+                        member,
+                        "Set the candle down",
+                        RollDice::Trait(Stat::Knowledge, 0),
+                    )
+                    .text("Light the candle where you stand: Knowledge 5+ keeps it lit.")
+                    .pass(
+                        5,
+                        "The candle burns steadily",
+                        "The flame gutters out",
+                    ),
+                );
             }
             _ => {}
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(rest) = key.strip_prefix(HIT) {
+            let mut parts = rest.splitn(2, ':');
+            let victim = parts.next().and_then(|v| v.parse::<usize>().ok());
+            let kind = if parts.next() == Some("mental") {
+                DamageKind::Mental
+            } else {
+                DamageKind::Physical
+            };
+            if let Some(victim) = victim {
+                game.damage(victim, kind, total);
+            }
+        } else if key == FOUND {
+            if row == 0 {
+                game.grant(member, STUB);
+            }
+        } else if key == LIT_KEY {
+            let Some(candle) = Self::candle_of(game, member) else {
+                return;
+            };
+            game.take_item(member, candle);
+            if row == 0
+                && let Some(at) = game.room_of(member)
+            {
+                game.tokens.entry(at).or_default().push(LIT.to_owned());
+                game.change_counter("candles", 1);
+                game.check_outcome();
+            }
         }
     }
 }

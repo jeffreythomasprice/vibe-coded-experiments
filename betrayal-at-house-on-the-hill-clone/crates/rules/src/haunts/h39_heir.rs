@@ -4,7 +4,7 @@
 use data::{Area, DamageKind};
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{Game, HauntScript, Outcome};
+use crate::game::{Game, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 use house::Pos;
 
@@ -13,6 +13,7 @@ const TOLD: &str = "told_heir";
 const HIDE: &str = "hide_assassin";
 const CORRIDOR: &str = "place_throne";
 const STRIKE: &str = "assassin:";
+const BLADE: &str = "assassin_blow:";
 const THRONE: &str = "statuary_corridor";
 
 #[derive(Default)]
@@ -139,7 +140,7 @@ impl HauntScript for Heir {
         key: &str,
         option: usize,
         member: usize,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         if key == HEIR {
             self.heir = self.candidates.get(option).copied();
@@ -153,10 +154,36 @@ impl HauntScript for Heir {
                 && let Some(place) = self.assassins.iter().position(|&room| room == at)
             {
                 self.assassins.remove(place);
-                let harm = game.dice_roll(2, rng);
                 game.notice("An Assassin strikes");
-                game.damage(victim, DamageKind::Physical, harm);
+                let name = game.name_of(victim);
+                game.roll_card(
+                    RollCard::new(
+                        format!("{BLADE}{victim}"),
+                        member,
+                        "The Assassin strikes",
+                        RollDice::Fixed(2),
+                    )
+                    .text(format!("{name} takes the total as physical damage."))
+                    .total(),
+                );
             }
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(victim) = key
+            .strip_prefix(BLADE)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            game.damage(victim, DamageKind::Physical, total);
         }
     }
 

@@ -6,10 +6,11 @@ use data::{HauntPage, Winner};
 use glam::Vec2;
 use protocol::Command;
 
-use super::{GLIDE_SPEED, Key, Map, PlayerCharacter, Spot};
+use super::{END_WAIT, GLIDE_SPEED, Key, Map, PlayerCharacter, Spot};
 use crate::gfx::{DrawList, SpriteTable};
 use crate::layout::Layout;
 use crate::map_view::Screen;
+use crate::scenes::end::{EndMember, EndSummary};
 use crate::sheet_view::{Sheet, SheetControl, SheetLayout, winning_words};
 use crate::ui::ui_scale;
 
@@ -27,6 +28,7 @@ impl Map {
         let passed = self.passed.as_ref() == Some(&(ask.chooser, ask.prompt.clone()));
         (!passed).then(|| Sheet::Cover {
             to: self.name_of(ask.chooser),
+            names: Vec::new(),
         })
     }
 
@@ -106,11 +108,26 @@ impl Map {
         haunt.traitor.filter(|_| !haunt.hidden)
     }
 
+    /// What to call the member's side once the haunt has begun: `None` before it, and
+    /// while the traitor is hidden, when naming the heroes would give the traitor away.
+    pub(crate) fn side_label(&self, member: usize) -> Option<&'static str> {
+        let haunt = self.game.haunt.as_ref()?;
+        if haunt.hidden {
+            return None;
+        }
+        Some(if haunt.traitor == Some(member) {
+            "Traitor"
+        } else {
+            "Hero"
+        })
+    }
+
     /// The traitor's page behind its cover.
     fn traitor_sheets(&self, traitor: usize, pages: &HauntPage) -> Vec<Sheet> {
         vec![
             Sheet::Cover {
-                to: self.name_of(traitor),
+                to: "the traitor".to_owned(),
+                names: vec![self.name_of(traitor)],
             },
             self.page("the traitor", &pages.traitor),
         ]
@@ -142,7 +159,10 @@ impl Map {
         };
         let name = self.name_of(member);
         vec![
-            Sheet::Cover { to: name.clone() },
+            Sheet::Cover {
+                to: name.clone(),
+                names: Vec::new(),
+            },
             Sheet::Page {
                 title: format!("For {name} only"),
                 body: format!("Your secret tokens: {}\n\n{meaning}", numbers.join(" and ")),
@@ -167,6 +187,12 @@ impl Map {
                 let mut sheets = vec![
                     Sheet::Cover {
                         to: HEROES.to_owned(),
+                        names: self
+                            .game
+                            .heroes()
+                            .into_iter()
+                            .map(|member| self.name_of(member))
+                            .collect(),
                     },
                     self.page("the heroes", &pages.heroes),
                 ];
@@ -174,6 +200,7 @@ impl Map {
                 // So that the heroes do not come back to the traitor's page.
                 sheets.push(Sheet::Cover {
                     to: "everyone".to_owned(),
+                    names: Vec::new(),
                 });
                 sheets
             }
@@ -188,6 +215,7 @@ impl Map {
             self.sheets.extend(dealt);
             self.sheets.push_back(Sheet::Cover {
                 to: "everyone".to_owned(),
+                names: Vec::new(),
             });
         }
     }
@@ -205,27 +233,53 @@ impl Map {
         self.sheets.extend(sheets);
     }
 
-    /// Says how it ended, with what the books say to the winners.
-    pub(super) fn read_outcome(&mut self) {
-        let Some(outcome) = self.game.outcome().cloned() else {
-            return;
-        };
-        let mut body = String::new();
-        if let Some(pages) = self.haunt_pages() {
+    /// Once the game is over and nothing is left to read, how long it has been, as a
+    /// whole, and whether the end screen is due.
+    pub(crate) fn end_due(&mut self, dt: f32) -> bool {
+        let open = self.game.card.is_some() || self.reading.is_some() || !self.sheets.is_empty();
+        if self.ended || !self.game.finished() || open {
+            return false;
+        }
+        self.end_wait += dt;
+        self.end_wait >= END_WAIT
+    }
+
+    /// How it ended, with what the books say to the winners, for the end screen.
+    pub(crate) fn end_summary(&mut self) -> EndSummary {
+        self.ended = true;
+        let outcome = self.game.outcome().cloned();
+        let mut words = String::new();
+        if let (Some(outcome), Some(pages)) = (&outcome, self.haunt_pages()) {
             let page = match outcome.winners {
                 Winner::Traitor => &pages.traitor,
                 _ => &pages.heroes,
             };
-            body = winning_words(page).unwrap_or_default();
+            words = winning_words(page).unwrap_or_default();
         }
-        if !outcome.names.is_empty() {
-            body.push_str(&format!("\n\n# Winners\n\n{}", outcome.names.join(", ")));
+        let traitor = self.game.haunt.as_ref().and_then(|haunt| haunt.traitor);
+        let party = self
+            .looks
+            .iter()
+            .zip(&self.game.party)
+            .enumerate()
+            .map(|(index, (look, member))| EndMember {
+                name: look.character.name.clone(),
+                portrait: look.character.portrait,
+                color: look.color,
+                dead: member.dead,
+                traitor: traitor == Some(index),
+            })
+            .collect();
+        EndSummary {
+            headline: outcome
+                .as_ref()
+                .map_or_else(|| "everyone is dead".to_owned(), |outcome| outcome.side()),
+            reason: outcome.as_ref().map(|outcome| outcome.reason()),
+            winners: outcome.map(|outcome| outcome.names).unwrap_or_default(),
+            words,
+            party,
+            skull: self.skull,
         }
-        self.sheets.push_back(Sheet::Page {
-            title: outcome.text(),
-            body,
-            page: 0,
-        });
     }
 
     /// Whether the member cannot be seen just now.

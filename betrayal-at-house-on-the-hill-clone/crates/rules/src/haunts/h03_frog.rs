@@ -4,7 +4,7 @@ use data::{Area, DamageKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const ROOTS: [&str; 3] = ["conservatory", "larder", "kitchen"];
@@ -12,6 +12,10 @@ const ROOT: &str = "root_token";
 const FROG: &str = "frog";
 const UNFROG: &str = "unfrog";
 const WINGS: &str = "wings_of_raven";
+const RESIST: &str = "frog_resist:";
+const SPELL: &str = "frog_spell:";
+const BOLT: &str = "frog_bolt:";
+const REVERSE: &str = "frog_unfrog";
 
 #[derive(Default)]
 pub(super) struct Frog {
@@ -58,9 +62,20 @@ impl Frog {
             .filter(|&hero| !game.has_state(hero, FROG))
             .collect();
         if let Some(&hero) = prey.iter().find(|&&hero| game.room_of(hero) == Some(at)) {
-            if game.dice_roll(6, rng) > game.trait_roll(hero, Stat::Sanity, 0, rng) {
-                self.croak(game, hero);
-            }
+            let name = game.name_of(hero);
+            game.roll_card(
+                RollCard::new(
+                    format!("{RESIST}{hero}"),
+                    hero,
+                    "Resist the spell",
+                    RollDice::Trait(Stat::Sanity, 0),
+                )
+                .text(format!(
+                    "The Witch casts a spell on {name}. The Witch then rolls 6 dice, and {name} \
+                     is turned into a Frog if she rolls more than this Sanity roll."
+                ))
+                .total(),
+            );
             return;
         }
         let sight = game
@@ -73,8 +88,18 @@ impl Frog {
                 .is_some_and(|room| room.0 == at.0 && sight.contains(&room.1))
         });
         if let Some(hero) = seen {
-            let damage = game.dice_roll(2, rng);
-            game.damage(hero, DamageKind::Physical, damage);
+            let name = game.name_of(hero);
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{BOLT}{hero}"),
+                    roller,
+                    "The Witch's bolt",
+                    RollDice::Fixed(2),
+                )
+                .text(format!("{name} takes the total as physical damage."))
+                .total(),
+            );
         } else if game.manual_monsters
             && !prey.is_empty()
             && let Some(traitor) = game.traitor()
@@ -217,14 +242,62 @@ impl HauntScript for Frog {
         !game.has_state(member, FROG)
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        if id != UNFROG {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        if id != UNFROG || Self::frog_here(game, member).is_none() {
             return;
         }
-        let Some(frog) = Self::frog_here(game, member) else {
-            return;
-        };
-        if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 4 {
+        game.roll_card(
+            RollCard::new(
+                REVERSE,
+                member,
+                "Turn the Frog back",
+                RollDice::Trait(Stat::Knowledge, 0),
+            )
+            .text("Read the spell from the book: Knowledge 4+ turns the Frog back.")
+            .pass(4, "The Frog is a hero again", "Nothing happens"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(hero) = key
+            .strip_prefix(RESIST)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            let name = game.name_of(hero);
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{SPELL}{hero}"),
+                    roller,
+                    "The Witch's spell",
+                    RollDice::Fixed(6),
+                )
+                .text(format!(
+                    "{name} rolled {total} for Sanity. Rolling more than that turns {name} into a Frog."
+                ))
+                .pass(total + 1, "A Frog!", "The spell fails"),
+            );
+        } else if let Some(hero) = key
+            .strip_prefix(SPELL)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            if row == 0 && !game.party[hero].dead && !game.has_state(hero, FROG) {
+                self.croak(game, hero);
+            }
+        } else if let Some(hero) = key.strip_prefix(BOLT).and_then(|s| s.parse::<usize>().ok()) {
+            game.damage(hero, DamageKind::Physical, total);
+        } else if key == REVERSE
+            && row == 0
+            && let Some(frog) = Self::frog_here(game, member)
+        {
             game.remove_state(frog, FROG);
             for stat in Stat::ALL {
                 game.party[frog].stats.get_mut(stat).heal();

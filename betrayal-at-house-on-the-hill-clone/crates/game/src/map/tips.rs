@@ -171,8 +171,10 @@ impl Map {
             return Vec::new();
         };
         let mut text = vec![member.name.clone()];
-        if self.known_traitor() == Some(index) {
-            text.push("The traitor".to_owned());
+        match self.side_label(index) {
+            Some("Traitor") => text.push("The traitor".to_owned()),
+            Some(_) => text.push("A hero".to_owned()),
+            None => {}
         }
         let stats = Stat::ALL.map(|stat| {
             let value = member.stats.get(stat).value().unwrap_or(0);

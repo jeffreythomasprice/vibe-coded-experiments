@@ -2,6 +2,7 @@
 
 mod common;
 
+use cards::{Answer, Step};
 use common::{Table, TestResult, table};
 use data::{CardKind, Stat};
 
@@ -9,6 +10,22 @@ use data::{CardKind, Stat};
 fn end(t: &mut Table, member: usize) {
     t.game.active = member;
     t.game.end_turn(&mut t.rng);
+}
+
+/// Rolls and puts away the cards that are open, leaving any question they bring unanswered.
+fn roll_cards(t: &mut Table) {
+    for _ in 0..10 {
+        let (game, rng) = (&mut t.game, &mut t.rng);
+        match game
+            .card
+            .as_ref()
+            .map(|card| card.resolution.step().clone())
+        {
+            Some(Step::Roll { .. }) => game.answer(Answer::Roll, rng),
+            Some(Step::Done) => game.dismiss(rng),
+            _ => return,
+        }
+    }
 }
 
 fn prompt(t: &Table) -> String {
@@ -79,7 +96,7 @@ fn the_dead_heroes_player_moves_their_zombie() -> TestResult {
             let done = ask.options.iter().position(|each| each.starts_with("Done"));
             t.game.attack_choose(done.unwrap_or(0), &mut t.rng);
         } else if t.game.card.is_some() {
-            t.clear();
+            roll_cards(&mut t);
         } else {
             let active = t.game.active;
             end(&mut t, active);
@@ -113,6 +130,7 @@ fn the_abyss_takes_the_rooms_each_player_picks() -> TestResult {
     let mut asked = false;
     for _ in 0..6 {
         end(&mut t, traitor);
+        roll_cards(&mut t);
         if prompt(&t).starts_with("Which room collapses?") {
             asked = true;
             break;

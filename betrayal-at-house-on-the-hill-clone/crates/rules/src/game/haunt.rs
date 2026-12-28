@@ -306,6 +306,23 @@ impl Game {
         self.start_haunt(revealer, &omen, &room, &mut rng);
     }
 
+    /// Starts haunt `number` at once with this member as the revealer, for looking at a
+    /// haunt without playing up to it.
+    pub fn force_haunt_number(&mut self, number: u32, revealer: usize, rng: &mut fastrand::Rng) {
+        let room = self
+            .room_of(revealer)
+            .map(|(area, pos)| self.room_name(area, pos))
+            .unwrap_or_default();
+        let omen = self
+            .data
+            .haunt_chart
+            .omens
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        self.begin_haunt(number, revealer, &omen, &room, rng);
+    }
+
     /// Makes the next omen the last one needed: puts the omen count so far at one under
     /// `count` and stacks `omen` on top, for tests.
     pub fn force_omens(&mut self, count: u32, omen: &str) {

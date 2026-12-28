@@ -56,6 +56,21 @@ impl Roll {
         }
     }
 
+    /// A roll made earlier on a card, used as this one: cut short or made up with new
+    /// throws if the pool is not the size it was.
+    pub fn from_faces(kind: Kind, mut faces: Vec<u8>, pool: Pool, rng: &mut fastrand::Rng) -> Self {
+        let dice = pool.dice() as usize;
+        faces.truncate(dice);
+        let more = dice.saturating_sub(faces.len());
+        faces.extend(cards::dice::roll(more as u32, rng));
+        Self {
+            kind,
+            faces,
+            added: 0,
+            replaced: None,
+        }
+    }
+
     pub fn faces(&self) -> &[u8] {
         &self.faces
     }

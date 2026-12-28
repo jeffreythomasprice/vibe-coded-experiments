@@ -4,7 +4,7 @@ use data::Stat;
 
 use super::{heroes_win, traitor_wins};
 use crate::framework::Secrets;
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 use data::Area;
 use house::Pos;
@@ -23,6 +23,14 @@ const BODY: &str = "inject_body:";
 const ACCEPT: &str = "accept:";
 const EXCHANGE: &str = "exchange";
 const ALIEN: &str = "star_alien";
+const HERB_ROLL: &str = "herbs_roll:";
+const SICK: &str = "sick:";
+const RESIST: &str = "resist:";
+const BREW_ROLL: &str = "brew_roll";
+const DUEL_MINE: &str = "duel_mine:";
+const DUEL_THEIRS: &str = "duel_theirs:";
+const ALIEN_MINE: &str = "alien_mine:";
+const ALIEN_THEIRS: &str = "alien_theirs:";
 
 /// A dead traitor on the way to being an Alien.
 struct Changing {
@@ -42,6 +50,10 @@ pub(super) struct Sickness {
     traitors: Vec<usize>,
     /// Those the active character is choosing among to swap tokens with.
     partners: Vec<usize>,
+    /// What the sickness rolled against each, waiting for them to resist it.
+    sickness: Vec<(usize, u32)>,
+    /// A forced injection or an Alien's: what the one who forces it rolled.
+    duel: Option<(usize, u32)>,
 }
 
 impl Sickness {
@@ -216,12 +228,18 @@ impl HauntScript for Sickness {
     }
 
     /// The sickness works on everyone at the end of the revealer's turn.
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
-        if !game.party[member].dead
-            && GROVES.contains(&game.room_id_of(member).as_str())
-            && game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3
-        {
-            game.grant(member, HERBS);
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
+        if !game.party[member].dead && GROVES.contains(&game.room_id_of(member).as_str()) {
+            game.roll_card(
+                RollCard::new(
+                    format!("{HERB_ROLL}{member}"),
+                    member,
+                    "Gather herbs",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("A roll of 3+ finds herbs for the Serum.")
+                .pass(3, "You find herbs", "You find nothing useful"),
+            );
         }
         if game
             .haunt
@@ -235,11 +253,82 @@ impl HauntScript for Sickness {
             if game.party[each].dead || game.has_state(each, SAFE) {
                 continue;
             }
-            // No limit on these dice.
-            let sickness = cards::dice::total(&cards::dice::roll(turn, rng));
-            let resisted = game.trait_roll(each, Stat::Might, 0, rng);
-            if sickness > resisted {
-                game.damage(each, data::DamageKind::Physical, sickness - resisted);
+            let name = game.name_of(each);
+            game.roll_card(
+                RollCard::new(
+                    format!("{SICK}{each}"),
+                    game.villain_roller(),
+                    "The sickness",
+                    RollDice::Fixed(turn),
+                )
+                .text(format!(
+                    "The sickness grows with every turn. {name} must then resist it with Might."
+                ))
+                .total(),
+            );
+            game.roll_card(
+                RollCard::new(
+                    format!("{RESIST}{each}"),
+                    each,
+                    "Resist the sickness",
+                    RollDice::Trait(Stat::Might, 0),
+                )
+                .text("You take physical damage equal to the sickness minus this roll.")
+                .total(),
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let seat = |prefix: &str| {
+            key.strip_prefix(prefix)
+                .and_then(|s| s.parse::<usize>().ok())
+        };
+        if key.starts_with(HERB_ROLL) {
+            if row == 0 {
+                game.grant(member, HERBS);
+            }
+        } else if let Some(each) = seat(SICK) {
+            self.sickness.push((each, total));
+        } else if let Some(each) = seat(RESIST) {
+            let Some(place) = self.sickness.iter().position(|(who, _)| *who == each) else {
+                return;
+            };
+            let (_, sickness) = self.sickness.remove(place);
+            if sickness > total {
+                game.damage(each, data::DamageKind::Physical, sickness - total);
+            }
+        } else if key == BREW_ROLL {
+            if row == 0 {
+                game.change_counter("lab", 1);
+                Self::finish_brew(game, member);
+            }
+        } else if key.starts_with(DUEL_MINE) || key.starts_with(ALIEN_MINE) {
+            self.duel = Some((member, total));
+        } else if let Some(target) = seat(DUEL_THEIRS) {
+            let (actor, mine) = self.duel.take().unwrap_or((game.active, 0));
+            if mine > total {
+                self.inject(game, target);
+            } else if total > mine {
+                game.damage(actor, data::DamageKind::Physical, total - mine);
+            }
+        } else if let Some(alien) = key
+            .strip_prefix(ALIEN_THEIRS)
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            let (actor, mine) = self.duel.take().unwrap_or((game.active, 0));
+            if mine > total {
+                game.kill_monster(alien);
+            } else if total > mine {
+                game.damage(actor, data::DamageKind::Physical, total - mine);
             }
         }
     }
@@ -313,7 +402,7 @@ impl HauntScript for Sickness {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         let seat = |prefix: &str| {
             id.strip_prefix(prefix)
                 .and_then(|s| s.parse::<usize>().ok())
@@ -338,10 +427,18 @@ impl HauntScript for Sickness {
                     .any(|item| item.id == "book")
             });
             let book = i32::from(held || lying);
-            if game.trait_roll(member, Stat::Knowledge, others + book, rng) >= 5 {
-                game.change_counter("lab", 1);
-                Self::finish_brew(game, member);
-            }
+            game.roll_card(
+                RollCard::new(
+                    BREW_ROLL,
+                    member,
+                    "Work on the Serum",
+                    RollDice::Trait(Stat::Knowledge, others + book),
+                )
+                .text(
+                    "A roll of 5+ gets the Serum closer. Others in the room and the Book add dice.",
+                )
+                .pass(5, "The work goes well", "The work comes to nothing"),
+            );
         } else if id == ADD {
             if game.take_item(member, HERBS) {
                 game.change_counter("herbs_brought", 1);
@@ -358,25 +455,54 @@ impl HauntScript for Sickness {
             }
         } else if let Some(target) = seat(FORCE) {
             game.attacked = true;
-            let mine = game.trait_roll(member, Stat::Speed, 0, rng);
-            let theirs = game.trait_roll(target, Stat::Speed, 0, rng);
-            if mine > theirs {
-                self.inject(game, target);
-            } else if theirs > mine {
-                game.damage(member, data::DamageKind::Physical, theirs - mine);
-            }
+            let name = game.name_of(target);
+            game.roll_card(
+                RollCard::new(
+                    format!("{DUEL_MINE}{target}"),
+                    member,
+                    "Force the Serum",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text(format!(
+                    "{name} then rolls Speed too. If you roll more, they are injected; if they do, you take the difference."
+                ))
+                .total(),
+            );
+            game.roll_card(
+                RollCard::new(
+                    format!("{DUEL_THEIRS}{target}"),
+                    target,
+                    "Resist the Serum",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text("Roll more than they did and you take nothing and are left alone.")
+                .total(),
+            );
         } else if let Some(alien) = id
             .strip_prefix(FORCE_ALIEN)
             .and_then(|s| s.parse::<u32>().ok())
         {
             game.attacked = true;
-            let mine = game.trait_roll(member, Stat::Speed, 0, rng);
-            let theirs = game.dice_roll(4, rng);
-            if mine > theirs {
-                game.kill_monster(alien);
-            } else if theirs > mine {
-                game.damage(member, data::DamageKind::Physical, theirs - mine);
-            }
+            game.roll_card(
+                RollCard::new(
+                    format!("{ALIEN_MINE}{alien}"),
+                    member,
+                    "Inject the Alien",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text("The Alien rolls 4 dice. If you roll more, it dies; if it does, you take the difference.")
+                .total(),
+            );
+            game.roll_card(
+                RollCard::new(
+                    format!("{ALIEN_THEIRS}{alien}"),
+                    game.villain_roller(),
+                    "The Alien fights back",
+                    RollDice::Fixed(4),
+                )
+                .text("The Alien's roll against yours.")
+                .total(),
+            );
         } else if let Some(body) = seat(BODY) {
             game.moves_left = game.moves_left.saturating_sub(1);
             self.changing.retain(|each| each.member != body);

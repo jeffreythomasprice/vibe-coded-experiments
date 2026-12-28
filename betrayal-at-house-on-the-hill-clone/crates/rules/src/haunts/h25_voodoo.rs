@@ -5,12 +5,14 @@ use std::collections::VecDeque;
 use data::{DamageKind, Stat};
 
 use super::{heroes_win, traitor_wins};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const SEARCH: &str = "search_doll";
 const HEAR: &str = "hear_clue";
 const DOLL: &str = "doll";
+const CURSE: &str = "curse:";
+const FIND: &str = "find_doll";
 const HIDE: &str = "doll_room";
 
 #[derive(Debug, Clone, Copy)]
@@ -108,29 +110,65 @@ impl Voodoo {
         self.next_doll(game);
     }
 
-    fn curse(game: &mut Game, hero: usize, doll: Doll, turn: i64, rng: &mut fastrand::Rng) {
+    fn curse(game: &mut Game, hero: usize, doll: Doll, turn: i64) {
         game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.effect()));
+        let need = u32::try_from(turn).unwrap_or(0);
+        let (dice, text, made) = match doll {
+            Doll::Wax => return game.damage(hero, DamageKind::Physical, 1),
+            Doll::Glass => return game.damage(hero, DamageKind::Mental, 1),
+            Doll::China => (
+                RollDice::Fixed(4),
+                format!("Roll 4 dice: less than {need} and the China Doll shatters."),
+                "The China Doll holds",
+            ),
+            Doll::Stone => (
+                RollDice::Trait(Stat::Might, 0),
+                format!("Roll Might: less than {need} and every trait drops by one."),
+                "You pull free",
+            ),
+            Doll::Rag => (
+                RollDice::Trait(Stat::Knowledge, 0),
+                format!("Roll Knowledge: less than {need} and you take 2 physical damage."),
+                "You shrug off the pain",
+            ),
+        };
+        let missed = match doll {
+            Doll::China => "The China Doll falls and shatters",
+            Doll::Stone => "You sink into the grime",
+            _ => "Stabbing pain",
+        };
+        game.roll_card(
+            RollCard::new(
+                format!("{CURSE}{hero}:{turn}"),
+                hero,
+                format!("The {}", doll.name()),
+                dice,
+            )
+            .text(text)
+            .pass(need, made, missed),
+        );
+    }
+
+    /// A doll's roll has come out, and the hero has made it or not.
+    fn cursed(&mut self, game: &mut Game, hero: usize, row: usize) {
+        if row == 0 {
+            return;
+        }
+        let Some(&(_, doll, _)) = self.dolls.iter().find(|doll| doll.0 == hero) else {
+            return;
+        };
         match doll {
-            Doll::Wax => game.damage(hero, DamageKind::Physical, 1),
-            Doll::Glass => game.damage(hero, DamageKind::Mental, 1),
             Doll::China => {
-                if i64::from(game.dice_roll(4, rng)) < turn {
-                    game.notice("The China Doll falls and shatters");
-                    game.kill(hero);
-                }
+                game.notice("The China Doll falls and shatters");
+                game.kill(hero);
             }
             Doll::Stone => {
-                if i64::from(game.trait_roll(hero, Stat::Might, 0, rng)) < turn {
-                    for stat in Stat::ALL {
-                        game.change_trait(hero, stat, -1);
-                    }
+                for stat in Stat::ALL {
+                    game.change_trait(hero, stat, -1);
                 }
             }
-            Doll::Rag => {
-                if i64::from(game.trait_roll(hero, Stat::Knowledge, 0, rng)) < turn {
-                    game.damage(hero, DamageKind::Physical, 2);
-                }
-            }
+            Doll::Rag => game.damage(hero, DamageKind::Physical, 2),
+            Doll::Wax | Doll::Glass => {}
         }
     }
 }
@@ -190,14 +228,14 @@ impl HauntScript for Voodoo {
         game.traitor() == Some(member)
     }
 
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
         if game.traitor() != Some(member) {
             return;
         }
         let turn = game.change_counter("turn", 1);
         for &(hero, doll, _) in &self.dolls {
             if !game.party[hero].dead {
-                Self::curse(game, hero, doll, turn, rng);
+                Self::curse(game, hero, doll, turn);
             }
         }
     }
@@ -221,7 +259,7 @@ impl HauntScript for Voodoo {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id == HEAR {
             if let Some(&(hero, doll, _)) = self.dolls.iter().find(|doll| doll.0 == member) {
                 game.notice(format!("To {}: \"{}\"", game.name_of(hero), doll.clue()));
@@ -233,7 +271,36 @@ impl HauntScript for Voodoo {
         }
         // Searching a room just found draws what it has.
         game.draw_pending(member);
-        if game.trait_roll(member, Stat::Knowledge, 0, rng) < 2 {
+        game.roll_card(
+            RollCard::new(
+                FIND,
+                member,
+                "Search for a doll",
+                RollDice::Trait(Stat::Knowledge, 0),
+            )
+            .text("A roll of 2+ finds what is hidden in this room.")
+            .pass(2, "You search carefully", "You find nothing"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(hero) = key
+            .strip_prefix(CURSE)
+            .and_then(|rest| rest.split(':').next())
+            .and_then(|hero| hero.parse::<usize>().ok())
+        {
+            self.cursed(game, hero, row);
+            return;
+        }
+        if key != FIND || row != 0 {
             return;
         }
         let room = game.room_id_of(member);

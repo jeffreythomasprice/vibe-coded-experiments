@@ -909,6 +909,10 @@ impl Map {
         }
         let title = area.min + Vec2::splat(STATS_PAD);
         let mut name = look.character.name.clone();
+        if let Some(side) = self.side_label(index) {
+            name.push_str(" - ");
+            name.push_str(side);
+        }
         if member.dead {
             name.push_str(" (dead)");
         }

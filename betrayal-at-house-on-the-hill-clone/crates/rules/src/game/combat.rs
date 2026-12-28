@@ -9,7 +9,7 @@ use house::Pos;
 use super::script::{AttackInfo, FightReport};
 use super::{Event, Game, Origin, Source};
 use crate::combat::{self, Attack, Fighter, Side};
-use crate::monsters::{self, Kind, Monster, Mover};
+use crate::monsters::{Kind, Monster, Mover};
 use crate::movement::{self, Camp, Present};
 use crate::piles::Act;
 use crate::roll::{self, Pool};
@@ -268,14 +268,35 @@ impl Game {
         })
     }
 
+    /// The trait the active character attacks with, using the weapon of this serial or bare
+    /// hands, and the dice the weapon adds.
+    pub fn strike_with(&self, weapon: Option<u32>) -> (Stat, i32) {
+        weapon
+            .and_then(|serial| self.party.get(self.active)?.inventory.get(serial))
+            .and_then(|item| item.weapon.as_ref())
+            .map_or((Stat::Might, 0), |weapon| {
+                (weapon.stat, i32::try_from(weapon.extra_dice).unwrap_or(0))
+            })
+    }
+
     /// The active character attacks a foe the usual menu does not offer, such as one
     /// they cannot see, with the weapon of this serial or bare hands.
     pub fn strike_unoffered(&mut self, foe: Foe, weapon: Option<u32>, rng: &mut fastrand::Rng) {
-        let stat = weapon
-            .and_then(|serial| self.party.get(self.active)?.inventory.get(serial))
-            .and_then(|item| item.weapon.as_ref())
-            .map_or(Stat::Might, |weapon| weapon.stat);
+        let (stat, _) = self.strike_with(weapon);
         self.make_attack(foe, stat, weapon, false, rng);
+    }
+
+    /// As [`Self::strike_unoffered`], once the card the roll was made on is put away, with
+    /// that roll's dice as the attacker's.
+    pub fn strike_after_roll(&mut self, foe: Foe, weapon: Option<u32>) {
+        let (stat, _) = self.strike_with(weapon);
+        let faces = self
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.rolled())
+            .map(|rolled| rolled.faces.clone())
+            .unwrap_or_default();
+        self.strike_due = Some((foe, stat, weapon, faces));
     }
 
     /// The active character uses a weapon to attack: it is the item's one thing to do
@@ -649,7 +670,12 @@ impl Game {
         });
         let attack_pool = attack_pool.with(mods.attacker_dice);
         let defence_pool = defence_pool.with(mods.defender_dice);
-        let mut attack_roll = roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng);
+        let mut attack_roll = match self.prerolled.take() {
+            Some(faces) => {
+                roll::Roll::from_faces(roll::Kind::Attack(stat), faces, attack_pool, rng)
+            }
+            None => roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng),
+        };
         let mut defence_roll = roll::Roll::throw(roll::Kind::Defend(stat), defence_pool, rng);
         attack_roll.add(mods.attacker_total);
         defence_roll.add(mods.defender_total);
@@ -1312,10 +1338,22 @@ impl Game {
         let steps = match kind.fixed_moves {
             _ if kind.mover == Mover::Nobody => 0,
             Some(steps) => steps,
-            None if kind.group_moves => *moves
-                .entry(kind.def.clone().unwrap_or_else(|| kind.name.clone()))
-                .or_insert_with(|| monsters::group_moves(speed, rng)),
-            None => monsters::group_moves(speed, rng),
+            None if kind.group_moves => {
+                let group = kind.def.clone().unwrap_or_else(|| kind.name.clone());
+                match moves.get(&group).copied() {
+                    Some(steps) => steps,
+                    None => {
+                        let label = self.foe_name(Foe::Monster(token));
+                        let steps = self.shown_moves(&label, speed, rng);
+                        moves.insert(group, steps);
+                        steps
+                    }
+                }
+            }
+            None => {
+                let label = self.foe_name(Foe::Monster(token));
+                self.shown_moves(&label, speed, rng)
+            }
         };
         let steps = self.haunt_monster_steps(token, steps);
         let mut held = false;

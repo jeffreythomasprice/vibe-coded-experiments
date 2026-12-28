@@ -2606,11 +2606,15 @@ fn dynamite_makes_everyone_in_the_room_and_next_door_roll_and_stuns_monsters() -
             text: None,
         },
     ];
-    rig.game
-        .area_roll(0, data::Stat::Speed, true, outcomes, &mut rig.rng);
-    assert!(rig.game.monsters[0].monster.stunned);
-    // Each explorer in the room rolls as a card.
+    rig.game.area_roll(0, data::Stat::Speed, true, outcomes);
+    // Each explorer in the room rolls as a card, and so does the monster.
     assert!(rig.game.queue.len() >= 3);
+    assert!(
+        !rig.game.monsters[0].monster.stunned,
+        "not before it has rolled"
+    );
+    settle_all(&mut rig)?;
+    assert!(rig.game.monsters[0].monster.stunned);
     Ok(())
 }
 
@@ -2852,8 +2856,8 @@ fn a_blast_kills_a_monster_that_dies_when_beaten_instead_of_only_stunning_it() -
         }],
         text: None,
     }];
-    rig.game
-        .area_roll(0, data::Stat::Speed, false, outcomes, &mut rig.rng);
+    rig.game.area_roll(0, data::Stat::Speed, false, outcomes);
+    settle_all(&mut rig)?;
     assert!(
         rig.game.monsters[0].monster.dead,
         "killed, not just stunned"
@@ -4156,5 +4160,82 @@ fn a_blast_stuns_the_monster_of_haunt_18() -> TestResult {
     rig.game.haunt_blast(&[at]);
     assert!(rig.game.has_state(traitor, "blown"));
     assert!(rig.game.effects_of(traitor).no_move);
+    Ok(())
+}
+
+#[test]
+fn a_finished_game_stands_still_once_steps_under_way_end() -> TestResult {
+    let mut rig = three_players()?;
+    let mut rng = fastrand::Rng::with_seed(1);
+    rig.game.start_haunt(1, "girl", "catacombs", &mut rng);
+    // Let them wander a while, then start someone off on a walk and end the game.
+    for _ in 0..600 {
+        rig.game.tick(1.0 / 60.0, &mut rng);
+    }
+    assert!(!rig.game.finished());
+    let here = rig.game.party[0].mob.destination();
+    let elsewhere = rig
+        .game
+        .house
+        .standable_cells(here.area, here.pos)
+        .find(|cell| *cell != here)
+        .ok_or("nowhere to walk")?;
+    assert!(rig.game.party[0].mob.go(&rig.game.house, elsewhere));
+    rig.game.tick(0.05, &mut rng);
+    rig.game.finish(super::script::Outcome::new(
+        data::Winner::Heroes,
+        "the goal was met",
+    ));
+    assert!(rig.game.finished());
+
+    for _ in 0..600 {
+        rig.game.tick(1.0 / 60.0, &mut rng);
+    }
+    let pose = |game: &Game| -> Vec<_> {
+        game.party
+            .iter()
+            .map(|member| (member.mob.motion(), member.mob.pose()))
+            .collect()
+    };
+    let rest = pose(&rig.game);
+    assert!(
+        rig.game.party.iter().all(|member| member.mob.is_idle()),
+        "steps under way were finished"
+    );
+    assert_eq!(rig.game.party[0].mob.destination(), elsewhere);
+    // Nothing wanders, and nobody changes from one frame of breathing to the next.
+    for _ in 0..3600 {
+        rig.game.tick(1.0 / 60.0, &mut rng);
+    }
+    assert_eq!(pose(&rig.game), rest);
+    Ok(())
+}
+
+#[test]
+fn a_fixed_roll_of_more_than_eight_dice_throws_them_all() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.take_events();
+    rig.game
+        .roll_card(RollCard::new("test", 0, "Many dice", RollDice::Fixed(12)));
+    rig.game.advance(&mut rig.rng);
+    assert!(rig.game.card.is_some(), "the roll card is up");
+    assert!(
+        !rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Thrown(_))),
+        "nothing is thrown before Roll"
+    );
+    rig.game.answer(Answer::Roll, &mut rig.rng);
+    let thrown = rig
+        .game
+        .take_events()
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Thrown(faces) => Some(faces),
+            _ => None,
+        })
+        .ok_or("no dice thrown")?;
+    assert_eq!(thrown.len(), 12);
     Ok(())
 }

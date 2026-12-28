@@ -40,6 +40,10 @@ const CLICK_SLOP: f32 = 4.0;
 /// How fast the view glides to someone, in world pixels a second: a little faster than
 /// anyone walks.
 const GLIDE_SPEED: f32 = 1.5 * mobs::SPEED * TILE;
+
+/// Seconds a finished game is left to be seen, so that its last move is, before the end
+/// screen comes over it.
+const END_WAIT: f32 = 1.5;
 const KEY_ZOOM: f32 = 1.25;
 const WHEEL_ZOOM: f32 = 1.15;
 /// The End turn button, in UI units.
@@ -203,6 +207,11 @@ pub(crate) struct Map {
     pub(crate) dice: Option<DiceRoll>,
     /// The dice of the fight just rolled, for a while.
     pub(crate) fight: Option<FightDice>,
+    /// Dice the game threw for monsters, waiting their turn on screen: each is shown until
+    /// it is clicked or Space, Enter or Esc is pressed.
+    pub(crate) shown: std::collections::VecDeque<FightDice>,
+    /// Whether `fight` is one of those, held until it is put away.
+    pub(crate) shown_held: bool,
     /// The first stat's share of damage being split on the open card.
     pub(crate) split: u32,
     /// The view should move to the active character, who just became so.
@@ -225,6 +234,10 @@ pub(crate) struct Map {
     watched_monster: Option<u32>,
     /// The view as it was before an unseen explorer's turn, to go back to.
     view_before_unseen: Option<CameraController>,
+    /// Seconds the finished game has been left to be looked at, before the end screen.
+    end_wait: f32,
+    /// The end screen has been put up.
+    ended: bool,
 }
 
 impl Map {
@@ -298,6 +311,8 @@ impl Map {
             scrubbing: false,
             dice: None,
             fight: None,
+            shown: std::collections::VecDeque::new(),
+            shown_held: false,
             split: 0,
             pan_to_active: false,
             pinned: None,
@@ -318,6 +333,8 @@ impl Map {
                 .collect(),
             watched_monster: None,
             view_before_unseen: None,
+            end_wait: 0.0,
+            ended: false,
         };
         map.add_views(table);
         map.apply_events();
@@ -365,9 +382,16 @@ impl Map {
         }
         if let Some(fight) = &mut self.fight {
             fight.update(dt);
-            if fight.stale() && self.game.attacking.is_none() {
+            if fight.stale() && self.game.attacking.is_none() && !self.shown_held {
                 self.fight = None;
             }
+        }
+        if !self.shown_held
+            && self.fight.is_none()
+            && let Some(next) = self.shown.pop_front()
+        {
+            self.fight = Some(next);
+            self.shown_held = true;
         }
         // Once the cards are put away, the view goes to whoever they moved.
         if self.game.card.is_none()
@@ -535,6 +559,13 @@ impl Map {
             self.held.remove(&key);
             return;
         }
+        // Dice shown for the monsters are put away first.
+        if self.shown_held && matches!(key, Key::EndTurn | Key::Cancel) {
+            if !repeat {
+                self.put_away_shown();
+            }
+            return;
+        }
         // A sheet takes the keys that would act on the game under it. A cover is not put
         // away by Space, which is too easily pressed again.
         if let Some(sheet) = self.sheet()
@@ -546,6 +577,24 @@ impl Map {
             let page = matches!(sheet, crate::sheet_view::Sheet::Page { .. });
             if key == Key::EndTurn && page && !repeat {
                 self.turn_sheet(crate::sheet_view::SheetControl::Done, 1);
+            }
+            return;
+        }
+        // Once it is over, the view can be moved and what is open put away, and no more.
+        if self.game.finished() {
+            match key {
+                Key::ZoomIn => self.camera.zoom_by(KEY_ZOOM, viewport / 2.0, viewport),
+                Key::ZoomOut => self
+                    .camera
+                    .zoom_by(KEY_ZOOM.recip(), viewport / 2.0, viewport),
+                Key::Left | Key::Right | Key::Up | Key::Down => {
+                    self.held.insert(key);
+                }
+                Key::EndTurn if !repeat && self.reading.is_some() => self.reading = None,
+                Key::Cancel if !repeat && (self.reading.is_some() || self.game.card.is_some()) => {
+                    self.cancel();
+                }
+                _ => {}
             }
             return;
         }
@@ -619,6 +668,12 @@ impl Map {
         self.scrubbing = false;
     }
 
+    /// Whose the open card is, when it is not one of this seat's characters to act on.
+    pub(crate) fn card_waits_for(&self) -> Option<usize> {
+        let owner = self.game.card_owner()?;
+        (!self.game.controls(owner)).then_some(owner)
+    }
+
     /// The layout of the open card, if it is one that shows.
     pub(crate) fn card_layout(&self, table: &SpriteTable, viewport: Vec2) -> Option<CardLayout> {
         let card = self.game.card.as_ref()?;
@@ -646,6 +701,11 @@ impl Map {
             split: self.split,
             settled: self.settled(),
             review: false,
+            waiting: self.card_waits_for().map(|index| {
+                self.looks
+                    .get(index)
+                    .map_or("someone", |look| look.character.name.as_str())
+            }),
             dice: member
                 .map(|(member, _)| {
                     let kind = if resolution.face().banner == cards::Banner::Event {
@@ -746,6 +806,12 @@ impl Map {
         result
     }
 
+    /// Puts away the dice shown for a monster; the next, if any, comes up.
+    fn put_away_shown(&mut self) {
+        self.shown_held = false;
+        self.fight = None;
+    }
+
     fn click_at_cursor(
         &mut self,
         table: &mut SpriteTable,
@@ -754,12 +820,29 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
+        if self.shown_held {
+            self.put_away_shown();
+            return Ok(());
+        }
         if self.sheet().is_some() {
             self.click_sheet(table, cursor, viewport);
             return Ok(());
         }
         if self.reading.is_some() {
             self.click_reading(table, cursor, viewport);
+            return Ok(());
+        }
+        if self.game.finished() {
+            // What is open can be put away, the minimap used, and nothing else done.
+            if self.game.card.is_some() {
+                self.click_card(table, cursor, viewport);
+                return Ok(());
+            }
+            let minimap = self.minimap(viewport);
+            if minimap.contains(cursor) {
+                self.scrubbing = true;
+                self.camera.center_on(minimap.world_at(cursor), viewport);
+            }
             return Ok(());
         }
         if self.game.targeting().is_none()
@@ -1840,12 +1923,16 @@ fixture = { trigger = "use", effects = [
         game.3.apply_events();
         let mut covers = 0;
         let mut read = 0;
+        let mut named: Vec<(String, Vec<String>)> = Vec::new();
         for _ in 0..100 {
             let Some(sheet) = game.3.sheet() else {
                 break;
             };
             match sheet {
-                Sheet::Cover { .. } => covers += 1,
+                Sheet::Cover { to, names } => {
+                    covers += 1;
+                    named.push((to, names));
+                }
                 Sheet::Page { .. } => read += 1,
             }
             // Nothing under a sheet can be pointed at.
@@ -1861,9 +1948,42 @@ fixture = { trigger = "use", effects = [
         }
         assert!(game.3.sheet().is_none());
         assert!(read >= 1, "{covers} covers and {read} pages");
+        // The covers say who is who.
+        if let Some(traitor) = game.3.known_traitor() {
+            let name = |member: usize| game.3.game.party[member].name.clone();
+            let heroes: Vec<String> = game.3.game.heroes().into_iter().map(name).collect();
+            assert!(
+                named.contains(&("the heroes".to_owned(), heroes)),
+                "{named:?}"
+            );
+            let traitor = vec![game.3.game.party[traitor].name.clone()];
+            assert!(
+                named.contains(&("the traitor".to_owned(), traitor)),
+                "{named:?}"
+            );
+        }
         // The button brings the page back.
         click_action(&mut game, actions::Action::HauntPage)?;
         assert!(game.3.sheet().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn portraits_say_which_side_each_character_is_on_once_the_haunt_is_known() -> TestResult {
+        let mut game = three_players()?;
+        assert_eq!(game.3.side_label(0), None);
+        game.3.tamper(|game, _| {
+            game.force_haunt(0);
+        });
+        game.3.apply_events();
+        match game.3.known_traitor() {
+            Some(traitor) => {
+                assert_eq!(game.3.side_label(traitor), Some("Traitor"));
+                let hero = (0..3).find(|&m| m != traitor).ok_or("no hero")?;
+                assert_eq!(game.3.side_label(hero), Some("Hero"));
+            }
+            None => assert_eq!(game.3.side_label(0), None),
+        }
         Ok(())
     }
 
@@ -1935,13 +2055,20 @@ counters = [{ id = "task", name = "Task" }]
         );
         // The counters are on the status area too.
         assert_eq!(game.3.game.haunt_hud().as_deref(), Some("Task 0"));
-        // The end is also a page of its own, with what the book says to the winners.
-        let Some(crate::sheet_view::Sheet::Page { title, body, .. }) = game.3.sheets.back() else {
-            return Err("no end screen".into());
-        };
-        assert_eq!(title, "The counter was reached: the heroes win.");
-        assert!(!body.is_empty(), "no words for the winners");
+        // The end screen is due once what was queued is read and a moment has passed, and
+        // has what the book says to the winners.
         game.3.sheets.clear();
+        assert!(!game.3.end_due(END_WAIT / 2.0));
+        assert!(game.3.end_due(END_WAIT));
+        let summary = game.3.end_summary();
+        assert_eq!(summary.headline, "the heroes win");
+        assert_eq!(summary.reason.as_deref(), Some("The counter was reached"));
+        assert!(!summary.words.is_empty(), "no words for the winners");
+        assert_eq!(summary.party.len(), 3);
+        // It is put up once.
+        assert!(!game.3.end_due(END_WAIT));
+        // Nothing but the view moves once it is over.
+        game.3.key(Key::EndTurn, true, false, VIEWPORT);
         // A click on the End turn button does nothing now: the play is over.
         let active = game.3.game.active;
         let button = game.3.end_turn_button(VIEWPORT);
@@ -1961,6 +2088,67 @@ counters = [{ id = "task", name = "Task" }]
         reveal(&mut game, "something_slimy")?;
         click_action(&mut game, actions::Action::Decline)?;
         assert!(game.3.game.card.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_card_that_is_another_seats_shows_no_buttons_and_cannot_be_acted_on() -> TestResult {
+        let mut game = three_players()?;
+        let owner = (game.3.game.active + 1) % 3;
+        game.3.tamper(|game, rng| {
+            game.roll_card(::rules::game::RollCard::new(
+                "test",
+                owner,
+                "Their roll",
+                ::rules::game::RollDice::Fixed(3),
+            ));
+            game.advance(rng);
+        });
+        wait(&mut game);
+        // This seat plays everyone: the card has its button.
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        assert!(!layout.buttons.is_empty());
+        // Another seat plays the owner.
+        let mine: Vec<usize> = (0..3).filter(|&each| each != owner).collect();
+        game.3.game.play_only(mine);
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        assert!(layout.buttons.is_empty(), "no buttons on another's card");
+        game.3.key(Key::EndTurn, true, false, VIEWPORT);
+        game.3.key(Key::Cancel, true, false, VIEWPORT);
+        wait(&mut game);
+        let card = game.3.game.card.as_ref().ok_or("the card went")?;
+        assert!(matches!(card.resolution.step(), ::cards::Step::Roll { .. }));
+        assert!(game.3.status_text().is_empty() || !game.3.status_text().contains("rolled"));
+        Ok(())
+    }
+
+    #[test]
+    fn dice_thrown_for_monsters_wait_their_turn_and_stay_until_put_away() -> TestResult {
+        let mut game = three_players()?;
+        for label in ["Ghoul moves", "Zombie moves"] {
+            game.3.shown.push_back(crate::ui::dice::FightDice::new(
+                &[1, 2],
+                &[],
+                label.into(),
+                String::new(),
+            ));
+        }
+        wait(&mut game);
+        assert!(game.3.shown_held && game.3.fight.is_some());
+        // Not even a long wait takes them away.
+        for _ in 0..5 {
+            wait(&mut game);
+        }
+        assert!(game.3.fight.is_some());
+        assert_eq!(game.3.shown.len(), 1, "the second is still waiting");
+        game.3.key(Key::EndTurn, true, false, VIEWPORT);
+        assert!(game.3.fight.is_none());
+        wait(&mut game);
+        assert!(game.3.fight.is_some(), "the second comes up");
+        assert!(game.3.shown.is_empty());
+        game.3.key(Key::Cancel, true, false, VIEWPORT);
+        wait(&mut game);
+        assert!(game.3.fight.is_none() && !game.3.shown_held);
         Ok(())
     }
 
@@ -2317,6 +2505,253 @@ counters = [{ id = "task", name = "Task" }]
             map.sheets.front(),
             Some(crate::sheet_view::Sheet::Cover { .. })
         ));
+        Ok(())
+    }
+
+    /// Gets the roll card of a haunt up on screen: the haunt begins, and turns go by,
+    /// anything else that comes up being answered, until a card that waits for the
+    /// Roll button is open. Gives its owner.
+    fn until_a_roll_card(game: &mut Rig, haunt: u32) -> Result<usize, Box<dyn std::error::Error>> {
+        let (_, _, rng, map) = game;
+        map.tamper(|game, rng| {
+            game.begin_haunt(haunt, 0, "bite", "entrance_hall", rng);
+        });
+        map.apply_events();
+        for _ in 0..60 {
+            map.sheets.clear();
+            map.update(0.0, VIEWPORT);
+            let step = map
+                .game
+                .card
+                .as_ref()
+                .map(|card| (card.resolution.step().clone(), card.resolution.member()));
+            match step {
+                Some((cards::Step::Roll { .. }, Some(owner)))
+                    if map
+                        .game
+                        .card
+                        .as_ref()
+                        .is_some_and(|card| card.resolution.face().name != "Haunt Roll") =>
+                {
+                    return Ok(owner);
+                }
+                Some((cards::Step::Roll { .. }, _)) => {
+                    map.tamper(|game, rng| game.answer(Answer::Roll, rng));
+                }
+                Some((cards::Step::Done, _)) => {
+                    map.tamper(|game, rng| game.dismiss(rng));
+                }
+                Some(_) => {
+                    map.tamper(|game, rng| game.answer(Answer::Nowhere, rng));
+                }
+                None if map.game.asking().is_some() => {
+                    let room = map.game.asking().and_then(|ask| ask.rooms.first().copied());
+                    map.tamper(|game, rng| match room {
+                        Some((area, pos)) => game.pick_haunt_room(area, pos, rng),
+                        None => game.attack_choose(0, rng),
+                    });
+                }
+                None => {
+                    map.tamper(|game, rng| game.end_turn(rng));
+                }
+            }
+            map.apply_events();
+        }
+        let state = (
+            map.game.active,
+            map.game
+                .card
+                .as_ref()
+                .map(|card| card.resolution.face().name.clone()),
+            (map.game.asking().is_some(), map.game.attacking.is_some()),
+            map.game.haunt_started(),
+        );
+        Err(format!("haunt {haunt} never put up a roll card: {state:?}").into())
+    }
+
+    /// The card is whole on screen, its Roll button can be pressed, and the turn does not
+    /// go on without it.
+    fn assert_roll_card_usable(game: &mut Rig, viewport: Vec2) -> TestResult {
+        let window = viewport / ui_scale(viewport);
+        let layout = game.3.card_layout(&game.1, viewport).ok_or("no card")?;
+        assert!(
+            layout.panel.min.cmpge(Vec2::ZERO).all(),
+            "{:?}",
+            layout.panel
+        );
+        assert!(layout.panel.max.cmple(window).all(), "{:?}", layout.panel);
+        let roll = layout
+            .buttons
+            .iter()
+            .find(|(_, control)| matches!(control, Control::Answer(Answer::Roll)))
+            .ok_or("no Roll button")?;
+        assert!(roll.0.rect.min.cmpge(Vec2::ZERO).all());
+        assert!(roll.0.rect.max.cmple(window).all());
+        assert!(layout.dice_top + crate::ui::dice::ROW_HEIGHT <= window.y);
+        let active = game.3.game.active;
+        game.3.key(Key::EndTurn, true, false, viewport);
+        assert_eq!(game.3.game.active, active, "the turn waits for the roll");
+        assert!(game.3.game.card.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn roll_cards_queued_at_turn_boundaries_are_whole_and_hold_the_turn() -> TestResult {
+        // Haunt 3 from its monster turn, 9 and 48 from a turn's start, 45 from a turn's end.
+        for haunt in [3, 9, 45, 48] {
+            for viewport in [VIEWPORT, vec2(1280.0, 720.0)] {
+                let mut game = three_players()?;
+                until_a_roll_card(&mut game, haunt)?;
+                assert_roll_card_usable(&mut game, viewport)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_roll_card_for_a_hero_on_the_traitors_turn_goes_to_the_hero() -> TestResult {
+        let mut game = three_players()?;
+        let (_, table, rng, map) = &mut game;
+        map.tamper(|game, rng| {
+            game.begin_haunt(41, 0, "bite", "entrance_hall", rng);
+        });
+        map.apply_events();
+        map.sheets.clear();
+        let traitor = map.game.traitor().ok_or("no traitor")?;
+        let hero = (0..map.game.party.len())
+            .find(|&member| member != traitor)
+            .ok_or("no hero")?;
+        turn_of(map, traitor, rng)?;
+        map.tamper(|game, _| {
+            game.roll_card(
+                ::rules::game::RollCard::new(
+                    "test",
+                    hero,
+                    "Where did that come from?",
+                    ::rules::game::RollDice::Trait(data::Stat::Knowledge, 0),
+                )
+                .text("You were struck in the Kitchen.")
+                .row(5, "You know where the traitor is")
+                .row(3, "You know which way the traitor went")
+                .row(0, "You can tell nothing"),
+            );
+            game.advance(rng);
+        });
+        map.apply_events();
+        let owner = map
+            .game
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.member());
+        assert_eq!(owner, Some(hero));
+        assert_ne!(map.game.active, hero, "it is not their turn");
+        let layout = map.card_layout(table, VIEWPORT).ok_or("no card")?;
+        assert!(
+            layout
+                .buttons
+                .iter()
+                .any(|(_, control)| matches!(control, Control::Answer(Answer::Roll)))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_second_roll_card_opens_when_the_first_is_put_away() -> TestResult {
+        let mut game = three_players()?;
+        game.3.tamper(|game, rng| {
+            for title in ["First roll", "Second roll"] {
+                game.roll_card(::rules::game::RollCard::new(
+                    "test",
+                    0,
+                    title,
+                    ::rules::game::RollDice::Fixed(2),
+                ));
+            }
+            game.advance(rng);
+        });
+        game.3.apply_events();
+        assert_eq!(
+            game.3
+                .game
+                .card
+                .as_ref()
+                .map(|c| c.resolution.face().name.clone()),
+            Some("First roll".to_owned())
+        );
+        press(&mut game, Control::Answer(Answer::Roll))?;
+        wait(&mut game);
+        press(&mut game, Control::Continue)?;
+        assert_eq!(
+            game.3
+                .game
+                .card
+                .as_ref()
+                .map(|c| c.resolution.face().name.clone()),
+            Some("Second roll".to_owned())
+        );
+        assert!(game.3.dice.is_none(), "the first roll's dice are gone");
+        assert_roll_card_usable(&mut game, VIEWPORT)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_hero_rolling_on_an_unseen_turn_does_not_show_the_traitor() -> TestResult {
+        let mut game = three_players()?;
+        let (_, table, rng, map) = &mut game;
+        map.tamper(|game, rng| {
+            game.begin_haunt(41, 0, "bite", "entrance_hall", rng);
+        });
+        map.apply_events();
+        let traitor = map.game.traitor().ok_or("no traitor")?;
+        turn_of(map, traitor, rng)?;
+        map.sheets.clear();
+        let hero = (0..map.game.party.len())
+            .find(|&member| member != traitor)
+            .ok_or("no hero")?;
+        map.tamper(|game, rng| {
+            game.roll_card(
+                ::rules::game::RollCard::new(
+                    "test",
+                    hero,
+                    "Where did that come from?",
+                    ::rules::game::RollDice::Trait(data::Stat::Knowledge, 0),
+                )
+                .row(0, "You can tell nothing"),
+            );
+            game.advance(rng);
+        });
+        map.apply_events();
+        map.update(1.0, VIEWPORT);
+        assert!(map.game.card.is_some());
+        assert!(
+            map.hidden_now(traitor),
+            "the unseen stay unseen behind the card"
+        );
+        assert!(map.card_layout(table, VIEWPORT).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn twelve_dice_make_two_rows_that_stay_on_screen() -> TestResult {
+        for viewport in [VIEWPORT, vec2(1280.0, 720.0)] {
+            let mut game = three_players()?;
+            game.3.tamper(|game, rng| {
+                game.roll_card(::rules::game::RollCard::new(
+                    "test",
+                    0,
+                    "Many dice",
+                    ::rules::game::RollDice::Fixed(12),
+                ));
+                game.advance(rng);
+            });
+            game.3.apply_events();
+            let window = viewport / ui_scale(viewport);
+            press(&mut game, Control::Answer(Answer::Roll))?;
+            let dice = game.3.dice.as_ref().ok_or("no dice")?;
+            assert!(dice.height() > crate::ui::dice::ROW_HEIGHT, "two rows");
+            let layout = game.3.card_layout(&game.1, viewport).ok_or("no card")?;
+            assert!(layout.dice_top + dice.height() <= window.y);
+        }
         Ok(())
     }
 

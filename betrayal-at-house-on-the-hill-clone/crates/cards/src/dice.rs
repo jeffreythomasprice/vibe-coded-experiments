@@ -46,3 +46,28 @@ impl Pool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_base_over_eight_is_not_cut_down() {
+        assert_eq!(Pool::new(12).dice(), 12);
+    }
+
+    #[test]
+    fn dice_added_to_a_base_over_eight_add_nothing() {
+        assert_eq!(Pool::new(12).with(2).dice(), 12);
+    }
+
+    #[test]
+    fn dice_added_stop_at_eight() {
+        assert_eq!(Pool::new(6).with(5).dice(), 8);
+    }
+
+    #[test]
+    fn dice_taken_away_leave_one() {
+        assert_eq!(Pool::new(3).with(-9).dice(), 1);
+    }
+}

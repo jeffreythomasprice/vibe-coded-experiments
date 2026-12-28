@@ -1,24 +1,20 @@
 in flight:
 
+things like "ask the spirit board" or "grope for the traitor" when dealing with the invisible traitor haunt should be dice rolls, but it looks like we just skip the dice roll graphics and just show "there is nothing here" or similar
+we should always show dice rolls whenever that is being used for random chance in all circumstances, including giving the player a button to press to roll dice
+
 
 todo:
 
-state-based UI system? how do we do UI now, re. character select, pre-haunt, and haunt phases?
-refactor to something like a scene system where we can transition from scene to scene? is there best practices for this kind of UI?
-new scene at the front for a logo, stylized horror movie font, click to continue
+sometimes development of new features take a very long time
+I suspect a lot of time is taken up by long runs of stuff like `cargo run -q --profile simulate -p simulate -- ...`, but it could be general rust compile speed slowness too.
+Anything we can do to cut down on overhead and make future modifications quicker? This may involve changes to our build process, or tools, or just advice for future development work we can save in CLAUDE.md.
 
 
-we need an end of game screen, currently after the haunt is completed we still show the game board as if we were going to keep playing
-
-
-when we're about to do a haunt we should say clearly who is the traitor and who is the heros
-when passing to heroes we should list the heroes, like "Pass to the heroes:\n<name 1>\n<name 2>"
-when passing to the traitor we should say who the traitor is like "Pass to the traitor:\n<name>"
-also, we should list who is a hero and traitor on their portraits popover text
-
-
-things like "ask the spirit board" or "grope for the traitor" when dealing with the invisible traitor haunt should be dice rolls, but it looks like we just skip the dice roll graphics and just show "there is nothing here" or similar
-we should always show dice rolls whenever that is being used for random chance in all circumstances, including giving the player a button to press to roll dice
+needs testing:
+- starting the haunt should clearly identify who is the traitor, and the "Pass to X" screens should clearly identify which characters are involved
+- end game screen
+- various non-stat-check rolls also present dice, e.g. random haunt nonsense, attacks
 
 
 when a dialog is really long we currently put a "more" and "back" button
@@ -64,4 +60,4 @@ when information is being displayed that relates to another seat taking action t
 we don't need to be robust to disconnects yet, if a seat disconnects we can just warn everybody and prevent the game from continuing
 
 
-make sure we have decent logging, especially server and client operations (e.g. "received update X", "sent command Y")
+hosting

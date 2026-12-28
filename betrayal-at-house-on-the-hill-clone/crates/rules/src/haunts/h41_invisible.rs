@@ -3,7 +3,7 @@
 use data::{Area, CardKind, DamageKind, Stat};
 use house::Pos;
 
-use crate::game::{Foe, Game, HauntOption, HauntScript};
+use crate::game::{Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const UNSEEN: &str = "invisible";
@@ -12,6 +12,7 @@ const PILFER: &str = "pilfer:";
 const GROPE: &str = "grope";
 const ARMED: &str = "grope:";
 const FIRE: &str = "fire:";
+const TRACE: &str = "trace:";
 const SKULL: &str = "track_skull";
 const BOARD: &str = "track_board";
 const NEVER_MIND: &str = "Never mind";
@@ -20,6 +21,10 @@ const NEVER_MIND: &str = "Never mind";
 pub(super) struct Invisible {
     /// Those a sneak attack has hit this turn, and where.
     hit: Vec<(usize, (Area, Pos))>,
+    /// Those who are rolling to work out where a blow came from, and where it landed.
+    tracing: Vec<(usize, (Area, Pos))>,
+    /// Where a shot is aimed, between the pick of the room and its roll.
+    aim: Option<(Area, Pos)>,
 }
 
 impl Invisible {
@@ -70,14 +75,24 @@ impl Invisible {
         actions
     }
 
-    fn track(game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        let stat = if id == SKULL {
-            Stat::Sanity
+    /// The Skull or the Spirit Board is asked: a roll, and then what it says.
+    fn ask_oracle(game: &mut Game, id: &str, member: usize) {
+        let (stat, title) = if id == SKULL {
+            (Stat::Sanity, "Ask the Skull")
         } else {
-            Stat::Knowledge
+            (Stat::Knowledge, "Ask the Spirit Board")
         };
-        if game.trait_roll(member, stat, 0, rng) < 4 {
-            game.notice("Nothing answers");
+        game.roll_card(
+            RollCard::new(id, member, title, RollDice::Trait(stat, 0))
+                .text("A roll of 4+ makes it tell you about the traitor.")
+                .pass(4, "It answers", "Nothing answers"),
+        );
+    }
+
+    /// The oracle has been rolled for.
+    fn answer(game: &mut Game, id: &str, row: usize) {
+        if row != 0 {
+            game.note_card("Nothing answers");
             return;
         }
         let Some(traitor) = game.traitor() else {
@@ -90,7 +105,7 @@ impl Invisible {
                     Area::GroundFloor => "on the ground floor",
                     Area::SecondFloor => "on the second floor",
                 };
-                game.notice(format!("The traitor is {floor}"));
+                game.note_card(format!("The traitor is {floor}"));
             }
         } else {
             let symbol = match game.room_cards.get(&game.room_id_of(traitor)) {
@@ -99,17 +114,51 @@ impl Invisible {
                 Some(Some(CardKind::Omen)) => "a room with an omen symbol",
                 _ => "a room with no symbol",
             };
-            game.notice(format!("The traitor is in {symbol}"));
+            game.note_card(format!("The traitor is in {symbol}"));
         }
     }
 
-    fn sneak(&mut self, game: &mut Game, victim: usize, rng: &mut fastrand::Rng) {
-        let began = game.rt.as_ref().map_or(0, |rt| rt.heroes_at_start);
-        let harm = game.dice_roll(u32::try_from(began.div_ceil(2)).unwrap_or(1), rng);
-        game.damage(victim, DamageKind::Physical, harm);
-        if let Some(at) = game.room_of(victim) {
-            self.hit.push((victim, at));
+    /// A hero gropes about, with a weapon or bare hands, for something that may not be there.
+    fn grope(game: &mut Game, key: String, weapon: Option<u32>, member: usize) {
+        let (stat, extra) = game.strike_with(weapon);
+        game.roll_card(
+            RollCard::new(
+                key,
+                member,
+                "Grope for the traitor",
+                RollDice::Trait(stat, extra),
+            )
+            .text("You strike out at whatever is here. The dice are your attack, if anyone is.")
+            .row(0, "You lash out"),
+        );
+    }
+
+    /// The groping roll is made: they hit someone, or nothing.
+    fn groped(game: &mut Game, at: Option<(Area, Pos)>, weapon: Option<u32>) {
+        match Self::lurking(game, at) {
+            Some(traitor) => game.strike_after_roll(Foe::Explorer(traitor), weapon),
+            None => {
+                game.strike_nothing(weapon);
+                game.note_card("Your hands close on nothing");
+            }
         }
+    }
+
+    /// The traitor strikes a hero unseen: the damage is rolled on a card.
+    fn sneak(game: &mut Game, victim: usize, member: usize) {
+        let began = game.rt.as_ref().map_or(0, |rt| rt.heroes_at_start);
+        let dice = u32::try_from(began.div_ceil(2)).unwrap_or(1);
+        let name = game.name_of(victim);
+        game.roll_card(
+            RollCard::new(
+                format!("{SNEAK}{victim}"),
+                member,
+                "Sneak attack",
+                RollDice::Fixed(dice),
+            )
+            .text(format!("{name} takes the total as physical damage."))
+            .total(),
+        );
     }
 }
 
@@ -165,16 +214,68 @@ impl HauntScript for Invisible {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if let Some(victim) = id.strip_prefix(SNEAK).and_then(|s| s.parse::<usize>().ok()) {
             game.attacked = true;
-            self.sneak(game, victim, rng);
+            Self::sneak(game, victim, member);
         } else if let Some(victim) = id
             .strip_prefix(PILFER)
             .and_then(|s| s.parse::<usize>().ok())
         {
-            let rolled = game.trait_roll(member, Stat::Speed, 0, rng);
-            if rolled >= 4 {
+            let name = game.name_of(victim);
+            game.roll_card(
+                RollCard::new(
+                    id,
+                    member,
+                    "Steal from a hero",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text(format!("A roll of 4+ takes something from {name}."))
+                .pass(4, "A hand slips into a pack", "Nothing comes of it"),
+            );
+        } else if id == SKULL || id == BOARD {
+            Self::ask_oracle(game, id, member);
+        } else if id
+            .strip_prefix(FIRE)
+            .is_some_and(|s| s.parse::<u32>().is_ok())
+        {
+            if let Some(here) = game.room_of(member) {
+                game.ask_room(
+                    member,
+                    id,
+                    "Fire into which room?",
+                    game.sight_rooms(here),
+                    vec![NEVER_MIND.to_owned()],
+                );
+            }
+        } else if id == GROPE || id.starts_with(ARMED) {
+            let weapon = id.strip_prefix(ARMED).and_then(|s| s.parse::<u32>().ok());
+            Self::grope(game, id.to_owned(), weapon, member);
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(victim) = key
+            .strip_prefix(SNEAK)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            game.damage(victim, DamageKind::Physical, total);
+            if let Some(at) = game.room_of(victim) {
+                self.hit.push((victim, at));
+            }
+        } else if let Some(victim) = key
+            .strip_prefix(PILFER)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            if row == 0 {
                 let item = game.party[victim]
                     .inventory
                     .items()
@@ -185,29 +286,26 @@ impl HauntScript for Invisible {
                     && game.take_item(victim, &item)
                 {
                     game.grant(member, &item);
+                    game.note_card(format!("You take {}", item.replace('_', " ")));
+                } else {
+                    game.note_card("There is nothing to take");
                 }
-            } else if rolled == 0 {
-                game.notice(format!("A hand fumbles at {}", game.name_of(victim)));
+            } else if total == 0 {
+                game.note_card(format!("A hand fumbles at {}", game.name_of(victim)));
             }
-        } else if id == SKULL || id == BOARD {
-            Self::track(game, id, member, rng);
-        } else if let Some(serial) = id.strip_prefix(FIRE).and_then(|s| s.parse::<u32>().ok()) {
-            if let Some(here) = game.room_of(member) {
-                game.ask_room(
-                    member,
-                    id,
-                    "Fire into which room?",
-                    game.sight_rooms(here),
-                    vec![NEVER_MIND.to_owned()],
-                );
-                tracing::debug!(serial, "a shot is being aimed");
-            }
-        } else if id == GROPE || id.starts_with(ARMED) {
-            let weapon = id.strip_prefix(ARMED).and_then(|s| s.parse::<u32>().ok());
-            match Self::lurking(game, game.room_of(member)) {
-                Some(traitor) => game.strike_unoffered(Foe::Explorer(traitor), weapon, rng),
-                None => game.strike_nothing(weapon),
-            }
+        } else if key == SKULL || key == BOARD {
+            Self::answer(game, key, row);
+        } else if key == GROPE || key.starts_with(ARMED) {
+            let weapon = key.strip_prefix(ARMED).and_then(|s| s.parse::<u32>().ok());
+            Self::groped(game, game.room_of(member), weapon);
+        } else if key.starts_with(FIRE) {
+            let weapon = key.strip_prefix(FIRE).and_then(|s| s.parse::<u32>().ok());
+            Self::groped(game, self.aim.take(), weapon);
+        } else if let Some(hero) = key
+            .strip_prefix(TRACE)
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            self.traced(game, hero, row);
         }
     }
 
@@ -217,7 +315,7 @@ impl HauntScript for Invisible {
         key: &str,
         at: (Area, Pos),
         member: usize,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         let Some(serial) = key.strip_prefix(FIRE).and_then(|s| s.parse::<u32>().ok()) else {
             return;
@@ -225,14 +323,12 @@ impl HauntScript for Invisible {
         if member != game.active {
             return;
         }
-        match Self::lurking(game, Some(at)) {
-            Some(traitor) => game.strike_unoffered(Foe::Explorer(traitor), Some(serial), rng),
-            None => game.strike_nothing(Some(serial)),
-        }
+        self.aim = Some(at);
+        Self::grope(game, key.to_owned(), Some(serial), member);
     }
 
     /// Survivors may work out where the blow came from.
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
         if game.traitor() != Some(member) {
             return;
         }
@@ -240,24 +336,51 @@ impl HauntScript for Invisible {
             if game.party[hero].dead {
                 continue;
             }
-            match game.trait_roll(hero, Stat::Knowledge, 0, rng) {
-                3 | 4 => {
-                    let room = game.room_title(at.0, at.1);
-                    if game.room_of(member) == Some(at) {
-                        game.notice(format!("The traitor is still in the {room}"));
-                    } else if let Some(way) = game.way_to(at, member) {
-                        let next = game.room_title(way.0, way.1);
-                        game.notice(format!("The traitor left the {room} toward the {next}"));
-                    }
+            self.tracing.push((hero, at));
+            let room = game.room_title(at.0, at.1);
+            game.roll_card(
+                RollCard::new(
+                    format!("{TRACE}{hero}"),
+                    hero,
+                    "Where did that come from?",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text(format!("You were struck in the {room}."))
+                .row(5, "You know where the traitor is")
+                .row(3, "You know which way the traitor went")
+                .row(0, "You can tell nothing"),
+            );
+        }
+    }
+}
+
+impl Invisible {
+    /// A survivor has rolled to work out where the blow came from.
+    fn traced(&mut self, game: &mut Game, hero: usize, row: usize) {
+        let Some(place) = self.tracing.iter().position(|(each, _)| *each == hero) else {
+            return;
+        };
+        let (_, at) = self.tracing.remove(place);
+        let Some(traitor) = game.traitor() else {
+            return;
+        };
+        match row {
+            0 => {
+                if let Some((area, pos)) = game.room_of(traitor) {
+                    let room = game.room_name(area, pos);
+                    game.note_card(format!("The traitor is in the {}", room.replace('_', " ")));
                 }
-                5.. => {
-                    if let Some((area, pos)) = game.room_of(member) {
-                        let room = game.room_name(area, pos);
-                        game.notice(format!("The traitor is in the {}", room.replace('_', " ")));
-                    }
-                }
-                _ => {}
             }
+            1 => {
+                let room = game.room_title(at.0, at.1);
+                if game.room_of(traitor) == Some(at) {
+                    game.note_card(format!("The traitor is still in the {room}"));
+                } else if let Some(way) = game.way_to(at, traitor) {
+                    let next = game.room_title(way.0, way.1);
+                    game.note_card(format!("The traitor left the {room} toward the {next}"));
+                }
+            }
+            _ => {}
         }
     }
 }

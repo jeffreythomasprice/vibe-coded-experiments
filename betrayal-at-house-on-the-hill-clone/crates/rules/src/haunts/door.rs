@@ -3,7 +3,7 @@
 
 use data::{CardKind, Stat};
 
-use crate::game::{Game, HauntOption};
+use crate::game::{Game, HauntOption, RollCard, RollDice};
 
 const FORCE: &str = "force_door_might";
 const PICK: &str = "force_door_knowledge";
@@ -37,7 +37,7 @@ pub(super) fn step(
     id: &str,
     member: usize,
     need: u32,
-    rng: &mut fastrand::Rng,
+    _rng: &mut fastrand::Rng,
 ) -> bool {
     match id {
         FORCE | PICK => {
@@ -46,14 +46,20 @@ pub(super) fn step(
             } else {
                 Stat::Knowledge
             };
-            if game.trait_roll(member, stat, 0, rng) >= need {
-                if let Some(rt) = &mut game.rt {
-                    rt.exit_open = true;
-                }
-                game.notice("The front door is open");
-                game.draw_soon(member, CardKind::Event);
-                game.end_turn_soon();
-            }
+            let (title, made, missed) = if id == FORCE {
+                (
+                    "Break down the door",
+                    "The door gives way",
+                    "The door holds",
+                )
+            } else {
+                ("Pick the lock", "The lock gives", "The lock holds")
+            };
+            game.roll_card(
+                RollCard::new(id, member, title, RollDice::Trait(stat, 0))
+                    .text(format!("A roll of {need}+ is needed."))
+                    .pass(need, made, missed),
+            );
             false
         }
         LEAVE => {
@@ -63,4 +69,20 @@ pub(super) fn step(
         }
         _ => false,
     }
+}
+
+/// The roll for the door has come out. `true` if the key was the door's.
+pub(super) fn rolled(game: &mut Game, key: &str, row: usize, member: usize) -> bool {
+    if key != FORCE && key != PICK {
+        return false;
+    }
+    if row == 0 {
+        if let Some(rt) = &mut game.rt {
+            rt.exit_open = true;
+        }
+        game.note_card("The front door is open");
+        game.draw_soon(member, CardKind::Event);
+        game.end_turn_soon();
+    }
+    true
 }

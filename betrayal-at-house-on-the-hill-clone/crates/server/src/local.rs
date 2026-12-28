@@ -23,6 +23,7 @@ impl LocalHost {
 
     /// A connection for a seat.
     pub fn connect(&self, seat: SeatId) -> LocalConnection {
+        tracing::debug!(%seat, "seat connected");
         LocalConnection {
             server: Rc::clone(&self.server),
             seat,
@@ -69,10 +70,9 @@ impl Connection for LocalConnection {
     fn send(&mut self, command: Command) {
         #[cfg(debug_assertions)]
         let command = round_trip(command);
-        // A refusal is also said in a message, so the error is not needed here.
-        if let Err(error) = self.server.borrow_mut().handle(self.seat, command) {
-            tracing::debug!(%error, "the server refused");
-        }
+        // A refusal is logged by the server and said in a message, so the error is not
+        // needed here.
+        let _ = self.server.borrow_mut().handle(self.seat, command);
     }
 
     fn poll(&mut self) -> Vec<ServerMessage> {

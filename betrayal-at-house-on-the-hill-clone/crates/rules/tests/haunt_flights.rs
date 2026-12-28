@@ -224,6 +224,8 @@ fn failing_to_get_the_key_in_the_attic_costs_might() -> TestResult {
             rt.acted_this_turn.clear();
         }
         t.game.do_haunt_action("take_key", &mut t.rng);
+        // The roll is made on a card.
+        t.clear();
         if t.game.held(hero, "key") > 0 {
             return Ok(());
         }

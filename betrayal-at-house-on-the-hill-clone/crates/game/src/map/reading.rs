@@ -188,6 +188,7 @@ impl Map {
             settled: true,
             dice: Vec::new(),
             review: true,
+            waiting: None,
         };
         let layout = match resolution {
             Some(resolution) => CardLayout::new(resolution, &context, table, viewport),

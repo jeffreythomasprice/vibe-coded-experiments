@@ -36,6 +36,8 @@ impl Game {
             let waiting = self.phase.is_some();
             if let Some(source) = self.queue.pop_front() {
                 self.open(source, rng);
+            } else if self.phase.as_ref().is_some_and(|phase| phase.has_resume()) {
+                self.resume_monster(rng);
             } else if let Some(area) = self.rearrange_due.take() {
                 self.start_rearranging(area);
             } else if let Some(member) = self.part_due.take() {
@@ -44,6 +46,14 @@ impl Game {
                 self.start_errand(member);
             } else if let Some((op, stack, count)) = self.stack_due.take() {
                 self.start_stack(op, stack, count);
+            } else if let Some((foe, stat, weapon, faces)) = self.strike_due.take() {
+                // The roll for the attack was made on a card that is put away now: its
+                // dice are the attacker's.
+                self.prerolled = Some(faces);
+                self.make_attack(foe, stat, weapon, false, rng);
+                if self.pending_attack.is_none() {
+                    self.prerolled = None;
+                }
             } else if let Some((foe, stat, weapon)) = self.pending_attack.take() {
                 // The weapon has made its own check: the attack goes ahead unless it was
                 // barred by what came of it.
@@ -137,8 +147,9 @@ impl Game {
         if self.is_over() {
             return;
         }
-        // What the haunt asks as a turn ends is answered before the next begins.
-        if self.asks.is_empty() {
+        // What the haunt asks, or has rolled for, as a turn ends is done before the next
+        // begins.
+        if self.asks.is_empty() && self.queue.is_empty() {
             self.pass_turn(rng);
         } else {
             self.passing = Some(Passing::Turn);
@@ -168,7 +179,7 @@ impl Game {
             }
             if round_over {
                 self.haunt_monster_phase(rng);
-                if !self.asks.is_empty() {
+                if !self.asks.is_empty() || !self.queue.is_empty() {
                     self.passing = Some(Passing::Monsters(seat));
                     return;
                 }
@@ -198,6 +209,7 @@ impl Game {
             .find(|&index| !self.party[index].dead);
         if let Some(next) = next {
             self.active = next;
+            tracing::info!(name = %self.party[next].name, "turn begins");
             self.events.push(Event::TurnStarted(next));
         }
         self.turn_over = false;

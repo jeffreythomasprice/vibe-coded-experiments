@@ -20,7 +20,7 @@ Use `--profile simulate`. It is optimized but still panics on overflow and faile
 | `--log` | Print the log of every game. |
 | `--data PATH` | Read another `data.toml`. |
 
-The log goes to stdout. Warnings from the rules go to stderr; `RUST_LOG` changes what is shown.
+The log goes to stdout. Warnings from the rules go to stderr; `RUST_LOG` changes what is shown; `RUST_LOG=client=info,server=debug,rules=info,house=info` shows every command and what came of it.
 
 The exit code is non-zero if any game panics or stalls, an expectation is missed, or the scenario is wrong.
 

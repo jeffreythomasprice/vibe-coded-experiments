@@ -3,10 +3,11 @@
 use data::Stat;
 
 use super::{by_distance, far_room, heroes_win};
-use crate::game::{Game, HauntScript, Outcome};
+use crate::game::{Game, HauntScript, Outcome, RollCard, RollDice};
 
 /// The rolls the summoning takes.
 const RITE: i64 = 5;
+const GROWTH: &str = "dark_growth:";
 
 #[derive(Default)]
 pub(super) struct Darkness {
@@ -19,10 +20,20 @@ impl HauntScript for Darkness {
         let Some(traitor) = game.traitor() else {
             return;
         };
-        for stat in Stat::ALL {
+        for (index, stat) in Stat::ALL.into_iter().enumerate() {
             game.party[traitor].stats.get_mut(stat).heal();
-            let more = game.dice_roll(2, rng);
-            game.change_trait(traitor, stat, i32::try_from(more).unwrap_or(0));
+            game.roll_card(
+                RollCard::new(
+                    format!("{GROWTH}{index}"),
+                    traitor,
+                    format!("The darkness gives {stat:?}"),
+                    RollDice::Fixed(2),
+                )
+                .text(format!(
+                    "The traitor's {stat:?} is raised to its best, and the total of 2 dice is added."
+                ))
+                .total(),
+            );
         }
         if !game.in_play("book") {
             game.take_card(traitor, "book", rng);
@@ -61,6 +72,24 @@ impl HauntScript for Darkness {
             });
         if let Some((area, pos)) = at {
             game.spawn_haunt_monster("elder_god", area, pos, 1);
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        _row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(index) = key
+            .strip_prefix(GROWTH)
+            .and_then(|part| part.parse::<usize>().ok())
+            && let Some(stat) = Stat::ALL.get(index).copied()
+        {
+            game.change_trait(member, stat, i32::try_from(total).unwrap_or(0));
         }
     }
 

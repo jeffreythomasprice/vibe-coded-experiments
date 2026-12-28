@@ -31,6 +31,7 @@ mod parts;
 mod play;
 mod rearrange;
 mod reveal;
+mod rolls;
 mod scatter;
 mod script;
 mod scripts;
@@ -55,6 +56,7 @@ pub use help::TASK;
 pub use history::{CardPlace, CardRecord};
 pub use items::Refused;
 pub use monster_turn::MonsterPhase;
+pub use rolls::{ENGINE, RollCard, RollDice, parse_place, place_key};
 pub use script::{
     AttackInfo, AttackMods, DataScript, DefeatResult, FightReport, HauntOption, HauntScript, Hit,
     NoScript, Outcome,
@@ -62,7 +64,7 @@ pub use script::{
 pub use states::Effects;
 pub use token_figures::{Object, Standing, TokenFigure};
 pub use types::{Explorer, Falling, Lasting, OpenCard, Opening, Origin, Reveal, Source};
-pub use view::{GameView, Viewer};
+pub use view::{GameView, StateSummary, Viewer};
 pub use walk::{Checkpoint, Walk};
 
 #[derive(Debug, thiserror::Error)]
@@ -116,6 +118,8 @@ pub enum Event {
         attacker_name: String,
         defender_name: String,
     },
+    /// Dice the game rolled for itself (a monster's moves, say) are shown with this label.
+    Shown { label: String, faces: Vec<u8> },
     /// The monsters on the board changed or moved.
     MonstersChanged,
     /// The haunt is over: this side won, and why.
@@ -219,6 +223,11 @@ pub struct Game {
     pub attack_barred: bool,
     /// An attack waiting for the check its weapon makes first: foe, trait and weapon.
     pub(super) pending_attack: Option<(Foe, data::Stat, Option<u32>)>,
+    /// An attack to make once the card that rolled for it is put away, with the faces of
+    /// that roll, which are the attacker's.
+    pub(super) strike_due: Option<(Foe, data::Stat, Option<u32>, Vec<u8>)>,
+    /// Faces already rolled on a card that the attack being made uses as its attacker's roll.
+    pub(super) prerolled: Option<Vec<u8>>,
     /// Items on the floor and companions left alone, by room.
     pub floors: crate::piles::Floors<(Area, Pos), cards::Item>,
     /// The monsters on the board.
@@ -373,6 +382,8 @@ impl Game {
             attacked: false,
             attack_barred: false,
             pending_attack: None,
+            strike_due: None,
+            prerolled: None,
             pushed_on: false,
             floors: crate::piles::Floors::default(),
             monsters: Vec::new(),
@@ -415,12 +426,35 @@ impl Game {
     /// Moves everyone along; `dt` is the seconds since the last call. Those left standing
     /// drift about their rooms.
     pub fn tick(&mut self, dt: f32, rng: &mut fastrand::Rng) {
+        if self.finished() {
+            return self.settle(dt);
+        }
         for member in &mut self.party {
             member.mob.update(&self.house, dt);
         }
         self.wander(dt, rng);
         self.tick_monsters(dt, rng);
         self.tick_figures(dt, rng);
+    }
+
+    /// Once the game is over, those still stepping finish the step and then everyone
+    /// stands still: nobody wanders, and a mob that is not updated does not breathe.
+    fn settle(&mut self, dt: f32) {
+        let house = &self.house;
+        let mut settle = |mob: &mut Mob| {
+            if !mob.is_idle() {
+                mob.update(house, dt);
+            }
+        };
+        for member in &mut self.party {
+            settle(&mut member.mob);
+        }
+        for each in &mut self.monsters {
+            each.mob.iter_mut().for_each(&mut settle);
+        }
+        for figure in &mut self.figures {
+            settle(&mut figure.mob);
+        }
     }
 
     /// Walks the monsters to the rooms they are in, and lets them drift about there.
@@ -619,6 +653,11 @@ impl Game {
     /// Whether the haunt has begun.
     pub fn haunt_started(&self) -> bool {
         self.haunt.is_some()
+    }
+
+    /// Whether nothing more will happen: the haunt has been won, or everyone is dead.
+    pub fn finished(&self) -> bool {
+        self.is_over() || self.everyone_dead()
     }
 
     pub fn everyone_dead(&self) -> bool {

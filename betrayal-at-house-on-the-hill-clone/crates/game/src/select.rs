@@ -9,6 +9,8 @@ use rules::turns::MIN_PLAYERS;
 
 use crate::colors::{base, darken, lighten, shaded};
 use crate::gfx::{Color, DrawList, FontId, Sprite, SpriteId, SpriteTable, WHITE};
+use crate::scene::{Ctx, Scene, Transition};
+use crate::scenes::game;
 use crate::ui::layout::rect;
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{UI_LAYER, contains, label, ui_scale, wrap};
@@ -89,10 +91,6 @@ impl CharacterSelect {
         }
     }
 
-    pub fn cursor_moved(&mut self, to: Option<Vec2>) {
-        self.cursor = to;
-    }
-
     /// What to tell the player about those picked, one for each pair with both picked.
     /// It does not stop them starting.
     fn warnings(&self) -> Vec<String> {
@@ -151,7 +149,7 @@ impl CharacterSelect {
 
     /// Picks or drops the character under the pointer. Returns those picked, as places in
     /// the data's characters, once Start is clicked with at least [`MIN_PLAYERS`].
-    pub fn click(&mut self, viewport: Vec2) -> Option<Vec<usize>> {
+    fn press(&mut self, viewport: Vec2) -> Option<Vec<usize>> {
         let at = self.cursor? / ui_scale(viewport);
         let layout = self.layout(viewport);
         if contains(layout.start, at) {
@@ -166,7 +164,7 @@ impl CharacterSelect {
         None
     }
 
-    pub fn draw(&self, ui: &mut DrawList, viewport: Vec2) {
+    fn draw_screen(&self, ui: &mut DrawList, viewport: Vec2) {
         let layout = self.layout(viewport);
         let window = viewport / ui_scale(viewport);
         let pointer = self.cursor.map(|cursor| cursor / ui_scale(viewport));
@@ -231,6 +229,33 @@ impl CharacterSelect {
     }
 }
 
+impl Scene for CharacterSelect {
+    fn name(&self) -> &'static str {
+        "select"
+    }
+
+    fn cursor_moved(&mut self, to: Option<Vec2>, _viewport: Vec2) {
+        self.cursor = to;
+    }
+
+    fn click(&mut self, ctx: &mut Ctx, viewport: Vec2) -> Transition {
+        let Some(chosen) = self.press(viewport) else {
+            return Transition::None;
+        };
+        match game::start(ctx, &chosen) {
+            Ok(map) => Transition::Replace(Box::new(map)),
+            Err(error) => {
+                tracing::error!(%error, "cannot start the game");
+                Transition::None
+            }
+        }
+    }
+
+    fn draw(&self, _world: &mut DrawList, ui: &mut DrawList, viewport: Vec2, _time: f32) {
+        self.draw_screen(ui, viewport);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,8 +265,8 @@ mod tests {
 
     fn click(screen: &mut CharacterSelect, rect: Rect) -> Option<Vec<usize>> {
         let middle = (rect.min + rect.max) / 2.0;
-        screen.cursor_moved(Some(middle * ui_scale(VIEWPORT)));
-        screen.click(VIEWPORT)
+        screen.cursor_moved(Some(middle * ui_scale(VIEWPORT)), VIEWPORT);
+        screen.press(VIEWPORT)
     }
 
     #[test]

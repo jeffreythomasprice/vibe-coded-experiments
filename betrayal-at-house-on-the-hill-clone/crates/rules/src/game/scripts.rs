@@ -238,22 +238,23 @@ impl Game {
         })
     }
 
-    /// Whether a monster with Sanity is held by an open Music Box where it stands: it
-    /// makes the roll, and a failure ends its turn.
-    pub(super) fn monster_mesmerized(&mut self, index: usize, rng: &mut fastrand::Rng) -> bool {
+    /// The dice a monster with Sanity rolls against an open Music Box where it stands, if
+    /// there is one: a roll under 4 holds it.
+    pub(super) fn mesmerize_dice(&self, index: usize) -> Option<u32> {
         let at = self.monsters[index].at;
-        let Some(dice) = self.monsters[index].kind.stat(Stat::Sanity) else {
+        let dice = self.monsters[index].kind.stat(Stat::Sanity)?;
+        self.music_box_playing(at).then_some(dice)
+    }
+
+    /// Whether a monster with Sanity is held by an open Music Box where it stands: the
+    /// game rolls for it, shows the dice, and a failure ends its turn.
+    pub(super) fn monster_mesmerized(&mut self, index: usize, rng: &mut fastrand::Rng) -> bool {
+        let Some(dice) = self.mesmerize_dice(index) else {
             return false;
         };
-        if !self.music_box_playing(at) {
-            return false;
-        }
-        let roll = crate::roll::Roll::throw(
-            crate::roll::Kind::Trait(Stat::Sanity),
-            crate::roll::Pool::new(dice),
-            rng,
-        );
-        roll.total() < 4
+        let name = self.foe_name(super::Foe::Monster(self.monsters[index].monster.token));
+        let label = format!("{name} resists the music");
+        self.throw_shown(&label, dice, rng).total() < 4
     }
 
     /// The Dog's errand: once the card is put away, the player is asked where it runs.

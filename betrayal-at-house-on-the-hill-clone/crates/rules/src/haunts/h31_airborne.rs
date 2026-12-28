@@ -4,7 +4,7 @@ use data::{Area, CardKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 
 const LIFT: &str = "mystic_elevator";
 const PACK: &str = "parachute";
@@ -15,6 +15,10 @@ const JUMP_MIND: &str = "jump_knowledge";
 const JUMP_NERVE: &str = "jump_sanity";
 const WRESTLE: &str = "wrestle:";
 const TRICK: &str = "trick:";
+const FOUND: &str = "airborne:search";
+const LEAP: &str = "airborne:jump";
+const FIRST: &str = "airborne:first:";
+const SECOND: &str = "airborne:second:";
 const EXITS: [&str; 5] = [
     "entrance_hall",
     "balcony",
@@ -28,6 +32,8 @@ pub(super) struct Airborne {
     /// Parachutes not yet found.
     hidden: usize,
     begun: bool,
+    /// The grabber's total, and who, while the other rolls against it.
+    contest: Option<(usize, u32)>,
 }
 
 impl Airborne {
@@ -178,7 +184,7 @@ impl HauntScript for Airborne {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             SEARCH_MIND | SEARCH_LEGS => {
                 let stat = if id == SEARCH_MIND {
@@ -186,14 +192,15 @@ impl HauntScript for Airborne {
                 } else {
                     Stat::Speed
                 };
-                if game.trait_roll(member, stat, 0, rng) >= 4
-                    && let Some(at) = game.room_of(member)
-                {
-                    game.tokens.entry(at).or_default().push(SPENT.to_owned());
-                    self.hidden = self.hidden.saturating_sub(1);
-                    game.grant(member, PACK);
-                    game.moves_left = 0;
-                }
+                let card = RollCard::new(
+                    FOUND,
+                    member,
+                    "Search for a parachute",
+                    RollDice::Trait(stat, 0),
+                )
+                .text(format!("Roll {}: 4 or more finds a Parachute", stat.name()))
+                .pass(4, "A Parachute", "Nothing here");
+                game.roll_card(card);
             }
             JUMP_MIND | JUMP_NERVE => {
                 let stat = if id == JUMP_MIND {
@@ -202,9 +209,13 @@ impl HauntScript for Airborne {
                     Stat::Sanity
                 };
                 game.moves_left = game.moves_left.saturating_sub(1);
-                if game.trait_roll(member, stat, 0, rng) >= 4 {
-                    game.escape(member);
-                }
+                let card = RollCard::new(LEAP, member, "Jump", RollDice::Trait(stat, 0))
+                    .text(format!(
+                        "Roll {}: 4 or more and you float away",
+                        stat.name()
+                    ))
+                    .pass(4, "You get out", "You hold back");
+                game.roll_card(card);
             }
             _ => {
                 let (stat, other) = if let Some(other) = id.strip_prefix(WRESTLE) {
@@ -218,12 +229,72 @@ impl HauntScript for Airborne {
                     return;
                 };
                 game.attacked = true;
-                if game.trait_roll(member, stat, 0, rng) > game.trait_roll(other, stat, 0, rng)
-                    && game.take_item(other, PACK)
-                {
-                    game.grant(member, PACK);
-                }
+                let name = game.name_of(other);
+                let first = RollCard::new(
+                    format!("{FIRST}{other}"),
+                    member,
+                    "Take the Parachute",
+                    RollDice::Trait(stat, 0),
+                )
+                .text(format!(
+                    "Roll {} against {name}'s: the higher wins",
+                    stat.name()
+                ))
+                .total();
+                let second = RollCard::new(
+                    format!("{SECOND}{member}:{other}"),
+                    other,
+                    "Hold the Parachute",
+                    RollDice::Trait(stat, 0),
+                )
+                .text(format!(
+                    "Roll {} against the one who grabs: the higher wins",
+                    stat.name()
+                ))
+                .total();
+                game.roll_card(first);
+                game.roll_card(second);
                 game.end_turn_soon();
+            }
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == FOUND {
+            if row == 0
+                && let Some(at) = game.room_of(member)
+            {
+                game.tokens.entry(at).or_default().push(SPENT.to_owned());
+                self.hidden = self.hidden.saturating_sub(1);
+                game.grant(member, PACK);
+                game.moves_left = 0;
+            }
+        } else if key == LEAP {
+            if row == 0 {
+                game.escape(member);
+            }
+        } else if key.starts_with(FIRST) {
+            self.contest = Some((member, total));
+        } else if let Some(rest) = key.strip_prefix(SECOND) {
+            let grabber = rest
+                .split(':')
+                .next()
+                .and_then(|part| part.parse::<usize>().ok());
+            if let (Some((who, theirs)), Some(grabber)) = (self.contest.take(), grabber)
+                && who == grabber
+                && theirs > total
+                && game.take_item(member, PACK)
+            {
+                game.grant(grabber, PACK);
+                game.note_card("The Parachute changes hands");
             }
         }
     }

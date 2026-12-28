@@ -347,7 +347,6 @@ impl Game {
         stat: Stat,
         adjacent: bool,
         outcomes: Vec<Outcome>,
-        rng: &mut fastrand::Rng,
     ) {
         let Some(here) = self.room_of(member) else {
             return;
@@ -388,6 +387,18 @@ impl Game {
             .filter(|each| each.kind.stat(stat).is_some())
             .map(|each| each.monster.token)
             .collect();
+        // Each monster rolls its own dice on a card, and is beaten by what would hurt.
+        let hurting: u32 = outcomes
+            .iter()
+            .enumerate()
+            .filter(|(_, outcome)| {
+                outcome
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, data::Effect::Damage { .. }))
+            })
+            .fold(0, |mask, (row, _)| mask | 1 << row.min(31));
+        let roller = self.villain_roller();
         for token in monsters {
             let dice = self
                 .monsters
@@ -395,25 +406,19 @@ impl Game {
                 .find(|each| each.monster.token == token)
                 .and_then(|each| each.kind.stat(stat))
                 .unwrap_or(0);
-            let roll = crate::roll::Roll::throw(
-                crate::roll::Kind::Trait(stat),
-                crate::roll::Pool::new(dice),
-                rng,
+            let name = self.foe_name(super::Foe::Monster(token));
+            let key = format!(
+                "{}area:{token}:{hurting}:{}",
+                super::ENGINE,
+                source.as_deref().unwrap_or("-")
             );
-            let total = roll.total();
-            let result = outcomes
-                .iter()
-                .filter(|outcome| outcome.at_least <= total)
-                .max_by_key(|outcome| outcome.at_least);
-            let hurts = result.is_some_and(|outcome| {
-                outcome
-                    .effects
-                    .iter()
-                    .any(|effect| matches!(effect, data::Effect::Damage { .. }))
-            });
-            if hurts {
-                self.defeat_monster(token, None, source.clone(), 1);
+            let mut card = super::RollCard::new(key, roller, "Blast", super::RollDice::Fixed(dice))
+                .text(format!("{name} rolls its {}.", stat.name()))
+                .aidless();
+            for outcome in &outcomes {
+                card = card.row(outcome.at_least, cards::outcome_text(outcome));
             }
+            self.roll_card(card);
         }
     }
 

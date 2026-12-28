@@ -3,7 +3,7 @@
 use data::{Area, Stat};
 
 use super::Room;
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const BOARD: &str = "spirit_board_card";
@@ -12,6 +12,11 @@ const DIG: &str = "dig_grave";
 const ASK: &str = "ask_board";
 const PLACE: &str = "place_basement_room";
 const GRAVE: &str = "choose_grave";
+const AIR: &str = "buried:air";
+const FIND: &str = "buried:search";
+const DUG: &str = "buried:dig";
+const BOARD_ROLL: &str = "buried:board";
+const HEAL: &str = "buried:heal";
 /// The basement rooms there are at least to hide in.
 const ROOMS: usize = 5;
 
@@ -129,14 +134,74 @@ impl HauntScript for Buried {
     }
 
     /// The air runs out.
-    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn turn_end(&mut self, game: &mut Game, member: usize, _role: Role, _rng: &mut fastrand::Rng) {
         if game.traitor() != Some(member) {
             return;
         }
         let turn = u32::try_from(game.change_counter("turn", 1)).unwrap_or(0);
-        let harm = game.dice_roll(turn.min(cards::dice::MAX_DICE), rng);
-        game.change_counter("harm", i64::from(harm));
-        game.check_outcome();
+        let roller = game.villain_roller();
+        game.roll_card(
+            RollCard::new(
+                AIR,
+                roller,
+                "The air runs out",
+                RollDice::Fixed(turn.min(cards::dice::MAX_DICE)),
+            )
+            .text(
+                "Roll a die for each turn gone; the total is added to the harm done to the buried.",
+            )
+            .total(),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            AIR => {
+                game.change_counter("harm", i64::from(total));
+                game.check_outcome();
+            }
+            HEAL => {
+                game.change_counter("harm", -i64::from(total));
+            }
+            FIND => {
+                if row == 0 {
+                    let here = game.room_of(member);
+                    if here.is_some() && here == self.grave {
+                        Self::found(game);
+                    } else {
+                        game.note_card("Nobody is buried here");
+                    }
+                } else {
+                    game.note_card("You find nothing");
+                }
+            }
+            DUG => {
+                if row == 0 {
+                    game.change_counter("dug", 1);
+                    game.check_outcome();
+                }
+            }
+            BOARD_ROLL => match row {
+                0 => {
+                    Self::found(game);
+                }
+                1 => game.roll_card(
+                    RollCard::new(HEAL, member, "The Board's comfort", RollDice::Fixed(2))
+                        .text("Roll 2 dice; the total is taken off the harm done to the buried.")
+                        .total(),
+                ),
+                _ => game.note_card("The Board says nothing"),
+            },
+            _ => {}
+        }
     }
 
     /// The traitor who wins the Board by force breaks it.
@@ -176,36 +241,42 @@ impl HauntScript for Buried {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             SEARCH => {
                 let Some(here) = game.room_of(member) else {
                     return;
                 };
                 self.searched.push(here);
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3 {
-                    if Some(here) == self.grave {
-                        Self::found(game);
-                    } else {
-                        game.notice("Nobody is buried here");
-                    }
-                }
+                game.roll_card(
+                    RollCard::new(
+                        FIND,
+                        member,
+                        "Search for the grave",
+                        RollDice::Trait(Stat::Knowledge, 0),
+                    )
+                    .text("Knowledge 3+ finds the grave if it is in this room.")
+                    .pass(3, "You search the room", "You find nothing"),
+                );
             }
-            DIG => {
-                if game.trait_roll(member, Stat::Might, 0, rng) >= 4 {
-                    game.change_counter("dug", 1);
-                    game.check_outcome();
-                }
-            }
+            DIG => game.roll_card(
+                RollCard::new(DUG, member, "Dig", RollDice::Trait(Stat::Might, 0))
+                    .text("Might 4+ digs another shovelful.")
+                    .pass(4, "You dig", "You make no headway"),
+            ),
             ASK => {
-                match game.trait_roll(member, Stat::Sanity, 0, rng) {
-                    5 | 6 => {
-                        let healed = game.dice_roll(2, rng);
-                        game.change_counter("harm", -i64::from(healed));
-                    }
-                    7.. => Self::found(game),
-                    _ => game.notice("The Board says nothing"),
-                }
+                game.roll_card(
+                    RollCard::new(
+                        BOARD_ROLL,
+                        member,
+                        "Ask the Spirit Board",
+                        RollDice::Trait(Stat::Sanity, 0),
+                    )
+                    .text("Sanity 7+ shows where the grave is; 5-6 eases the harm by 2 dice.")
+                    .row(7, "The grave is found")
+                    .row(5, "The Board eases the harm")
+                    .row(0, "The Board says nothing"),
+                );
                 game.end_turn_soon();
             }
             _ => {}

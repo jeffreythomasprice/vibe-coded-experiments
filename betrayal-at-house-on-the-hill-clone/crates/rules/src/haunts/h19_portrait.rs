@@ -4,7 +4,7 @@ use data::{Area, DamageKind, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const STORES: [&str; 7] = [
@@ -21,6 +21,9 @@ const PORTRAIT: &str = "portrait";
 const GALLERY: &str = "gallery";
 const RUIN: &str = "destroy_paint";
 const REPAINT: &str = "repaint";
+const GAZE: &str = "portrait:gaze";
+const HARM: &str = "portrait:harm";
+const FRESH: &str = "portrait:repaint";
 
 #[derive(Default)]
 pub(super) struct Portrait {
@@ -37,15 +40,17 @@ impl Portrait {
         }
     }
 
-    fn glance(game: &mut Game, member: usize, rng: &mut fastrand::Rng) {
-        if game.traitor() == Some(member)
-            && game.room_id_of(member) == GALLERY
-            && game.trait_roll(member, Stat::Sanity, 0, rng) < 4
-        {
-            // The portrait cannot take this for them.
-            let harm = i32::try_from(game.dice_roll(1, rng)).unwrap_or(0);
-            game.party[member].stats.get_mut(Stat::Sanity).adjust(-harm);
-            game.bury();
+    fn glance(game: &mut Game, member: usize) {
+        if game.traitor() == Some(member) && game.room_id_of(member) == GALLERY {
+            let card = RollCard::new(
+                GAZE,
+                member,
+                "The portrait's gaze",
+                RollDice::Trait(Stat::Sanity, 0),
+            )
+            .text("Roll Sanity: less than 4 and the portrait takes it out of you")
+            .pass(4, "You look away", "The portrait takes its toll");
+            game.roll_card(card);
         }
     }
 }
@@ -110,13 +115,19 @@ impl HauntScript for Portrait {
         member: usize,
         _area: Area,
         _pos: Pos,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
-        Self::glance(game, member, rng);
+        Self::glance(game, member);
     }
 
-    fn turn_start(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
-        Self::glance(game, member, rng);
+    fn turn_start(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        _role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
+        Self::glance(game, member);
     }
 
     /// Only the Amulet gets past the portrait.
@@ -152,7 +163,37 @@ impl HauntScript for Portrait {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            GAZE if row == 1 => {
+                // The portrait cannot take this for them.
+                let card = RollCard::new(HARM, member, "The portrait's toll", RollDice::Fixed(1))
+                    .text("Roll 1 die: that much Sanity is lost")
+                    .total();
+                game.roll_card_first(card);
+            }
+            HARM => {
+                let harm = i32::try_from(total).unwrap_or(0);
+                game.party[member].stats.get_mut(Stat::Sanity).adjust(-harm);
+                game.bury();
+            }
+            FRESH if row == 0 && game.take_item(member, PAINT) => {
+                game.change_counter("painted", 1);
+                game.check_outcome();
+            }
+            _ => {}
+        }
+    }
+
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             RUIN => {
                 if game.take_item(member, PAINT) {
@@ -162,12 +203,15 @@ impl HauntScript for Portrait {
                 }
             }
             REPAINT => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 4
-                    && game.take_item(member, PAINT)
-                {
-                    game.change_counter("painted", 1);
-                    game.check_outcome();
-                }
+                let card = RollCard::new(
+                    FRESH,
+                    member,
+                    "Repaint the portrait",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("Roll Knowledge: 4 or more repaints it with a can of paint")
+                .pass(4, "The portrait is repainted", "The paint goes wrong");
+                game.roll_card(card);
             }
             _ => {}
         }

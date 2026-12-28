@@ -2,8 +2,25 @@
 
 mod common;
 
+use cards::{Answer, Step};
 use common::{Table, TestResult, table};
 use data::{DamageKind, Stat};
+
+/// Rolls and puts away the cards that are open, leaving any question asked.
+fn put_cards_away(t: &mut Table) {
+    for _ in 0..60 {
+        let (game, rng) = (&mut t.game, &mut t.rng);
+        let Some(card) = &game.card else {
+            return;
+        };
+        match card.resolution.step().clone() {
+            Step::Roll { .. } => game.answer(Answer::Roll, rng),
+            Step::Done => game.dismiss(rng),
+            Step::Split { amount, .. } => game.answer(Answer::Split(amount / 2), rng),
+            _ => game.answer(Answer::Nowhere, rng),
+        }
+    }
+}
 
 /// Plays on from the end of the member's turn without answering anything.
 fn pass(t: &mut Table, member: usize) {
@@ -75,6 +92,7 @@ fn the_mummy_must_attack_and_may_slip_through_a_passage() -> TestResult {
     let at = t.game.room_of(hero).ok_or("no room")?;
     t.game.move_monster(mummy, at);
     to_monsters(&mut t);
+    put_cards_away(&mut t);
     let ask = t.game.asking().ok_or("nothing asked")?;
     assert!(ask.options.iter().any(|each| each.starts_with("Attack ")));
     assert!(!ask.options.iter().any(|each| each.starts_with("Done")));
@@ -86,8 +104,44 @@ fn the_mummy_must_attack_and_may_slip_through_a_passage() -> TestResult {
     let away = t.game.house.find("entrance_hall").ok_or("no hall")?;
     t.game.move_monster(mummy, away);
     to_monsters(&mut t);
+    put_cards_away(&mut t);
     let rooms = t.game.asking().ok_or("no second turn")?.rooms.len();
     assert_eq!(rooms, t.game.open_rooms().len() - 1);
+    Ok(())
+}
+
+#[test]
+fn a_monsters_moves_are_rolled_for_on_a_card_before_it_is_moved() -> TestResult {
+    let mut t = table(1, 3, &["library", "chapel"])?;
+    t.game.manual_monsters = true;
+    let hero = t.hero(0)?;
+    t.stand(hero, "library")?;
+    let mummy = t.game.living_monsters("mummy")[0];
+    let away = t.game.house.find("entrance_hall").ok_or("no hall")?;
+    t.game.move_monster(mummy, away);
+    to_monsters(&mut t);
+    let card = t.game.card.as_ref().ok_or("no roll card for the monster")?;
+    assert_eq!(card.resolution.face().name, "Monster moves");
+    assert!(matches!(card.resolution.step(), Step::Roll { .. }));
+    assert!(
+        t.game.asking().is_none(),
+        "nothing is asked before it is rolled"
+    );
+    assert!(t.game.current_monster().is_none());
+    t.game.take_events();
+    t.game.answer(Answer::Roll, &mut t.rng);
+    assert!(
+        t.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, rules::game::Event::Thrown(_))),
+        "the dice are thrown on the card"
+    );
+    put_cards_away(&mut t);
+    let (token, left) = t.game.current_monster().ok_or("the monster is not moved")?;
+    assert_eq!(token, mummy);
+    assert!(left >= 1);
+    assert!(t.game.asking().is_some(), "now its player is asked");
     Ok(())
 }
 
@@ -125,6 +179,11 @@ fn the_traitor_chooses_where_the_banshee_goes() -> TestResult {
     let traitor = t.traitor()?;
     for _ in 0..20 {
         pass(&mut t, traitor);
+        if t.game.asking().is_some_and(|ask| ask.key == "banshee_go") {
+            assert_eq!(t.game.asking().map(|ask| ask.chooser), Some(traitor));
+            return Ok(());
+        }
+        put_cards_away(&mut t);
         if t.game.asking().is_some_and(|ask| ask.key == "banshee_go") {
             assert_eq!(t.game.asking().map(|ask| ask.chooser), Some(traitor));
             return Ok(());
@@ -229,6 +288,7 @@ fn items_can_be_thrown_to_the_dragons_fire() -> TestResult {
         let at = t.game.room_of(hero).ok_or("no room")?;
         t.game.move_monster(dragon, at);
         pass(&mut t, traitor);
+        put_cards_away(&mut t);
         if t.game
             .asking()
             .is_some_and(|ask| ask.key.starts_with("burn:"))

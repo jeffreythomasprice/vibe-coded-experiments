@@ -4,7 +4,7 @@ use data::{Area, DamageKind, Stat};
 use house::Pos;
 
 use super::{door, heroes_win, ruin, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The roll that opens the front door.
@@ -16,6 +16,10 @@ const FLEE: &str = "slip_out";
 const BURN: &str = "burn";
 const DRIVE: &str = "drive";
 const BLOWN: &str = "blown";
+const MOVES: &str = "moves";
+const HEATING: &str = "heating";
+const PULL_THEIRS: &str = "pull_theirs:";
+const PULL_OURS: &str = "pull_ours:";
 /// Where the traitor can reach those outside from.
 const OPENINGS: [&str; 12] = [
     "entrance_hall",
@@ -48,6 +52,8 @@ pub(super) struct United {
     rolled: u32,
     /// How far the Ring's bearer may drive the traitor, and who the bearer is.
     drive: Option<(usize, u32)>,
+    /// A pull in progress: the hero pulled, and what the escaped rolled against it.
+    pulling: Option<(usize, u32)>,
 }
 
 impl United {
@@ -117,13 +123,25 @@ impl HauntScript for United {
         self.begun = true;
     }
 
-    fn turn_start(&mut self, game: &mut Game, _member: usize, role: Role, rng: &mut fastrand::Rng) {
+    fn turn_start(
+        &mut self,
+        game: &mut Game,
+        _member: usize,
+        role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
         self.spent = false;
         if role == Role::Traitor {
             let speed = (game.party.len() + 1)
                 .saturating_sub(usize::try_from(game.counter("absorbed")).unwrap_or(0));
             let dice = u32::try_from(speed).unwrap_or(1).min(cards::dice::MAX_DICE);
-            self.rolled = game.dice_roll(dice, rng).max(1);
+            // Until the dice are rolled, the one move.
+            self.rolled = 1;
+            game.roll_card(
+                RollCard::new(MOVES, _member, "The monster's speed", RollDice::Fixed(dice))
+                    .text("The total is how many rooms the monster can move this turn.")
+                    .total(),
+            );
         }
     }
 
@@ -304,12 +322,16 @@ impl HauntScript for United {
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         if id == HEAT {
-            if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 5 {
-                self.stoker = Some(member);
-                self.fuse = 1;
-                game.set_counter("furnace", 1);
-                game.notice("The furnace begins to overheat");
-            }
+            game.roll_card(
+                RollCard::new(
+                    HEATING,
+                    member,
+                    "Overheat the furnace",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("A roll of 5+ sets the furnace to blow.")
+                .pass(5, "The furnace begins to overheat", "Nothing comes of it"),
+            );
         } else if let Some(hero) = id.strip_prefix(PULL).and_then(|s| s.parse::<usize>().ok()) {
             let outside = game.escaped();
             let might = outside
@@ -317,18 +339,80 @@ impl HauntScript for United {
                 .filter_map(|&each| game.party[each].stats.get(Stat::Might).value())
                 .max()
                 .unwrap_or(1);
-            let theirs = game.dice_roll(might, rng) + outside.len().saturating_sub(1) as u32;
-            if game.trait_roll(member, Stat::Might, 0, rng) > theirs {
-                if let Some(at) = game.room_of(member) {
-                    game.unescape(hero, at, rng);
-                }
-            } else {
-                self.spent = true;
-            }
+            let name = game.name_of(hero);
+            let bonus = outside.len().saturating_sub(1);
+            game.roll_card(
+                RollCard::new(
+                    format!("{PULL_THEIRS}{hero}:{bonus}"),
+                    member,
+                    "Those outside hold on",
+                    RollDice::Fixed(might),
+                )
+                .text(format!(
+                    "Those outside resist with their best Might, and 1 more for each other hero out there ({bonus}). The monster then rolls Might to pull {name} back."
+                ))
+                .total(),
+            );
         } else if id == FLEE {
             game.finish(traitor_wins("the monster gets out into the world"));
         } else {
             door::step(game, id, member, DOOR, rng);
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if door::rolled(game, key, row, member) {
+            return;
+        }
+        if key == MOVES {
+            self.rolled = total.max(1);
+        } else if key == HEATING {
+            if row == 0 {
+                self.stoker = Some(member);
+                self.fuse = 1;
+                game.set_counter("furnace", 1);
+            }
+        } else if let Some(rest) = key.strip_prefix(PULL_THEIRS) {
+            let mut parts = rest.split(':').map(|part| part.parse::<u32>().ok());
+            if let (Some(Some(hero)), Some(Some(bonus))) = (parts.next(), parts.next()) {
+                let theirs = total + bonus;
+                self.pulling = Some((hero as usize, theirs));
+                game.roll_card(
+                    RollCard::new(
+                        format!("{PULL_OURS}{hero}"),
+                        member,
+                        "Pull them back",
+                        RollDice::Trait(Stat::Might, 0),
+                    )
+                    .text(format!(
+                        "Your Might must beat {theirs} to pull them back in."
+                    ))
+                    .pass(
+                        theirs + 1,
+                        "You haul them back in",
+                        "They keep their hold",
+                    ),
+                );
+            }
+        } else if key.starts_with(PULL_OURS) {
+            let Some((hero, _)) = self.pulling.take() else {
+                return;
+            };
+            if row == 0 {
+                if let Some(at) = game.room_of(member) {
+                    game.unescape(hero, at, _rng);
+                }
+            } else {
+                self.spent = true;
+            }
         }
     }
 

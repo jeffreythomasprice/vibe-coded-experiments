@@ -13,10 +13,10 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::web::WindowAttributesExtWebSys;
 use winit::window::{Window, WindowId};
 
-use crate::demo::Demo;
 use crate::gfx::{DrawList, LoadedBundle, Renderer, RendererError, Scene};
 use crate::loader::{LoadError, load_bundle};
 use crate::map::Key;
+use crate::stage::Stage;
 
 const CANVAS_ID: &str = "canvas";
 /// The small bundle with what the loading screen needs.
@@ -51,6 +51,8 @@ struct Options {
     force_gl: bool,
     /// `?delay=ms`: hold back the main bundle, to look at the loading screen.
     delay_ms: i32,
+    /// `?haunt=N`, on a debug build: start with haunt N under way.
+    haunt: Option<u32>,
 }
 
 impl Options {
@@ -64,6 +66,9 @@ impl Options {
                 options.force_gl = true;
             } else if let Some(delay) = part.strip_prefix("delay=") {
                 options.delay_ms = delay.parse().unwrap_or_default();
+            } else if let Some(number) = part.strip_prefix("haunt=") {
+                options.haunt = number.parse().ok();
+                crate::set_debug_haunt(options.haunt);
             }
         }
         options
@@ -123,7 +128,7 @@ fn suppress_context_menu(canvas: &web_sys::HtmlCanvasElement) {
 
 struct Graphics {
     renderer: Renderer,
-    demo: Demo,
+    stage: Stage,
     /// When the last frame was drawn, in seconds.
     last_frame: f32,
 }
@@ -134,14 +139,14 @@ impl Graphics {
         let time = now();
         let viewport = self.renderer.viewport();
         let dt = (time - self.last_frame).min(MAX_STEP);
-        self.demo.update(dt, viewport, self.renderer.sprites_mut());
+        self.stage.update(dt, viewport, self.renderer.sprites_mut());
         self.last_frame = time;
 
         let mut world = DrawList::new(self.renderer.sprites());
         let mut ui = DrawList::new(self.renderer.sprites());
-        self.demo.draw(&mut world, &mut ui, viewport, time);
+        self.stage.draw(&mut world, &mut ui, viewport, time);
         let (world, ui) = (world.finish(), ui.finish());
-        let (world_camera, ui_camera) = self.demo.cameras(viewport);
+        let (world_camera, ui_camera) = self.stage.cameras(viewport);
         self.renderer.render(&[
             Scene {
                 quads: &world,
@@ -225,23 +230,24 @@ impl App {
             } => {
                 if let Some(key) = key(code) {
                     let pressed = state == ElementState::Pressed;
-                    graphics.demo.key(key, pressed, repeat, viewport);
+                    let table = graphics.renderer.sprites_mut();
+                    graphics.stage.key(table, key, pressed, repeat, viewport);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let at = vec2(position.x as f32, position.y as f32);
-                graphics.demo.cursor_moved(Some(at), viewport);
+                graphics.stage.cursor_moved(Some(at), viewport);
             }
-            WindowEvent::CursorLeft { .. } => graphics.demo.cursor_moved(None, viewport),
+            WindowEvent::CursorLeft { .. } => graphics.stage.cursor_moved(None, viewport),
             WindowEvent::MouseInput { state, button, .. } => match (button, state) {
                 (MouseButton::Left, ElementState::Pressed) => {
                     let table = graphics.renderer.sprites_mut();
-                    graphics.demo.click(table, viewport);
+                    graphics.stage.click(table, viewport);
                 }
-                (MouseButton::Left, ElementState::Released) => graphics.demo.release(),
+                (MouseButton::Left, ElementState::Released) => graphics.stage.release(),
                 (MouseButton::Right, state) => {
                     let pressed = state == ElementState::Pressed;
-                    graphics.demo.set_dragging(pressed, viewport);
+                    graphics.stage.set_dragging(pressed, viewport);
                 }
                 _ => {}
             },
@@ -250,9 +256,9 @@ impl App {
                     MouseScrollDelta::LineDelta(_, lines) => lines,
                     MouseScrollDelta::PixelDelta(pixels) => (pixels.y / PIXELS_PER_NOTCH) as f32,
                 };
-                graphics.demo.wheel(notches, viewport);
+                graphics.stage.wheel(notches, viewport);
             }
-            WindowEvent::Focused(false) => graphics.demo.release_all(),
+            WindowEvent::Focused(false) => graphics.stage.release_all(),
             _ => {}
         }
     }
@@ -278,7 +284,7 @@ impl App {
         }
         tracing::info!(name, "bundle ready");
         if name == MAIN_BUNDLE {
-            graphics.demo.start(graphics.renderer.sprites_mut());
+            graphics.stage.main_loaded();
         }
     }
 }
@@ -326,8 +332,8 @@ impl ApplicationHandler<UserEvent> for App {
                     window.request_redraw();
                 }
                 let seed = (js_sys::Math::random() * u64::MAX as f64) as u64;
-                let demo = match Demo::new(renderer.sprites_mut(), seed) {
-                    Ok(demo) => demo,
+                let stage = match Stage::new(renderer.sprites_mut(), seed) {
+                    Ok(stage) => stage,
                     Err(error) => {
                         tracing::error!(%error, "bad game data");
                         event_loop.exit();
@@ -336,7 +342,7 @@ impl ApplicationHandler<UserEvent> for App {
                 };
                 self.graphics = Some(Graphics {
                     renderer,
-                    demo,
+                    stage,
                     last_frame: now(),
                 });
                 self.load(BOOT_BUNDLE, 0);

@@ -198,16 +198,25 @@ impl Game {
         if let Some(checkpoint) = walk.checkpoints.front().cloned() {
             if here == Some(checkpoint.cell) && idle {
                 if let Some((stat, needed)) = checkpoint.stairs {
-                    if self.trait_roll(active, stat, 0, rng) >= needed {
-                        walk.checkpoints.pop_front();
-                        self.walk = Some(walk);
-                        self.step_walk(rng);
-                    } else {
-                        self.notice("They cannot manage the stairs");
-                        self.end_turn_soon();
-                        self.refresh_reach();
-                        self.advance(rng);
-                    }
+                    // The roll is made on a card; the walk goes on, or is given up, when
+                    // it has come out.
+                    walk.waiting = true;
+                    self.walk = Some(walk);
+                    self.roll_card_first(
+                        super::RollCard::new(
+                            format!("{}stairs", super::ENGINE),
+                            active,
+                            "The stairs",
+                            super::RollDice::Trait(stat, 0),
+                        )
+                        .text(format!("A roll of {needed}+ gets you up or down them."))
+                        .pass(
+                            needed,
+                            "You manage the stairs",
+                            "You cannot manage the stairs",
+                        ),
+                    );
+                    self.advance(rng);
                     return;
                 }
                 let sources = self.leaving_sources(

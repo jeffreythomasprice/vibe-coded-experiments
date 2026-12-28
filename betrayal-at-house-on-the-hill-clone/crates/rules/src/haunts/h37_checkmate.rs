@@ -4,7 +4,7 @@ use data::{Area, Stat};
 use house::Pos;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{Game, HauntOption, HauntScript};
+use crate::game::{Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The rooms that hold Holy Seals.
@@ -20,26 +20,22 @@ const BREAK: &str = "break_seal";
 const SEAT: &str = "death_sits_with";
 /// What Death rolls before any seal is broken.
 const SKILL: u32 = 8;
+const DEATH: &str = "checkmate:death:";
+const REDO: &str = "checkmate:redo:";
+const HERO: &str = "checkmate:hero:";
+const SEAL_ROLL: &str = "checkmate:seal";
 
 #[derive(Default)]
 pub(super) struct Checkmate {
     /// The heroes the traitor may put Death with.
     seats: Vec<usize>,
+    /// Death's total so far, by token, while the game is played.
+    theirs: Vec<(u32, u32)>,
 }
 
 impl Checkmate {
-    /// Death's dice, rerolling the blank ones once.
-    fn cheat(dice: u32, rng: &mut fastrand::Rng) -> u32 {
-        let mut faces = cards::dice::roll(dice, rng);
-        for face in &mut faces {
-            if *face == 0 {
-                *face = cards::dice::roll(1, rng)[0];
-            }
-        }
-        cards::dice::total(&faces)
-    }
-
-    fn play(game: &mut Game, death: u32, rng: &mut fastrand::Rng) {
+    /// Death sits down to play: its roll first, then the hero's.
+    fn play(&mut self, game: &mut Game, death: u32) {
         let at = game.monster_room(death);
         let player = game
             .heroes()
@@ -53,10 +49,47 @@ impl Checkmate {
         let weight = if game.party.len() <= 4 { 2 } else { 1 };
         let broken = u32::try_from(game.counter("broken")).unwrap_or(0);
         let dice = SKILL.saturating_sub(broken * weight).max(1);
-        let theirs = Self::cheat(dice, rng);
+        let roller = game.villain_roller();
+        self.theirs.retain(|each| each.0 != death);
+        self.theirs.push((death, 0));
+        game.roll_card(
+            RollCard::new(
+                format!("{DEATH}{death}:{player}"),
+                roller,
+                "Death's moves",
+                RollDice::Fixed(dice),
+            )
+            .text(format!(
+                "Death rolls {dice} dice against {}; blank dice are rolled again.",
+                game.name_of(player)
+            ))
+            .total(),
+        );
+    }
+
+    /// The hero's side of the game, once Death's dice are done.
+    fn answer(&mut self, game: &mut Game, death: u32, player: usize) {
         let book = i32::from(game.held(player, "book") > 0);
-        let mine = game.trait_roll(player, Stat::Knowledge, book, rng);
-        game.notice(format!("Death rolls {theirs} against {mine}"));
+        game.roll_card(
+            RollCard::new(
+                format!("{HERO}{death}:{player}"),
+                player,
+                "Play Death at chess",
+                RollDice::Trait(Stat::Knowledge, book),
+            )
+            .text("Beat Death's total to win; fall short and the heroes suffer.")
+            .total(),
+        );
+    }
+
+    fn scored(&mut self, game: &mut Game, death: u32, mine: u32) {
+        let theirs = self
+            .theirs
+            .iter()
+            .find(|each| each.0 == death)
+            .map_or(0, |each| each.1);
+        self.theirs.retain(|each| each.0 != death);
+        game.note_card(format!("Death rolls {theirs} against {mine}"));
         if mine > theirs {
             game.finish(heroes_win("checkmate"));
             return;
@@ -126,8 +159,64 @@ impl HauntScript for Checkmate {
         }
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        Self::play(game, token, rng);
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.play(game, token);
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let numbers = |rest: &str| {
+            let mut parts = rest.split(':').map(|part| part.parse::<u32>().ok());
+            (parts.next().flatten(), parts.next().flatten())
+        };
+        if let Some(rest) = key.strip_prefix(DEATH) {
+            let (Some(death), Some(player)) = numbers(rest) else {
+                return;
+            };
+            let blanks = game
+                .card
+                .as_ref()
+                .and_then(|card| card.resolution.rolled())
+                .map_or(0, |rolled| {
+                    rolled.faces.iter().filter(|&&face| face == 0).count()
+                });
+            if let Some(each) = self.theirs.iter_mut().find(|each| each.0 == death) {
+                each.1 = total;
+            }
+            if blanks > 0 {
+                let roller = game.villain_roller();
+                game.roll_card(
+                    RollCard::new(
+                        format!("{REDO}{death}"),
+                        roller,
+                        "Death cheats",
+                        RollDice::Fixed(u32::try_from(blanks).unwrap_or(1)),
+                    )
+                    .text("Death rolls its blank dice again; the total is added.")
+                    .total(),
+                );
+            }
+            self.answer(game, death, player as usize);
+        } else if let Some(rest) = key.strip_prefix(REDO) {
+            if let (Some(death), _) = numbers(rest)
+                && let Some(each) = self.theirs.iter_mut().find(|each| each.0 == death)
+            {
+                each.1 += total;
+            }
+        } else if let Some(rest) = key.strip_prefix(HERO) {
+            if let (Some(death), _) = numbers(rest) {
+                self.scored(game, death, total);
+            }
+        } else if key == SEAL_ROLL && row == 0 && game.take_item(member, SEAL) {
+            game.change_counter("broken", 1);
+        }
     }
 
     /// The traitor may not come near the board.
@@ -147,12 +236,18 @@ impl HauntScript for Checkmate {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
-        if id == BREAK
-            && game.trait_roll(member, Stat::Sanity, 0, rng) >= 4
-            && game.take_item(member, SEAL)
-        {
-            game.change_counter("broken", 1);
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
+        if id == BREAK {
+            game.roll_card(
+                RollCard::new(
+                    SEAL_ROLL,
+                    member,
+                    "Break a Holy Seal",
+                    RollDice::Trait(Stat::Sanity, 0),
+                )
+                .text("Sanity 4+ breaks the seal, weakening Death.")
+                .pass(4, "The seal breaks", "The seal holds"),
+            );
         }
     }
 }

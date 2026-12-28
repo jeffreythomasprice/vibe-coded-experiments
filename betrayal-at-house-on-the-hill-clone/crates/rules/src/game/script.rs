@@ -31,20 +31,28 @@ impl Outcome {
         }
     }
 
-    /// The line to show: `Every hero is dead: the traitor wins.`
-    pub fn text(&self) -> String {
-        let side = match (&self.names[..], self.winners) {
+    /// Who won: `the heroes win`.
+    pub fn side(&self) -> String {
+        match (&self.names[..], self.winners) {
             ([], Winner::Heroes) => "the heroes win".to_owned(),
             ([], Winner::Traitor) => "the traitor wins".to_owned(),
             ([one], _) => format!("{one} wins"),
             (names, _) => format!("{} win", names.join(" and ")),
-        };
+        }
+    }
+
+    /// Why it ended, as a sentence start: `Every hero is dead`.
+    pub fn reason(&self) -> String {
         let mut reason = self.reason.chars();
-        let reason: String = reason
+        reason
             .next()
             .map(|first| first.to_uppercase().chain(reason).collect())
-            .unwrap_or_default();
-        format!("{reason}: {side}.")
+            .unwrap_or_default()
+    }
+
+    /// The line to show: `Every hero is dead: the traitor wins.`
+    pub fn text(&self) -> String {
+        format!("{}: {}.", self.reason(), self.side())
     }
 }
 
@@ -255,6 +263,18 @@ pub trait HauntScript {
         _game: &mut Game,
         _key: &str,
         _option: usize,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+    }
+    /// A roll put with [`Game::roll_card`] came out: `row` is the row of the chart that
+    /// came up and `total` what was rolled. Keys that are not the script's are ignored.
+    fn rolled(
+        &mut self,
+        _game: &mut Game,
+        _key: &str,
+        _row: usize,
+        _total: u32,
         _member: usize,
         _rng: &mut fastrand::Rng,
     ) {

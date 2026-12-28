@@ -4,13 +4,14 @@ use data::{Area, CardKind, Stat};
 use house::Pos;
 
 use super::{Room, door, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The roll that opens the front door.
 const DOOR: u32 = 6;
 const DEFUSE: &str = "defuse";
 const HIDE: &str = "hide_phantom";
+const BLAST: &str = "bomb_blast";
 
 #[derive(Default)]
 pub(super) struct Phantom {
@@ -23,6 +24,16 @@ pub(super) struct Phantom {
 }
 
 impl Phantom {
+    /// What the bomb's dice must come to for the house to blow up.
+    fn needed(game: &Game) -> u32 {
+        match game.party.len() {
+            ..=3 => 8,
+            4 => 7,
+            5 => 6,
+            _ => 5,
+        }
+    }
+
     fn abroad(game: &Game) -> Option<u32> {
         game.living_monsters("phantom").first().copied()
     }
@@ -190,17 +201,40 @@ impl HauntScript for Phantom {
         _from: i64,
         to: i64,
         _events: &[usize],
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
-        let needed = match game.party.len() {
-            ..=3 => 8,
-            4 => 7,
-            5 => 6,
-            _ => 5,
-        };
+        let needed = Self::needed(game);
         let dice = u32::try_from(to).unwrap_or(0).min(cards::dice::MAX_DICE);
-        if game.dice_roll(dice, rng) >= needed {
-            game.finish(traitor_wins("the house blows up"));
+        if dice == 0 {
+            return;
+        }
+        let member = game.villain_roller();
+        game.roll_card(
+            RollCard::new(BLAST, member, "The bomb ticks", RollDice::Fixed(dice))
+                .text(format!(
+                    "The traitor rolls one die for each step of the countdown. A total of {needed}+ and the house blows up."
+                ))
+                .pass(needed, "The house blows up", "The bomb ticks on"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            BLAST if row == 0 => game.finish(traitor_wins("the house blows up")),
+            DEFUSE if row == 0 => {
+                game.finish(heroes_win("the Girl is saved and the bomb defused"));
+            }
+            _ => {
+                door::rolled(game, key, row, member);
+            }
         }
     }
 
@@ -218,9 +252,16 @@ impl HauntScript for Phantom {
 
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         if id == DEFUSE {
-            if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 7 {
-                game.finish(heroes_win("the Girl is saved and the bomb defused"));
-            }
+            game.roll_card(
+                RollCard::new(
+                    DEFUSE,
+                    member,
+                    "Defuse the bomb",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("A roll of 7+ defuses the bomb and saves the Girl.")
+                .pass(7, "The bomb is defused", "The bomb ticks on"),
+            );
             return;
         }
         let with_girl = game.held(member, "girl") > 0;

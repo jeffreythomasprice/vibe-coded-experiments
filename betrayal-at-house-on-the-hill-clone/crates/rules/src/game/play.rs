@@ -22,7 +22,7 @@ impl Game {
     }
 
     pub(super) fn open(&mut self, source: Source, rng: &mut fastrand::Rng) {
-        let (face, member, origin) = match source {
+        let (mut face, mut member, origin) = match source {
             Source::Draw { kind, member, room } => {
                 if self.effects_of(member).no_draw || self.haunt_before_draw(member, kind, rng) {
                     return;
@@ -45,7 +45,16 @@ impl Game {
                 origin,
             } => (*face, member, origin),
         };
+        // Someone who died since a roll was put to them is replaced: what waits on the
+        // roll would wait for good.
+        if self.party.get(member).is_none_or(|member| member.dead)
+            && super::rolls::is_roll_card(&face)
+        {
+            member = self.villain_roller();
+            face.aidless = true;
+        }
         if self.party.get(member).is_none_or(|member| member.dead) {
+            tracing::warn!(card = %face.name, member, "a card for someone dead is dropped");
             if let Origin::Card(id) = &origin {
                 self.decks.discard(id);
             }
@@ -73,6 +82,11 @@ impl Game {
                 mods: &mods,
             },
             rng,
+        );
+        tracing::info!(
+            name = self.party.get(member).map(|member| member.name.as_str()),
+            card = %resolution.face().name,
+            "card opened"
         );
         self.card = Some(OpenCard {
             resolution,
@@ -464,11 +478,16 @@ impl Game {
                 stat,
                 adjacent,
                 outcomes,
-            } => self.area_roll(member, stat, adjacent, outcomes, rng),
-            CommandKind::Script(id) => match id.strip_prefix(super::actions::ROLLED) {
-                Some(rest) => self.action_rolled(rest, member, rng),
-                None => self.card_script(&id, member, rng),
-            },
+            } => self.area_roll(member, stat, adjacent, outcomes),
+            CommandKind::Script(id) => {
+                if let Some(rest) = id.strip_prefix(super::actions::ROLLED) {
+                    self.action_rolled(rest, member, rng);
+                } else if let Some(rest) = id.strip_prefix(super::rolls::ROLLED) {
+                    self.script_rolled(rest, member, rng);
+                } else {
+                    self.card_script(&id, member, rng);
+                }
+            }
             CommandKind::StopMoving => {
                 if member == self.active {
                     self.stop_moving();
@@ -588,8 +607,13 @@ impl Game {
             member.conditions.clear();
             self.leave_belongings(index);
             self.turn_over |= index == self.active;
+            // What they were to draw is lost with them; a roll that something waits on is
+            // made by someone else, as `open` sees to.
             self.queue.retain(|source| match source {
-                Source::Draw { member, .. } | Source::Face { member, .. } => *member != index,
+                Source::Draw { member, .. } => *member != index,
+                Source::Face { member, face, .. } => {
+                    *member != index || super::rolls::is_roll_card(face)
+                }
             });
         }
         // Said on the card, and after it is put away, on the status line.
@@ -669,6 +693,11 @@ impl Game {
         let Some((resolution, commands)) = opened else {
             return;
         };
+        tracing::info!(
+            name = self.party.get(member).map(|member| member.name.as_str()),
+            card = %resolution.face().name,
+            "card opened"
+        );
         self.using = Some(serial);
         self.card = Some(OpenCard {
             resolution,

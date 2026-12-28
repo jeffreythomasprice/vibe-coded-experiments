@@ -173,6 +173,7 @@ impl Record {
                 | Event::RoomsChanged(_)
                 | Event::FallingDrawn { .. }
                 | Event::ItemUsed
+                | Event::Shown { .. }
                 | Event::MonstersChanged => {}
             }
         }

@@ -5,8 +5,9 @@
 #   cargo run --profile simulate -p simulate -- scenarios/mummy.toml --seed 3
 name = "The Mummy Walks, with the studies in play"
 
-# Seeds `seed` to `seed + seeds - 1` are played, each a different game.
-seed = 1
+# Seeds `seed` to `seed + seeds - 1` are played, each a different game. The bride is taken
+# in about one game in fifty, so these are seeds in which it is.
+seed = 144
 seeds = 40
 # A game still going after this many moves of the haunt is given up on.
 max_moves = 2000

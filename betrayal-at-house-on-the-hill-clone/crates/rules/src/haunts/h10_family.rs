@@ -3,11 +3,12 @@
 use data::{CardKind, Stat};
 
 use super::{Room, heroes_win};
-use crate::game::{DefeatResult, Game, HauntScript, Hit, Outcome};
+use crate::game::{DefeatResult, Game, HauntScript, Hit, Outcome, RollCard, RollDice};
 use crate::monsters::Mover;
 
 /// The rooms that mattered to the Zombies in life.
 const ZOMBIE: &str = "place_zombie";
+const REST: &str = "zombie_rest:";
 const DEAR: [&str; 6] = [
     "master_bedroom",
     "chapel",
@@ -89,7 +90,7 @@ impl Family {
     }
 
     /// The Zombie tries not to stay where it remembers.
-    fn linger(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn linger(&mut self, game: &mut Game, token: u32) {
         if !Self::zombies(game).contains(&token) {
             return;
         }
@@ -100,11 +101,29 @@ impl Family {
             .monsters
             .iter()
             .any(|each| each.monster.token == token && each.kind.mover != Mover::Nobody);
-        if !free
-            || self.taken.contains(&at)
-            || !DEAR.contains(&game.room_name(at.0, at.1).as_str())
-            || game.dice_roll(3, rng) >= 4
+        if !free || self.taken.contains(&at) || !DEAR.contains(&game.room_name(at.0, at.1).as_str())
         {
+            return;
+        }
+        let member = game.villain_roller();
+        game.roll_card(
+            RollCard::new(
+                format!("{REST}{token}"),
+                member,
+                "The Zombie lingers",
+                RollDice::Fixed(3),
+            )
+            .text("A total of 4+ and it moves on. Less, and it stays where it remembers, at peace.")
+            .pass(4, "The Zombie moves on", "The Zombie stays"),
+        );
+    }
+
+    /// The Zombie's roll to move on came out: it stays, or goes on.
+    fn rested(&mut self, game: &mut Game, token: u32) {
+        let Some(at) = game.monster_room(token) else {
+            return;
+        };
+        if self.taken.contains(&at) || !Self::zombies(game).contains(&token) {
             return;
         }
         self.taken.push(at);
@@ -119,6 +138,24 @@ impl Family {
 }
 
 impl HauntScript for Family {
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if row != 0
+            && let Some(token) = key
+                .strip_prefix(REST)
+                .and_then(|part| part.parse::<u32>().ok())
+        {
+            self.rested(game, token);
+        }
+    }
+
     fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
         if let Some(traitor) = game.traitor() {
             let at = game.room_of(traitor);
@@ -178,13 +215,13 @@ impl HauntScript for Family {
         self.ask_next(game);
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
         self.pursued = None;
-        self.linger(game, token, rng);
+        self.linger(game, token);
     }
 
-    fn monster_moved(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        self.linger(game, token, rng);
+    fn monster_moved(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        self.linger(game, token);
         if Self::zombies(game).contains(&token)
             && self.pursued.is_none_or(|(each, _)| each != token)
         {

@@ -3,7 +3,7 @@
 use data::Stat;
 
 use super::Room;
-use crate::game::{Foe, Game, HauntOption, HauntScript};
+use crate::game::{Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const BLOB: &str = "blob_token";
@@ -13,6 +13,9 @@ const BALL: &str = "crystal_ball";
 const EXAMINE: &str = "examine_blob";
 const SEARCH: &str = "find_ingredient";
 const THROW: &str = "throw_ingredient";
+const SPREAD: &str = "blob:spread";
+const STUDY: &str = "blob:examine";
+const FOUND: &str = "blob:ingredient";
 const SOURCES: [&str; 12] = [
     "attic",
     "conservatory",
@@ -118,12 +121,45 @@ impl HauntScript for Blob {
         }
     }
 
-    fn round_end(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
+    fn round_end(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
         self.grow(game);
-        if game.dice_roll(1, rng) == 2 {
-            self.grow(game);
-        }
         Self::engulf(game);
+        let card = RollCard::new(
+            SPREAD,
+            game.villain_roller(),
+            "The Blob spreads",
+            RollDice::Fixed(1),
+        )
+        .text("Roll 1 die: on a 2 the Blob spreads a second time")
+        .pass(2, "The Blob spreads again", "It holds");
+        game.roll_card(card);
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        match key {
+            SPREAD if total >= 2 => {
+                self.grow(game);
+                Self::engulf(game);
+            }
+            STUDY if row == 0 => {
+                game.change_counter("study", 1);
+            }
+            FOUND if row == 0 => {
+                if let Some(at) = game.room_of(member) {
+                    game.tokens.entry(at).or_default().push(SPENT.to_owned());
+                    game.grant(member, "ingredient");
+                }
+            }
+            _ => {}
+        }
     }
 
     fn on_enter_room(
@@ -182,20 +218,29 @@ impl HauntScript for Blob {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         match id {
             EXAMINE => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3 {
-                    game.change_counter("study", 1);
-                }
+                let card = RollCard::new(
+                    STUDY,
+                    member,
+                    "Examine the Blob",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("Roll Knowledge: 3 or more learns something of it")
+                .pass(3, "You learn more", "Nothing new");
+                game.roll_card(card);
             }
             SEARCH => {
-                if game.trait_roll(member, Stat::Knowledge, 0, rng) >= 3
-                    && let Some(at) = game.room_of(member)
-                {
-                    game.tokens.entry(at).or_default().push(SPENT.to_owned());
-                    game.grant(member, "ingredient");
-                }
+                let card = RollCard::new(
+                    FOUND,
+                    member,
+                    "Search for an ingredient",
+                    RollDice::Trait(Stat::Knowledge, 0),
+                )
+                .text("Roll Knowledge: 3 or more finds an ingredient")
+                .pass(3, "An ingredient", "Nothing here");
+                game.roll_card(card);
             }
             THROW => {
                 if game.take_item(member, "ingredient") {

@@ -3,7 +3,7 @@
 use data::{Area, Stat};
 
 use super::Room;
-use crate::game::Game;
+use crate::game::{Game, RollCard, RollDice};
 
 /// Rooms joined from one floor to another, which ruin passes along.
 const LINKS: [(&str, &str); 4] = [
@@ -64,36 +64,34 @@ pub(super) fn floor(game: &Game, area: Area) -> Vec<Room> {
         .collect()
 }
 
-/// Ruins the room. With `leap`, those in it roll Speed 4+ to jump clear through a door.
-pub(super) fn ruin(game: &mut Game, at: Room, what: &str, leap: bool, rng: &mut fastrand::Rng) {
+/// Ruins the room. With `leap`, those in it roll Speed 4+ on a card to jump clear through a
+/// door; the room is lost once the last of them has rolled.
+pub(super) fn ruin(game: &mut Game, at: Room, what: &str, leap: bool, _rng: &mut fastrand::Rng) {
     if leap {
-        let ways = game.rooms_beside(at, false);
-        for member in 0..game.party.len() {
-            if game.party[member].dead || game.room_of(member) != Some(at) {
-                continue;
-            }
-            if game.trait_roll(member, Stat::Speed, 0, rng) < 4 {
-                continue;
-            }
-            let open: Vec<Room> = ways
-                .iter()
-                .copied()
-                .filter(|&room| !game.is_closed(room))
-                .collect();
-            // They are clear of the room at once; with a choice they may go further.
-            let Some(&first) = open.first() else {
-                continue;
-            };
-            game.place_explorer(member, first, rng);
-            if open.len() > 1 {
-                game.ask_room(
+        let inside: Vec<usize> = (0..game.party.len())
+            .filter(|&member| !game.party[member].dead && game.room_of(member) == Some(at))
+            .collect();
+        for (place, &member) in inside.iter().enumerate() {
+            let last = u8::from(place + 1 == inside.len());
+            game.roll_card(
+                RollCard::new(
+                    format!(
+                        "{}leap:{member}:{last}:{}:{what}",
+                        crate::game::ENGINE,
+                        crate::game::place_key(at)
+                    ),
                     member,
-                    crate::game::LEAP,
-                    "Which room do you leap into?",
-                    open,
-                    Vec::new(),
-                );
-            }
+                    "Leap clear",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text(format!(
+                    "The room {what}. A roll of 4+ gets you out through a door."
+                ))
+                .pass(4, "You leap clear", "You cannot get out"),
+            );
+        }
+        if !inside.is_empty() {
+            return;
         }
     }
     game.close_room(at, what);

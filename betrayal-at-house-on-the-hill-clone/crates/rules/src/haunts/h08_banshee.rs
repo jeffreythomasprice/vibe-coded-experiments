@@ -6,12 +6,16 @@ use house::Pos;
 use rooms::Side;
 
 use super::{Room, by_distance};
-use crate::game::{Game, HauntScript};
+use crate::game::{Game, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 const GO: &str = "banshee_go";
 const ASIDE: &str = "banshee_aside";
 const FACE: &str = "banshee_face";
+const MOVES: &str = "banshee_moves:";
+const HOW: &str = "banshee_how:";
+const WAIL: &str = "banshee_wail:";
+const HURT: &str = "banshee_hurt:";
 const BELOW: &str = "below_collapsed_room_token";
 const SIDES: [Side; 4] = [Side::North, Side::East, Side::South, Side::West];
 
@@ -95,7 +99,7 @@ impl Banshee {
         ways
     }
 
-    fn wail(game: &mut Game, room: Room, walk: &mut Walk, rng: &mut fastrand::Rng) {
+    fn wail(game: &mut Game, room: Room, walk: &mut Walk) {
         for member in 0..game.party.len() {
             let spared =
                 game.role(member) != Role::Hero && game.held(member, "spirit_board_card") > 0;
@@ -108,21 +112,46 @@ impl Banshee {
                 continue;
             }
             walk.wailed.push(member);
-            let rolled = game.trait_roll(member, Stat::Sanity, 0, rng);
-            let dice = match rolled {
-                6.. => 1,
-                3..6 => 2,
-                _ => 4,
-            };
-            let damage = game.dice_roll(dice, rng);
-            game.damage(member, DamageKind::Mental, damage);
+            game.roll_card(
+                RollCard::new(
+                    format!("{WAIL}{member}"),
+                    member,
+                    "The Banshee wails",
+                    RollDice::Trait(Stat::Sanity, 0),
+                )
+                .text("A high roll drowns out the wail: 6+ and you hear it with 1 die of mental damage, 3-5 with 2 dice, less with 4 dice.")
+                .row(6, "A faint wail (1 die)")
+                .row(3, "A piercing wail (2 dice)")
+                .row(0, "A deafening wail (4 dice)"),
+            );
         }
     }
 
-    fn enter(game: &mut Game, walk: &mut Walk, to: Room, rng: &mut fastrand::Rng) {
+    /// Someone's Sanity roll against the wail is in: the damage dice are rolled next.
+    fn wailed(game: &mut Game, member: usize, row: usize) {
+        let dice = match row {
+            0 => 1,
+            1 => 2,
+            _ => 4,
+        };
+        let roller = game.villain_roller();
+        let name = game.name_of(member);
+        game.roll_card(
+            RollCard::new(
+                format!("{HURT}{member}"),
+                roller,
+                "The wail's damage",
+                RollDice::Fixed(dice),
+            )
+            .text(format!("{name} takes the total as mental damage."))
+            .total(),
+        );
+    }
+
+    fn enter(game: &mut Game, walk: &mut Walk, to: Room) {
         game.move_monster(walk.token, to);
         walk.left = walk.left.saturating_sub(1);
-        Self::wail(game, to, walk, rng);
+        Self::wail(game, to, walk);
     }
 
     /// Goes on until the move is done or the traitor has a choice to make.
@@ -168,7 +197,7 @@ impl Banshee {
                 break;
             };
             walk.heading = Some(side);
-            Self::enter(game, walk, to, rng);
+            Self::enter(game, walk, to);
         }
         self.walk = None;
     }
@@ -188,18 +217,62 @@ impl Banshee {
 }
 
 impl HauntScript for Banshee {
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
-        let left = game.dice_roll(8, rng);
-        let mode = game.dice_roll(2, rng);
-        self.walk = (left > 0).then_some(Walk {
-            token,
-            left,
-            mode,
-            heading: None,
-            asked: None,
-            wailed: Vec::new(),
-        });
-        self.carry_on(game, rng);
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
+        let roller = game.villain_roller();
+        game.roll_card(
+            RollCard::new(
+                format!("{MOVES}{token}"),
+                roller,
+                "The Banshee's move",
+                RollDice::Fixed(8),
+            )
+            .text("The total is how many rooms the Banshee moves.")
+            .total(),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if let Some(token) = key.strip_prefix(MOVES).and_then(|s| s.parse::<u32>().ok()) {
+            if total == 0 {
+                return;
+            }
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{HOW}{token}:{total}"),
+                    roller,
+                    "How it moves",
+                    RollDice::Fixed(2),
+                )
+                .text("The total says how the Banshee moves: 0 it goes anywhere within 8 rooms, 1-3 it is steered by the traitor's player, 4 it flies straight through.")
+                .total(),
+            );
+        } else if let Some(rest) = key.strip_prefix(HOW) {
+            let mut parts = rest.split(':').map(|part| part.parse::<u32>().ok());
+            if let (Some(Some(token)), Some(Some(left))) = (parts.next(), parts.next()) {
+                self.walk = Some(Walk {
+                    token,
+                    left,
+                    mode: total,
+                    heading: None,
+                    asked: None,
+                    wailed: Vec::new(),
+                });
+                self.carry_on(game, rng);
+            }
+        } else if let Some(member) = key.strip_prefix(WAIL).and_then(|s| s.parse::<usize>().ok()) {
+            Self::wailed(game, member, row);
+        } else if let Some(member) = key.strip_prefix(HURT).and_then(|s| s.parse::<usize>().ok()) {
+            game.damage(member, DamageKind::Mental, total);
+        }
     }
 
     fn picked(
@@ -219,7 +292,7 @@ impl HauntScript for Banshee {
         if walk.mode == 0 {
             // It passes through nothing on the way.
             walk.left = 1;
-            Self::enter(game, walk, to, rng);
+            Self::enter(game, walk, to);
         } else {
             walk.heading = side_to(from, to);
             walk.asked = None;
@@ -228,7 +301,7 @@ impl HauntScript for Banshee {
                 walk.asked = Some(to);
                 walk.heading = Some(Side::North);
             }
-            Self::enter(game, walk, to, rng);
+            Self::enter(game, walk, to);
             if aside && walk.left > 0 && walk.mode != 4 {
                 Self::ask_facing(game);
                 return;
@@ -256,7 +329,7 @@ impl HauntScript for Banshee {
                 });
                 if let Some(to) = way {
                     walk.asked = Some(to);
-                    Self::enter(game, walk, to, rng);
+                    Self::enter(game, walk, to);
                     if walk.left > 0 {
                         Self::ask_facing(game);
                         return;

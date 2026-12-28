@@ -4,7 +4,7 @@ use data::{Area, Stat};
 use house::Pos;
 
 use super::{heroes_win, traitor_wins};
-use crate::game::{Game, HauntOption, HauntScript, Outcome};
+use crate::game::{Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const BOAT: &str = "rowboat_item";
@@ -118,16 +118,35 @@ impl HauntScript for Flood {
         actions
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id == BAIL && game.take_item(member, "medallion") {
             game.set_counter("halt", 1);
         } else if id == HOLE {
             game.attacked = true;
-            if game.trait_roll(member, Stat::Might, 0, rng) >= 3
-                && game.change_counter("damage", 1) > HULL
-            {
-                game.finish(traitor_wins("the Rowboat is stove in"));
-            }
+            game.roll_card(
+                RollCard::new(
+                    HOLE,
+                    member,
+                    "Hole the Rowboat",
+                    RollDice::Trait(Stat::Might, 0),
+                )
+                .text("A Might roll of 3+ stoves in the Rowboat a little more.")
+                .pass(3, "The Rowboat is holed", "The Rowboat holds"),
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == HOLE && row == 0 && game.change_counter("damage", 1) > HULL {
+            game.finish(traitor_wins("the Rowboat is stove in"));
         }
     }
 

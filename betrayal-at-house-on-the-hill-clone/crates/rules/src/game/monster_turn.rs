@@ -8,7 +8,7 @@ use data::{Area, Stat};
 use house::Pos;
 
 use super::{Ask, Event, Game};
-use crate::monsters::{self, Mover};
+use crate::monsters::Mover;
 
 /// The key of the questions asked while the monsters are moved.
 const KEY: &str = "monster_turn";
@@ -41,6 +41,22 @@ pub struct MonsterPhase {
     offered: Vec<String>,
     /// A room the current one has found, waiting to hear which way round it goes.
     found: Option<FoundRoom>,
+    /// What to go on with once the roll card that was up is put away.
+    resume: Option<Resume>,
+}
+
+/// Where a monster's turn goes on once a roll made for it has been put away.
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
+enum Resume {
+    /// The movement dice came to this total.
+    Moves { token: u32, total: u32 },
+    /// The Music Box was rolled against: whether it held the monster, and whether that
+    /// was on arriving in a room rather than at the start of its turn.
+    Held {
+        token: u32,
+        held: bool,
+        arrived: bool,
+    },
 }
 
 /// A room drawn for a monster whose player has yet to turn it.
@@ -68,6 +84,12 @@ enum Button {
     Auto,
     Ride,
     Haunt(usize),
+}
+
+impl MonsterPhase {
+    pub(super) fn has_resume(&self) -> bool {
+        self.resume.is_some()
+    }
 }
 
 impl Game {
@@ -150,37 +172,16 @@ impl Game {
                 continue;
             }
             self.haunt_monster_turn(token, rng);
-            if self.monsters[index].monster.dead || self.monster_mesmerized(index, rng) {
+            if self.monsters[index].monster.dead {
                 self.monsters[index].monster.end_turn();
                 continue;
             }
-            let kind = self.monsters[index].kind.clone();
-            let speed = kind.stat(Stat::Speed).unwrap_or(0);
-            let Some(phase) = &mut self.phase else {
+            // Held by an open Music Box where it starts, it does nothing this turn, if
+            // the roll for it says so.
+            if self.mesmerize_card(index, token, false) {
                 return;
-            };
-            let left = match kind.fixed_moves {
-                Some(steps) => steps,
-                None if kind.group_moves => *phase
-                    .rolls
-                    .entry(kind.def.clone().unwrap_or_else(|| kind.name.clone()))
-                    .or_insert_with(|| monsters::group_moves(speed, rng)),
-                None => monsters::group_moves(speed, rng),
-            };
-            let left = self.haunt_monster_steps(token, left);
-            let Some(phase) = &mut self.phase else {
-                return;
-            };
-            phase.current = Some(token);
-            phase.left = left;
-            phase.ridden = false;
-            phase.riding.clear();
-            phase.moved = false;
-            let passage = left > 0 && self.haunt_passage(token, left);
-            if let Some(phase) = &mut self.phase {
-                phase.passage = passage;
             }
-            self.ask_monster();
+            self.monster_sets_off(token);
             return;
         }
         let seat = self.phase.take().map_or(self.active, |phase| phase.seat);
@@ -188,6 +189,153 @@ impl Game {
         self.round_ended(rng);
         self.hand_over(seat, rng);
         self.advance(rng);
+    }
+
+    /// Puts the roll against an open Music Box to the monster's player. `false` if the
+    /// monster is not in its power.
+    fn mesmerize_card(&mut self, index: usize, token: u32, arrived: bool) -> bool {
+        let Some(dice) = self.mesmerize_dice(index) else {
+            return false;
+        };
+        let roller = self
+            .monster_player(token)
+            .unwrap_or_else(|| self.villain_roller());
+        let name = self.foe_name(super::Foe::Monster(token));
+        self.roll_card(
+            super::RollCard::new(
+                format!("{}mesmerize:{token}:{}", super::ENGINE, u8::from(arrived)),
+                roller,
+                "The Music Box",
+                super::RollDice::Fixed(dice),
+            )
+            .text(format!(
+                "{name} rolls its Sanity. A roll of 4+ shakes off the music."
+            ))
+            .pass(4, "It shakes off the music", "It is held by the music"),
+        );
+        true
+    }
+
+    /// The monster is to move: it rolls its Speed, or has the moves it was given, or those
+    /// its kind rolled already.
+    fn monster_sets_off(&mut self, token: u32) {
+        let Some(index) = self.monster_index(token) else {
+            return;
+        };
+        let kind = self.monsters[index].kind.clone();
+        let group = kind.def.clone().unwrap_or_else(|| kind.name.clone());
+        let cached = self
+            .phase
+            .as_ref()
+            .and_then(|phase| phase.rolls.get(&group).copied());
+        let known = match kind.fixed_moves {
+            Some(steps) => Some(steps),
+            None if kind.group_moves => cached,
+            None => None,
+        };
+        if let Some(steps) = known {
+            self.monster_ready(token, steps);
+            return;
+        }
+        let roller = self
+            .monster_player(token)
+            .unwrap_or_else(|| self.villain_roller());
+        let name = self.foe_name(super::Foe::Monster(token));
+        self.roll_card(
+            super::RollCard::new(
+                format!("{}moves:{token}", super::ENGINE),
+                roller,
+                "Monster moves",
+                super::RollDice::Fixed(kind.stat(Stat::Speed).unwrap_or(0)),
+            )
+            .text(format!(
+                "{name} rolls its Speed, and moves that many spaces."
+            ))
+            .row(1, "It moves the total")
+            .row(0, "It moves 1")
+            .aidless(),
+        );
+    }
+
+    /// The monster has its moves: the haunt may change them, and its player is asked what
+    /// it does.
+    fn monster_ready(&mut self, token: u32, left: u32) {
+        let left = self.haunt_monster_steps(token, left);
+        let Some(phase) = &mut self.phase else {
+            return;
+        };
+        phase.current = Some(token);
+        phase.left = left;
+        phase.ridden = false;
+        phase.riding.clear();
+        phase.moved = false;
+        let passage = left > 0 && self.haunt_passage(token, left);
+        if let Some(phase) = &mut self.phase {
+            phase.passage = passage;
+        }
+        self.ask_monster();
+    }
+
+    /// A roll for a monster's turn came out: what comes of it waits until its card is put
+    /// away.
+    pub(super) fn monster_rolled(&mut self, kind: &str, rest: &str, row: usize, total: u32) {
+        let mut parts = rest.split(':');
+        let Some(token) = parts.next().and_then(|token| token.parse::<u32>().ok()) else {
+            return;
+        };
+        let resume = match kind {
+            "moves" => Resume::Moves { token, total },
+            _ => Resume::Held {
+                token,
+                held: row != 0,
+                arrived: parts.next() == Some("1"),
+            },
+        };
+        tracing::debug!(
+            ?resume,
+            has_phase = self.phase.is_some(),
+            "a monster roll came out"
+        );
+        if let Some(phase) = &mut self.phase {
+            phase.resume = Some(resume);
+        }
+    }
+
+    /// Goes on with the monster's turn, its roll having been put away.
+    pub(super) fn resume_monster(&mut self, rng: &mut fastrand::Rng) {
+        let Some(resume) = self.phase.as_mut().and_then(|phase| phase.resume.take()) else {
+            return;
+        };
+        tracing::debug!(?resume, "a monster's turn goes on");
+        match resume {
+            Resume::Moves { token, total } => {
+                let moves = crate::movement::monster_moves(total);
+                let group = self
+                    .monster_index(token)
+                    .map(|index| &self.monsters[index].kind)
+                    .filter(|kind| kind.group_moves)
+                    .map(|kind| kind.def.clone().unwrap_or_else(|| kind.name.clone()));
+                if let (Some(group), Some(phase)) = (group, &mut self.phase) {
+                    phase.rolls.insert(group, moves);
+                }
+                self.monster_ready(token, moves);
+            }
+            Resume::Held {
+                token,
+                held,
+                arrived,
+            } => match (held, arrived) {
+                (true, true) => self.finish_monster(rng),
+                (false, true) => self.ask_monster(),
+                (true, false) => {
+                    if let Some(index) = self.monster_index(token) {
+                        self.monsters[index].monster.end_turn();
+                    }
+                    self.next_monster(rng);
+                }
+                (false, false) => self.monster_sets_off(token),
+            },
+        }
     }
 
     /// Asks what the current monster does next.
@@ -275,16 +423,38 @@ impl Game {
             )
         };
         self.ask_room(chooser, KEY, &prompt, rooms, options);
-        self.open_ask();
+        // With a roll card up, the question waits for it to be put away.
+        if self.card.is_none() && self.queue.is_empty() {
+            self.open_ask();
+        }
     }
 
     /// The monster rolls for the elevator it is in: its own two dice say which floors it
     /// may send it to.
-    fn monster_rolls_elevator(&mut self, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_rolls_elevator(&mut self, token: u32, roller: usize) {
+        let name = self.foe_name(super::Foe::Monster(token));
+        self.roll_card(
+            super::RollCard::new(
+                format!("{}elevator:{token}", super::ENGINE),
+                roller,
+                "The elevator",
+                super::RollDice::Fixed(2),
+            )
+            .text(format!("{name} works the elevator."))
+            .row(4, "Any floor")
+            .row(3, "The second floor")
+            .row(2, "The ground floor")
+            .row(0, "The basement")
+            .aidless(),
+        );
+    }
+
+    /// The elevator's dice have come up: where it may go is asked.
+    pub(super) fn monster_elevator_rolled(&mut self, token: u32, total: u32) {
         let Some(index) = self.monster_index(token) else {
             return;
         };
-        let areas: &[Area] = match self.dice_roll(2, rng) {
+        let areas: &[Area] = match total {
             4 => &[Area::Basement, Area::GroundFloor, Area::SecondFloor],
             3 => &[Area::SecondFloor],
             2 => &[Area::GroundFloor],
@@ -371,7 +541,7 @@ impl Game {
                 self.finish_monster(rng);
             }
             (Some(Button::Ride), Some(token)) => {
-                self.monster_rolls_elevator(token, rng);
+                self.monster_rolls_elevator(token, ask.chooser);
                 self.ask_monster();
             }
             (Some(Button::Auto), Some(token)) => {
@@ -583,9 +753,9 @@ impl Game {
         }
         self.events.push(super::Event::MonstersChanged);
         self.haunt_monster_moved(token, rng);
-        if self.monsters[index].kind.mover == Mover::Nobody || self.monster_mesmerized(index, rng) {
+        if self.monsters[index].kind.mover == Mover::Nobody {
             self.finish_monster(rng);
-        } else {
+        } else if !self.mesmerize_card(index, token, true) {
             self.ask_monster();
         }
     }

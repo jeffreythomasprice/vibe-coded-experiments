@@ -5,6 +5,7 @@ use data::{DamageKind, Stat};
 use super::{Room, heroes_win};
 use crate::game::{
     AttackInfo, AttackMods, DefeatResult, Foe, Game, HauntOption, HauntScript, Hit, Outcome,
+    RollCard, RollDice,
 };
 use crate::haunt::Role;
 
@@ -19,6 +20,8 @@ const GEAR_KEY: &str = "put_gear:";
 const ARMORED: &str = "armored";
 /// The question put to someone burning: `burn:<damage left>`.
 const BURN: &str = "burn:";
+const DODGE: &str = "breath_dodge:";
+const FLAMES: &str = "breath_flames:";
 const DON: &str = "don_armor";
 const DOFF: &str = "doff_armor";
 const PASS: &str = "pass_armor:";
@@ -69,7 +72,7 @@ impl Dragon {
     }
 
     /// Fire in the Dragon's room and the rooms its doors open on.
-    fn breathe(game: &mut Game, at: Room, rng: &mut fastrand::Rng) {
+    fn breathe(game: &mut Game, at: Room) {
         let near = game.rooms_beside(at, false);
         let shielded: Vec<Room> = (0..game.party.len())
             .filter(|&member| game.held(member, "shield") > 0)
@@ -85,11 +88,19 @@ impl Dragon {
             {
                 continue;
             }
-            if game.trait_roll(member, Stat::Speed, 0, rng) < 4 {
-                let dice = if room == at { 4 } else { 2 };
-                let damage = game.dice_roll(dice, rng);
-                Self::burn(game, member, damage);
-            }
+            let dice = if room == at { 4 } else { 2 };
+            game.roll_card(
+                RollCard::new(
+                    format!("{DODGE}{member}:{dice}"),
+                    member,
+                    "Dodge the flames",
+                    RollDice::Trait(Stat::Speed, 0),
+                )
+                .text(format!(
+                    "The Dragon breathes fire. A Speed roll of 4+ gets out of the way; less takes {dice} dice of physical damage."
+                ))
+                .pass(4, "You dodge the flames", "The flames catch you"),
+            );
         }
     }
 
@@ -161,9 +172,9 @@ impl HauntScript for Dragon {
         self.put_down(game, rng);
     }
 
-    fn monster_turn(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_turn(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
         if let Some(at) = game.monster_room(token) {
-            Self::breathe(game, at, rng);
+            Self::breathe(game, at);
         }
     }
 
@@ -260,6 +271,46 @@ impl HauntScript for Dragon {
         game.moves_left = 0;
         game.attacked = true;
         game.end_turn_soon();
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if let Some(rest) = key.strip_prefix(DODGE) {
+            if row == 0 {
+                return;
+            }
+            let mut parts = rest.split(':');
+            let member = parts.next().and_then(|part| part.parse::<usize>().ok());
+            let dice = parts.next().and_then(|part| part.parse::<u32>().ok());
+            if let (Some(member), Some(dice)) = (member, dice) {
+                let roller = game.villain_roller();
+                game.roll_card(
+                    RollCard::new(
+                        format!("{FLAMES}{member}"),
+                        roller,
+                        "Burned by the flames",
+                        RollDice::Fixed(dice),
+                    )
+                    .text(format!(
+                        "{} takes the total as physical damage.",
+                        game.name_of(member)
+                    ))
+                    .total(),
+                );
+            }
+        } else if let Some(member) = key
+            .strip_prefix(FLAMES)
+            .and_then(|part| part.parse::<usize>().ok())
+        {
+            Self::burn(game, member, total);
+        }
     }
 
     fn chose(

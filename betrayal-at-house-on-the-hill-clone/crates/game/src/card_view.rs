@@ -74,6 +74,8 @@ pub(crate) struct CardContext<'a> {
     pub dice: Vec<(Stat, u32)>,
     /// The card is being read again, long after it was put away: it asks for nothing.
     pub review: bool,
+    /// The card is another seat's: whose it is, and nothing here can act on it.
+    pub waiting: Option<&'a str>,
 }
 
 /// What is being laid out: a card in play, or only the face of one that nothing came of.
@@ -167,6 +169,10 @@ fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
         let total = cards::dice::total(&rolled.faces);
         let who = context.roller.unwrap_or("Someone");
         status.push(format!("{who} rolled {total}"));
+    }
+    if let Some(name) = context.waiting {
+        status.push(format!("Waiting for {name}"));
+        return status;
     }
     if context.review {
         return status;
@@ -350,6 +356,7 @@ impl CardLayout {
         let mut shares = Vec::new();
         if let Some(&Step::Split { amount, stats, .. }) = resolution.map(Resolution::step)
             && !context.review
+            && context.waiting.is_none()
         {
             let split = context.split.min(amount);
             for (i, stat) in stats.into_iter().enumerate() {
@@ -382,6 +389,7 @@ impl CardLayout {
 
         // The buttons go under the card.
         let controls = match resolution {
+            Some(_) if context.waiting.is_some() => Vec::new(),
             Some(resolution) if !context.review => controls(resolution, context.split),
             _ => vec![("Back".to_owned(), Style::Go, Control::Back)],
         };

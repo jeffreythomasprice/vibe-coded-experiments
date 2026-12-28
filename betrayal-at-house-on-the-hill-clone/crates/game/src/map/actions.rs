@@ -154,6 +154,7 @@ impl Map {
     pub(super) fn do_action(&mut self, action: Action) {
         match action {
             Action::Attack => self.send(Command::BeginAttack),
+            Action::Decline if self.card_waits_for().is_some() => {}
             Action::Decline => self.send(Command::DeclineCard),
             Action::BasementStairs => self.send(Command::PlaceBasementStairs),
             Action::RevealTraitor => self.send(Command::RevealTraitor),

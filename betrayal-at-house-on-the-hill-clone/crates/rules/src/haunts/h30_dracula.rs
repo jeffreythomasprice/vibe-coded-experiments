@@ -6,10 +6,16 @@ use data::{Area, Stat};
 use house::Pos;
 
 use super::{Room, by_distance, heroes_win};
-use crate::game::{ContestSide, FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{
+    ContestSide, FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice,
+    parse_place, place_key,
+};
 use crate::haunt::Role;
 use crate::monsters::Mover;
 
+const SUNRISE: &str = "dracula:sun";
+const WARD: &str = "dracula:ward:";
+const WARDED: &str = "dracula:warded:";
 const TOMB: &str = "dracula_tomb";
 const PUSH: &str = "push_vampire";
 const PULL: &str = "pull_victim";
@@ -302,7 +308,13 @@ impl HauntScript for Dracula {
         game.traitor() == Some(member)
     }
 
-    fn turn_start(&mut self, game: &mut Game, member: usize, _role: Role, rng: &mut fastrand::Rng) {
+    fn turn_start(
+        &mut self,
+        game: &mut Game,
+        member: usize,
+        _role: Role,
+        _rng: &mut fastrand::Rng,
+    ) {
         if game.traitor() != Some(member) {
             return;
         }
@@ -314,10 +326,18 @@ impl HauntScript for Dracula {
             Self::weaken(game);
         } else {
             let dice = u32::try_from(game.party.len()).unwrap_or(0);
-            if i64::from(game.dice_roll(dice, rng)) < turn {
-                game.set_counter("sun", 1);
-                game.notice("The sun comes up");
-            }
+            let need = u32::try_from(turn).unwrap_or(0);
+            let card = RollCard::new(
+                SUNRISE,
+                game.villain_roller(),
+                "Dawn",
+                RollDice::Fixed(dice),
+            )
+            .text(format!(
+                "Roll one die per player: less than {need} (the turn) and the sun comes up"
+            ))
+            .pass(need, "The night holds", "The sun comes up");
+            game.roll_card(card);
         }
     }
 
@@ -474,6 +494,49 @@ impl HauntScript for Dracula {
         self.ask_push(game);
     }
 
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        _member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == SUNRISE {
+            if row == 1 {
+                game.set_counter("sun", 1);
+                game.note_card("The sun comes up");
+            }
+        } else if let Some(rest) = key.strip_prefix(WARD) {
+            let mut parts = rest.split(':');
+            let who = parts.next().and_then(|part| part.parse::<usize>().ok());
+            let (Some(who), Some(at)) = (who, parse_place(&mut parts)) else {
+                return;
+            };
+            match self.walked.get(&who).copied() {
+                Some(back) if row == 1 => {
+                    game.place_explorer(who, back, rng);
+                }
+                _ => {
+                    self.walked.insert(who, at);
+                }
+            }
+        } else if let Some(rest) = key.strip_prefix(WARDED) {
+            let mut parts = rest.split(':');
+            let token = parts.next().and_then(|part| part.parse::<u32>().ok());
+            let (Some(token), Some(at)) = (token, parse_place(&mut parts)) else {
+                return;
+            };
+            match self.last.get(&token).copied() {
+                Some(back) if row == 1 => game.move_monster(token, back),
+                _ => {
+                    self.last.insert(token, at);
+                }
+            }
+        }
+    }
+
     /// Vampires who are explorers brace themselves as the others do.
     fn on_enter_room(
         &mut self,
@@ -481,36 +544,52 @@ impl HauntScript for Dracula {
         member: usize,
         area: Area,
         pos: Pos,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
         if game.role(member) == Role::Hero {
             return;
         }
         let at = (area, pos);
-        if Self::warded(game, at)
-            && game.trait_roll(member, Stat::Sanity, 0, rng) < 6
-            && let Some(&back) = self.walked.get(&member)
-        {
-            game.place_explorer(member, back, rng);
-            game.notice("The Vampire cannot bring itself to enter");
+        if Self::warded(game, at) {
+            let card = RollCard::new(
+                format!("{WARD}{member}:{}", place_key(at)),
+                member,
+                "Warded room",
+                RollDice::Trait(Stat::Sanity, 0),
+            )
+            .text("Roll Sanity: less than 6 and the Vampire cannot enter")
+            .pass(
+                6,
+                "The Vampire forces its way in",
+                "The Vampire cannot bring itself to enter",
+            );
+            game.roll_card(card);
         } else {
             self.walked.insert(member, at);
         }
     }
 
-    fn monster_moved(&mut self, game: &mut Game, token: u32, rng: &mut fastrand::Rng) {
+    fn monster_moved(&mut self, game: &mut Game, token: u32, _rng: &mut fastrand::Rng) {
         if !Self::vampires(game).contains(&token) {
             return;
         }
         let Some(at) = game.monster_room(token) else {
             return;
         };
-        if Self::warded(game, at)
-            && game.dice_roll(Self::sanity(game, token), rng) < 6
-            && let Some(&back) = self.last.get(&token)
-        {
-            game.move_monster(token, back);
-            game.notice("The Vampire cannot bring itself to enter");
+        if Self::warded(game, at) {
+            let card = RollCard::new(
+                format!("{WARDED}{token}:{}", place_key(at)),
+                game.villain_roller(),
+                "Warded room",
+                RollDice::Fixed(Self::sanity(game, token)),
+            )
+            .text("Roll the Vampire's Sanity: less than 6 and it cannot enter")
+            .pass(
+                6,
+                "The Vampire forces its way in",
+                "The Vampire cannot bring itself to enter",
+            );
+            game.roll_card(card);
         } else {
             self.last.insert(token, at);
         }

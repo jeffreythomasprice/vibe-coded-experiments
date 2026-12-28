@@ -75,6 +75,12 @@ impl Server {
             info,
             outbox: VecDeque::new(),
         };
+        let party: Vec<&str> = game
+            .party
+            .iter()
+            .map(|member| member.name.as_str())
+            .collect();
+        tracing::info!(seat = %id, ?party, "game ready");
         seat.outbox.push_back(ServerMessage::Welcome {
             you: id,
             seats: vec![seat.info.clone()],
@@ -86,6 +92,13 @@ impl Server {
         };
         server.collect();
         (server, id)
+    }
+
+    /// Starts haunt `number` now, for looking at it: a debugging aid only.
+    pub fn force_haunt(&mut self, number: u32) {
+        tracing::warn!(number, "the haunt is forced");
+        self.game.force_haunt_number(number, 0, &mut self.rng);
+        self.collect();
     }
 
     /// Seats the players in groups, each group playing the characters it is given, as
@@ -105,6 +118,9 @@ impl Server {
                 members: members.clone(),
             })
             .collect();
+        for info in &infos {
+            tracing::info!(seat = %info.id, name = %info.name, members = ?info.members, "seat dealt");
+        }
         let ids = infos.iter().map(|info| info.id).collect();
         self.seats = infos
             .iter()
@@ -126,13 +142,18 @@ impl Server {
 
     /// Does what a seat asks, if it may. The result of it comes to the seats as messages.
     pub fn handle(&mut self, seat: SeatId, command: Command) -> Result<(), CommandError> {
-        let result = self.dispatch(seat, command);
-        if let Err(error) = &result
-            && let Some(seat) = self.seat_mut(seat)
-        {
-            seat.outbox.push_back(ServerMessage::Rejected {
-                reason: error.to_string(),
-            });
+        tracing::debug!(%seat, ?command, "received command");
+        let result = self.dispatch(seat, command.clone());
+        match &result {
+            Ok(()) => tracing::debug!(%seat, ?command, "command done"),
+            Err(error) => {
+                tracing::warn!(%seat, ?command, %error, "command refused");
+                if let Some(seat) = self.seat_mut(seat) {
+                    seat.outbox.push_back(ServerMessage::Rejected {
+                        reason: error.to_string(),
+                    });
+                }
+            }
         }
         self.collect();
         result
@@ -148,9 +169,11 @@ impl Server {
     /// What the server has said to a seat since it last asked.
     pub fn poll(&mut self, seat: SeatId) -> Vec<ServerMessage> {
         self.collect();
-        self.seat_mut(seat)
-            .map(|seat| seat.outbox.drain(..).collect())
-            .unwrap_or_default()
+        let Some(found) = self.seat_mut(seat) else {
+            tracing::warn!(%seat, "asked for the messages of a seat there is not");
+            return Vec::new();
+        };
+        found.outbox.drain(..).collect()
     }
 
     fn seat_mut(&mut self, id: SeatId) -> Option<&mut Seat> {
@@ -171,6 +194,7 @@ impl Server {
         let events = self.game.take_events();
         for seat in &mut self.seats {
             if !events.is_empty() {
+                tracing::debug!(seat = %seat.info.id, ?events, "sent events");
                 seat.outbox.push_back(ServerMessage::Events(events.clone()));
             }
             // Only the latest state matters, so an older one is not kept.
@@ -188,8 +212,14 @@ impl Server {
     fn actor(&self, command: &Command) -> usize {
         let asked = || self.game.asking().map(|ask| ask.chooser);
         match command {
-            Command::Pick(_) | Command::Answer(_) => {
-                self.game.who_picks().unwrap_or(self.game.active)
+            // An open card is its owner's, even on someone else's turn.
+            Command::Pick(_) | Command::Answer(_) => self
+                .game
+                .who_picks()
+                .or_else(|| self.game.card_owner())
+                .unwrap_or(self.game.active),
+            Command::Dismiss | Command::DeclineCard => {
+                self.game.card_owner().unwrap_or(self.game.active)
             }
             Command::PickHauntRoom { .. } | Command::AttackChoose { .. } => {
                 asked().unwrap_or(self.game.active)
@@ -330,6 +360,41 @@ mod tests {
                 .any(|message| matches!(message, ServerMessage::Rejected { .. })),
             "{told:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_roll_card_for_a_hero_is_rolled_and_put_away_by_the_heros_seat() -> TestResult {
+        let (mut server, _) = server()?;
+        let seats = server.deal_seats(&[vec![0], vec![1, 2]]);
+        let (turn, hero) = (seats[0], seats[1]);
+        {
+            let (game, rng) = server.director();
+            game.active = 0;
+            game.roll_card(rules::game::RollCard::new(
+                "test",
+                1,
+                "Their roll",
+                rules::game::RollDice::Fixed(2),
+            ));
+            game.advance(rng);
+        }
+        assert_eq!(server.game().card_owner(), Some(1));
+        // It is the turn of the first seat, which cannot touch the card.
+        let refused = server.handle(turn, Command::Answer(cards::Answer::Roll));
+        assert!(
+            matches!(refused, Err(CommandError::NotYours(_))),
+            "{refused:?}"
+        );
+        server.handle(hero, Command::Answer(cards::Answer::Roll))?;
+        let refused = server.handle(turn, Command::Dismiss);
+        assert!(
+            matches!(refused, Err(CommandError::NotYours(_))),
+            "{refused:?}"
+        );
+        assert!(server.game().card.is_some());
+        server.handle(hero, Command::Dismiss)?;
+        assert!(server.game().card.is_none());
         Ok(())
     }
 

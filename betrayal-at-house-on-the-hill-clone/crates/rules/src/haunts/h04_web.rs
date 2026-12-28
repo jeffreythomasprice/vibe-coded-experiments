@@ -3,7 +3,7 @@
 use data::{CardKind, Stat};
 
 use super::{Room, door, heroes_win, traitor_wins};
-use crate::game::{Foe, Game, HauntOption, HauntScript};
+use crate::game::{Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The roll that opens the front door.
@@ -13,6 +13,8 @@ const INFESTED: &str = "infested";
 const WEB: &str = "break_web";
 const EGGS: &str = "destroy_eggs";
 const SALVE: &str = "salve_eggs";
+const WEB_HERO: &str = "web_hero";
+const WEB_SPIDER: &str = "web_spider:";
 /// The turn on which the eggs hatch.
 const HATCH: i64 = 9;
 
@@ -22,6 +24,12 @@ pub(super) struct Web {
 }
 
 impl Web {
+    fn eggs_gone(&self, game: &mut Game) {
+        game.set_counter("eggs", 1);
+        game.remove_state(self.trapped, INFESTED);
+        game.notice("The eggs are destroyed");
+    }
+
     fn players(game: &Game) -> i64 {
         i64::try_from(game.party.len()).unwrap_or(0)
     }
@@ -137,26 +145,77 @@ impl HauntScript for Web {
         actions
     }
 
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == WEB_HERO {
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(
+                    format!("{WEB_SPIDER}{total}"),
+                    roller,
+                    "The web pulls back",
+                    RollDice::Fixed(4),
+                )
+                .text(format!(
+                    "The web has 4 dice. The hero's roll was {total}; it must be beaten."
+                ))
+                .total(),
+            );
+        } else if let Some(hero) = key
+            .strip_prefix(WEB_SPIDER)
+            .and_then(|part| part.parse::<u32>().ok())
+        {
+            if hero > total && game.change_counter("web", 1) >= Self::players(game) {
+                game.remove_state(self.trapped, TRAPPED);
+                game.note_card("The web is torn apart");
+            }
+        } else if key == EGGS {
+            if row == 0 {
+                self.eggs_gone(game);
+            }
+        } else {
+            door::rolled(game, key, row, member);
+        }
+    }
+
     fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
         match id {
             WEB => {
                 game.attacked = true;
-                if game.trait_roll(member, Stat::Might, 0, rng) > game.dice_roll(4, rng)
-                    && game.change_counter("web", 1) >= Self::players(game)
-                {
-                    game.remove_state(self.trapped, TRAPPED);
-                    game.notice("The web is torn apart");
-                }
+                game.roll_card(
+                    RollCard::new(
+                        WEB_HERO,
+                        member,
+                        "Tear at the web",
+                        RollDice::Trait(Stat::Might, 0),
+                    )
+                    .text("Your Might roll must beat the web's 4 dice, rolled next.")
+                    .total(),
+                );
             }
             EGGS | SALVE => {
                 if id == SALVE {
                     game.take_item(member, "healing_salve");
-                } else if game.trait_roll(member, Stat::Knowledge, 0, rng) < 4 {
-                    return;
+                    self.eggs_gone(game);
+                } else {
+                    game.roll_card(
+                        RollCard::new(
+                            EGGS,
+                            member,
+                            "Destroy the eggs",
+                            RollDice::Trait(Stat::Knowledge, 0),
+                        )
+                        .text("A roll of 4+ destroys the eggs.")
+                        .pass(4, "The eggs are destroyed", "The eggs hold"),
+                    );
                 }
-                game.set_counter("eggs", 1);
-                game.remove_state(self.trapped, INFESTED);
-                game.notice("The eggs are destroyed");
             }
             _ => {
                 if door::step(game, id, member, DOOR, rng) {

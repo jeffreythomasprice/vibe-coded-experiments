@@ -5,7 +5,7 @@ use house::Pos;
 
 use super::grab::Pairs;
 use super::{Room, heroes_win};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, RollCard, RollDice};
 use crate::haunt::Role;
 
 /// The rooms a Tentacle can grow from.
@@ -30,6 +30,7 @@ const HEADS: [&str; 9] = [
     "furnace_room",
 ];
 const GAZE: &str = "gaze";
+const WHERE: &str = "gaze_where";
 const ARM: &str = "arm_room";
 const GROW: &str = "arm_new";
 const PLACE: &str = "arm_place";
@@ -327,16 +328,51 @@ impl HauntScript for Tentacles {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id != GAZE {
             return;
         }
-        let rolled = game.trait_roll(member, Stat::Knowledge, 0, rng);
-        if rolled < 4 {
-            game.change_trait(member, Stat::Sanity, if rolled == 0 { -2 } else { -1 });
+        game.roll_card(
+            RollCard::new(
+                GAZE,
+                member,
+                "Gaze into the Crystal Ball",
+                RollDice::Trait(Stat::Knowledge, 0),
+            )
+            .text(
+                "Knowledge 4+ shows where the Head is. Less costs Sanity, and a roll of 0 costs 2.",
+            )
+            .row(4, "The Ball shows the Head")
+            .row(1, "The Ball burns the mind: lose 1 Sanity")
+            .row(0, "The Ball burns the mind: lose 2 Sanity"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        total: u32,
+        member: usize,
+        rng: &mut fastrand::Rng,
+    ) {
+        if key == GAZE {
+            match row {
+                0 => game.roll_card(
+                    RollCard::new(WHERE, member, "Where is the Head?", RollDice::Fixed(4))
+                        .text("The total says which room the Head is in.")
+                        .total(),
+                ),
+                1 => game.change_trait(member, Stat::Sanity, -1),
+                _ => game.change_trait(member, Stat::Sanity, -2),
+            }
             return;
         }
-        let place = usize::try_from(game.dice_roll(4, rng)).unwrap_or(0);
+        if key != WHERE {
+            return;
+        }
+        let place = usize::try_from(total).unwrap_or(0);
         let room = HEADS[place.min(HEADS.len() - 1)];
         let standing = game.house.find(room);
         let places = match standing {
@@ -344,7 +380,7 @@ impl HauntScript for Tentacles {
             None => game.places_for_room(room, rng),
         };
         if standing.is_none() && places.is_empty() {
-            game.notice("The Ball shows a room that is nowhere to be found");
+            game.note_card("The Ball shows a room that is nowhere to be found");
             return;
         }
         self.seen_head = true;

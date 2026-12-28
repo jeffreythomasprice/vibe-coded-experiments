@@ -3,12 +3,13 @@
 use data::Stat;
 
 use super::{Room, heroes_win, traitor_wins};
-use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntOption, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const BODY: &str = "worm_body_token";
 const SKULL: &str = "skull_card";
 const WEAKEN: &str = "weaken_head";
+const WEAKENED: &str = "worm:weaken:";
 /// The lengths of body at which the house gives way.
 const GROWN: i64 = 16;
 
@@ -167,22 +168,50 @@ impl HauntScript for Worm {
         }
     }
 
-    fn step(&mut self, game: &mut Game, id: &str, member: usize, rng: &mut fastrand::Rng) {
+    fn step(&mut self, game: &mut Game, id: &str, member: usize, _rng: &mut fastrand::Rng) {
         if id != WEAKEN {
             return;
         }
         let Some(token) = self.head_here(game, member).map(|head| head.token) else {
             return;
         };
-        if game.trait_roll(member, Stat::Sanity, 0, rng) >= 5 {
-            if let Some(head) = self.heads.iter_mut().find(|head| head.token == token) {
-                head.weak = true;
-            }
-            if let Some(each) = game.monsters.iter_mut().find(|e| e.monster.token == token) {
-                for (stat, value) in &mut each.kind.stats {
-                    if *stat == Stat::Might {
-                        *value = 5;
-                    }
+        game.roll_card(
+            RollCard::new(
+                format!("{WEAKENED}{token}"),
+                member,
+                "Weaken the Head",
+                RollDice::Trait(Stat::Sanity, 0),
+            )
+            .text("Sanity 5+ weakens the Head: its Might drops to 5.")
+            .pass(5, "The Head is weakened", "The Head shrugs it off"),
+        );
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        _member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        let Some(token) = key
+            .strip_prefix(WEAKENED)
+            .and_then(|token| token.parse::<u32>().ok())
+        else {
+            return;
+        };
+        if row != 0 {
+            return;
+        }
+        if let Some(head) = self.heads.iter_mut().find(|head| head.token == token) {
+            head.weak = true;
+        }
+        if let Some(each) = game.monsters.iter_mut().find(|e| e.monster.token == token) {
+            for (stat, value) in &mut each.kind.stats {
+                if *stat == Stat::Might {
+                    *value = 5;
                 }
             }
         }

@@ -45,6 +45,8 @@ pub struct Face {
     pub prompt: Option<String>,
     pub check: Vec<Stat>,
     pub roll: Option<u32>,
+    /// The roll is not the roller's own, such as a monster's: their roll aids are not offered.
+    pub aidless: bool,
     pub who: Who,
     /// For `Who::Exposed`: the rooms that count besides those with outside-facing windows.
     pub who_rooms: Vec<String>,
@@ -74,6 +76,7 @@ impl Face {
             prompt: None,
             check: Vec::new(),
             roll: None,
+            aidless: false,
             who: Who::You,
             who_rooms: Vec::new(),
             dice_modifiers: Vec::new(),

@@ -3,12 +3,13 @@
 use data::Stat;
 
 use super::heroes_win;
-use crate::game::{FightReport, Foe, Game, HauntScript, Outcome};
+use crate::game::{FightReport, Foe, Game, HauntScript, Outcome, RollCard, RollDice};
 use crate::haunt::Role;
 
 const BITTEN_ASK: &str = "grow";
 const POINT: &str = "point";
 const CURSE: &str = "werewolf";
+const TURNING: &str = "curse_roll";
 
 #[derive(Default)]
 pub(super) struct Werewolf {
@@ -53,7 +54,7 @@ impl HauntScript for Werewolf {
         }
     }
 
-    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, rng: &mut fastrand::Rng) {
+    fn turn_start(&mut self, game: &mut Game, member: usize, role: Role, _rng: &mut fastrand::Rng) {
         if role != Role::Hero {
             game.drop_everything(member);
             game.ask(
@@ -62,10 +63,32 @@ impl HauntScript for Werewolf {
                 "The beast grows stronger",
                 vec!["Gain 1 Might".to_owned(), "Gain 1 Speed".to_owned()],
             );
-        } else if self.bitten.contains(&member) && game.trait_roll(member, Stat::Sanity, 0, rng) < 4
-        {
+        } else if self.bitten.contains(&member) {
+            game.roll_card(
+                RollCard::new(
+                    TURNING,
+                    member,
+                    "Fight the curse",
+                    RollDice::Trait(Stat::Sanity, 0),
+                )
+                .text("The bite festers. A Sanity roll of 4+ holds the curse off for now; less and you become a Werewolf.")
+                .pass(4, "The curse holds off", "The curse takes hold"),
+            );
+        }
+    }
+
+    fn rolled(
+        &mut self,
+        game: &mut Game,
+        key: &str,
+        row: usize,
+        _total: u32,
+        member: usize,
+        _rng: &mut fastrand::Rng,
+    ) {
+        if key == TURNING && row != 0 && self.bitten.contains(&member) {
             self.bitten.retain(|&each| each != member);
-            game.notice("The curse takes hold: a Werewolf");
+            game.note_card("The curse takes hold: a Werewolf");
             Self::turn(game, member);
             game.end_turn_soon();
         }
