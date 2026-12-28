@@ -1,7 +1,7 @@
 //! The simulator itself: a seed repeats, a scenario sets up what it says, and mistakes in
 //! one are refused.
 
-use autoplay::{Scenario, ScenarioError, check, play};
+use autoplay::{Scenario, ScenarioError, check, par_map, play};
 use data::GameData;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -15,21 +15,25 @@ fn data() -> Result<GameData, Box<dyn std::error::Error>> {
 #[test]
 fn a_seed_always_plays_out_the_same_way() -> TestResult {
     let data = data()?;
-    let mut differ = Vec::new();
-    for number in data.haunt_defs.iter().map(|def| def.number) {
+    let numbers: Vec<u32> = data.haunt_defs.iter().map(|def| def.number).collect();
+    let results = par_map(&numbers, |&number| {
         let mut scenario = Scenario::quick(Some(number), 4)?;
         scenario.warm_up = Some(40);
         scenario.max_moves = Some(100);
         let first = play(&data, &scenario, u64::from(number))?;
         let second = play(&data, &scenario, u64::from(number))?;
-        if first.log != second.log {
+        Ok::<_, ScenarioError>((first.log != second.log).then(|| {
             let line = first
                 .log
                 .iter()
                 .zip(&second.log)
                 .position(|(one, other)| one != other);
-            differ.push(format!("haunt {number}: from line {line:?}"));
-        }
+            format!("haunt {number}: from line {line:?}")
+        }))
+    });
+    let mut differ = Vec::new();
+    for result in results {
+        differ.extend(result?);
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
     Ok(())

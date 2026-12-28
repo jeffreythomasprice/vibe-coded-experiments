@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use autoplay::{Scenario, check, play};
+use autoplay::{Scenario, check, par_map, play};
 use data::GameData;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -20,9 +20,9 @@ fn the_committed_scenarios_come_out_as_they_expect() -> TestResult {
         }
         found += 1;
         let scenario = Scenario::load(&path)?;
-        let reports = scenario
-            .seed_range()
-            .map(|seed| play(&data, &scenario, seed))
+        let seeds: Vec<u64> = scenario.seed_range().collect();
+        let reports = par_map(&seeds, |&seed| play(&data, &scenario, seed))
+            .into_iter()
             .collect::<Result<Vec<_>, _>>()?;
         failures.extend(
             check(&scenario, &reports, true)

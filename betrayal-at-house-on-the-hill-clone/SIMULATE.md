@@ -8,7 +8,9 @@ cargo run --profile simulate -p simulate -- scenarios/mummy.toml --seed 7   # on
 cargo run --profile simulate -p simulate -- --haunt 12 --players 4 --count 20   # no file needed
 ```
 
-Use `--profile simulate`. It is optimized but still panics on overflow and failed debug assertions, which `--release` would let through. A game of the haunt takes a second or so.
+Use `--profile simulate`. It is optimized but still panics on overflow and failed debug assertions, which `--release` would let through. A game of the haunt takes a second or so of one core, and one played from the first turn about ten.
+
+Games are played in parallel, on every core, and reported in seed order, so a sweep of 40 takes seconds. `AUTOPLAY_THREADS=N` limits that (`1` plays one at a time, for a profiler or a readable `RUST_LOG`). Once built, `target/simulate/simulate …` runs the same thing without cargo's checks.
 
 | Option | |
 |---|---|

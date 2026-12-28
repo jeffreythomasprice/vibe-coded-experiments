@@ -3,11 +3,13 @@
 //! happened. A seed always plays out the same way. See `SIMULATE.md`.
 
 mod expect;
+mod parallel;
 mod play;
 mod player;
 mod run;
 mod scenario;
 
 pub use expect::{Check, check};
+pub use parallel::par_map;
 pub use run::{Ending, Report, StartState, play};
 pub use scenario::{Scenario, ScenarioError};

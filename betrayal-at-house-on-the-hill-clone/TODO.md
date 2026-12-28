@@ -1,15 +1,7 @@
 in flight:
 
-things like "ask the spirit board" or "grope for the traitor" when dealing with the invisible traitor haunt should be dice rolls, but it looks like we just skip the dice roll graphics and just show "there is nothing here" or similar
-we should always show dice rolls whenever that is being used for random chance in all circumstances, including giving the player a button to press to roll dice
-
 
 todo:
-
-sometimes development of new features take a very long time
-I suspect a lot of time is taken up by long runs of stuff like `cargo run -q --profile simulate -p simulate -- ...`, but it could be general rust compile speed slowness too.
-Anything we can do to cut down on overhead and make future modifications quicker? This may involve changes to our build process, or tools, or just advice for future development work we can save in CLAUDE.md.
-
 
 needs testing:
 - starting the haunt should clearly identify who is the traitor, and the "Pass to X" screens should clearly identify which characters are involved

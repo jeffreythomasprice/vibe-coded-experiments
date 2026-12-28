@@ -134,12 +134,16 @@ fn run(args: &Args) -> Result<bool, SimulateError> {
     };
     let whole = args.seed.is_none() && args.count.is_none();
 
+    // Every seed is played at once; `AUTOPLAY_THREADS=1` plays them one at a time.
+    let played = autoplay::par_map(&seeds, |&seed| {
+        tracing::debug!(seed, "playing");
+        autoplay::play(&data, &scenario, seed)
+            .map_err(|source| SimulateError::Seed { seed, source })
+    });
     let mut out = io::stdout().lock();
     let mut reports = Vec::new();
-    for seed in seeds {
-        tracing::debug!(seed, "playing");
-        let report = autoplay::play(&data, &scenario, seed)
-            .map_err(|source| SimulateError::Seed { seed, source })?;
+    for report in played {
+        let report = report?;
         if args.log || args.seed.is_some() {
             for line in &report.log {
                 writeln!(out, "{line}")?;
