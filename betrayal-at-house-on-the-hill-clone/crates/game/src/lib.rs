@@ -4,6 +4,7 @@ mod colors;
 #[cfg(target_arch = "wasm32")]
 pub mod app;
 pub mod gfx;
+mod items_view;
 mod layout;
 #[cfg(target_arch = "wasm32")]
 pub mod loader;

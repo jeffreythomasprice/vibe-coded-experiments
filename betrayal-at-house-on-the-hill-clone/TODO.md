@@ -1,6 +1,8 @@
 in flight:
 
 
+
+
 todo:
 
 needs testing:
@@ -8,21 +10,9 @@ needs testing:
 - end game screen
 - various non-stat-check rolls also present dice, e.g. random haunt nonsense, attacks
 - big dialogs with scrollbars, e.g. maybe haunt text
-
-
-when automatically panning the camera we should double the pan speed
-
-
-when using the spirit board it shows the item card (good) and the name of the room on top (also good), but doesn't give the full details of that room
-we should also show the room on top as another modal dialog
-maybe we can show spirit board and the next room side by side, spirit board on the left and the next room on the right, in one big modal, with a single "Continue" button below
-
-
-when we have items we could potentially use, we should show a "Use Item" button next to the "End Turn" button
-this could present a modal dialog with all the items we have that are usable and we could click on them
-this modal could also have the "drop item" button next to each
-currently when you hover over a portrait you see the list of items, clicking on items here enters an item interaction mode where they can either use or drop an item; let's replace this mechanic with a link to the new item modal
-now, clicking on an item sprite in the character portrait hover actually just trigger the item interaction modal
+- spirit board should show the room preview too
+- item button next to end turn, clicking on items in portrait shows the same item menu; can use, drop, or give items
+- space ends turn
 
 
 event log

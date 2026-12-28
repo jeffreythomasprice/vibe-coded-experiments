@@ -2654,6 +2654,21 @@ fn peeking_at_a_stack_says_what_is_on_top() -> TestResult {
             .any(|note| note.starts_with("You see, on top: Rooms:")),
         "{notes:?}"
     );
+    let expected: Vec<String> = rig
+        .game
+        .house
+        .peek_tiles(2)
+        .map(|tile| tile.room.clone())
+        .collect();
+    let peeked = rig
+        .game
+        .card
+        .as_ref()
+        .ok_or("no card")?
+        .resolution
+        .peeked_rooms();
+    assert_eq!(peeked, expected.as_slice());
+    assert!(!expected.is_empty());
     Ok(())
 }
 

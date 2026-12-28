@@ -25,12 +25,14 @@ use crate::ui::{self, ui_scale};
 mod actions;
 mod flow;
 mod haunt;
+mod items;
 mod reading;
 mod reveal;
 mod scrolling;
 mod tips;
 mod tokens;
 
+pub(crate) use items::ItemsDialog;
 pub(crate) use reading::Reading;
 
 /// How far, in device pixels, the pointer may stray for a press of the right button to
@@ -38,9 +40,9 @@ pub(crate) use reading::Reading;
 const CLICK_SLOP: f32 = 4.0;
 
 /// How much one press of a zoom key, or one notch of the wheel, zooms.
-/// How fast the view glides to someone, in world pixels a second: a little faster than
-/// anyone walks.
-const GLIDE_SPEED: f32 = 1.5 * mobs::SPEED * TILE;
+/// How fast the view glides to someone, in world pixels a second: three times as fast
+/// as anyone walks.
+const GLIDE_SPEED: f32 = 3.0 * mobs::SPEED * TILE;
 
 /// Seconds a finished game is left to be seen, so that its last move is, before the end
 /// screen comes over it.
@@ -201,6 +203,8 @@ pub(crate) struct Map {
     pressed_at: Option<Vec2>,
     /// The room, or card from it, that is being read.
     pub(crate) reading: Option<Reading>,
+    /// The active character's items, being looked over.
+    pub(crate) items: Option<ItemsDialog>,
     /// A room found with nothing to draw, to be said once no card is in the way.
     unread: Option<String>,
     /// The left button went down on the minimap and is still held.
@@ -312,6 +316,7 @@ impl Map {
             drag: None,
             pressed_at: None,
             reading: None,
+            items: None,
             unread: None,
             scrubbing: false,
             scroll_drag: None,
@@ -383,6 +388,7 @@ impl Map {
         self.game.pump(dt);
         self.apply_events_in(Some((&before, viewport)));
         self.watch_monster();
+        self.close_stale_items();
         self.age_notice(dt);
         if let Some(dice) = &mut self.dice {
             dice.update(dt);
@@ -444,6 +450,7 @@ impl Map {
         let carded = self.game.card.is_some() && self.game.targeting().is_none();
         self.cursor.filter(|&cursor| {
             self.reading.is_none()
+                && self.items.is_none()
                 && self.sheet().is_none()
                 && !self.scrubbing
                 && !carded
@@ -457,6 +464,9 @@ impl Map {
 
     /// Whose stat panel is showing, as a place in `party`.
     pub(crate) fn shown_panel(&self) -> Option<usize> {
+        if self.items.is_some() {
+            return None;
+        }
         self.pinned.or(self.peek)
     }
 
@@ -524,7 +534,7 @@ impl Map {
         {
             self.pressed_at = None;
         }
-        if self.reading.is_some() {
+        if self.reading.is_some() || self.items.is_some() {
             return;
         }
         match to.and_then(|to| self.portrait_at(to, viewport)) {
@@ -619,7 +629,10 @@ impl Map {
             Key::TurnRight if !repeat => self.turn_either(1, viewport),
             Key::TurnLeft | Key::TurnRight => {}
             // Puts away what is being read, and does not end the turn under it.
-            Key::EndTurn if !repeat && self.reading.is_some() => self.reading = None,
+            Key::EndTurn if !repeat && (self.reading.is_some() || self.items.is_some()) => {
+                self.reading = None;
+                self.items = None;
+            }
             Key::EndTurn if !repeat => self.end_turn(),
             Key::EndTurn => {}
             Key::Cancel if !repeat => self.cancel(),
@@ -639,6 +652,9 @@ impl Map {
     /// Closes what is on top: a pick being asked for, then a held panel, then a card
     /// that has been resolved.
     fn cancel(&mut self) {
+        if self.items.take().is_some() {
+            return;
+        }
         if self.reading.is_some() {
             return self.stop_reading_one_step();
         }
@@ -738,7 +754,11 @@ impl Map {
                 })
                 .unwrap_or_default(),
         };
-        Some(CardLayout::new(resolution, &context, table, viewport))
+        let layout = CardLayout::new(resolution, &context, table, viewport);
+        Some(match self.peeked_room_layout(resolution, table, viewport) {
+            Some(room) => layout.with_room(room, viewport),
+            None => layout,
+        })
     }
 
     /// A click while a panel shows: on it, on a portrait, or elsewhere while it is held.
@@ -747,29 +767,17 @@ impl Map {
         if self.on_panel(cursor, viewport)
             && let Some(index) = self.shown_panel()
         {
-            if self.pinned != Some(index) {
-                self.pinned = Some(index);
-                return true;
-            }
             let at = cursor / ui_scale(viewport);
             let slots = self.stat_panel(index, viewport);
             let slots = slots.map(|panel| panel.slots).unwrap_or_default();
-            let dropped = slots
-                .iter()
-                .find(|slot| slot.drop.is_some_and(|drop| ui::contains(drop, at)));
-            let given = slots
-                .iter()
-                .find(|slot| slot.give.is_some_and(|give| ui::contains(give, at)));
-            if let Some(slot) = dropped {
-                self.send(Command::DropItem {
-                    serial: slot.serial,
-                });
-            } else if let Some(slot) = given {
-                self.giving = Some(slot.serial);
-            } else if index == self.game.active
+            // The items of whoever's turn it is can be used, given and dropped.
+            if index == self.game.active
+                && self.can_open_items()
                 && let Some(slot) = slots.iter().find(|slot| ui::contains(slot.rect, at))
             {
-                self.use_item(slot.serial);
+                self.open_items(Some(slot.serial));
+            } else {
+                self.pinned = Some(index);
             }
             return true;
         }
@@ -843,6 +851,10 @@ impl Map {
         }
         if self.reading.is_some() {
             self.click_reading(table, cursor, viewport);
+            return Ok(());
+        }
+        if self.items.is_some() {
+            self.click_items(table, cursor, viewport);
             return Ok(());
         }
         if self.game.finished() {
@@ -935,6 +947,7 @@ impl Map {
 mod tests {
     use super::*;
     use crate::gfx::test_bundle;
+    use crate::items_view::ItemControl;
     use crate::layout::ROOM;
     use crate::room_card_view::{NOTHING, RoomControl};
     use crate::ui::widgets::Style;
@@ -1791,16 +1804,16 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
-    fn a_held_item_is_used_from_the_panel() -> TestResult {
+    fn a_held_item_is_used_from_the_item_dialog() -> TestResult {
         let mut game = three_players()?;
-        give(&mut game, 0, "healing_salve")?;
+        let salve = give(&mut game, 0, "healing_salve")?;
         let healthy = game.3.game.party[0].stats.might.level();
         game.3.tamper(|game, _| {
             game.party[0].stats.might.adjust(-2);
         });
-        pin(&mut game, 0)?;
-        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
-        click_middle(&mut game, panel.slots[0].rect)?;
+        click_action(&mut game, actions::Action::Items)?;
+        click_item(&mut game, ItemControl::Use(salve))?;
+        assert!(game.3.items.is_none(), "the dialog is put away");
         // The others are in the room, so it asks whom to help: the one who holds it.
         assert!(matches!(
             game.3.game.card.as_ref().map(|card| card.resolution.step()),
@@ -1816,17 +1829,59 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
-    fn a_held_item_can_be_dropped_on_its_holders_turn() -> TestResult {
+    fn a_held_item_can_be_dropped_from_the_item_dialog() -> TestResult {
         let mut game = three_players()?;
-        give(&mut game, 0, "holy_symbol")?;
-        give(&mut game, 0, "dog")?;
-        pin(&mut game, 0)?;
-        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
-        assert!(panel.slots[1].drop.is_none(), "it cannot be dropped");
-        click_middle(&mut game, panel.slots[0].drop.ok_or("no way to drop")?)?;
+        let symbol = give(&mut game, 0, "holy_symbol")?;
+        let dog = give(&mut game, 0, "dog")?;
+        click_action(&mut game, actions::Action::Items)?;
+        let layout = game.3.items_layout(&game.1, VIEWPORT).ok_or("no dialog")?;
+        let buttons = layout.row_buttons();
+        assert!(buttons.contains(&ItemControl::Drop(symbol)));
+        assert!(
+            !buttons.contains(&ItemControl::Drop(dog)),
+            "it cannot be dropped"
+        );
+        click_item(&mut game, ItemControl::Drop(symbol))?;
         let items = game.3.game.party[0].inventory.items();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, "dog");
+        // The dialog stays for what is left, and goes with the last of it.
+        assert!(game.3.items.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn the_items_button_is_only_there_for_someone_holding_something() -> TestResult {
+        let mut game = three_players()?;
+        assert!(action_rect(&game, actions::Action::Items).is_err());
+        give(&mut game, 0, "holy_symbol")?;
+        click_action(&mut game, actions::Action::Items)?;
+        assert!(game.3.items.is_some());
+        // Space and Esc put it away without ending the turn.
+        game.3.key(Key::EndTurn, true, false, VIEWPORT);
+        assert!(game.3.items.is_none());
+        assert_eq!(game.3.game.active, 0);
+        click_action(&mut game, actions::Action::Items)?;
+        escape(&mut game);
+        assert!(game.3.items.is_none());
+        assert_eq!(game.3.game.active, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn clicking_an_item_in_the_panel_opens_the_item_dialog() -> TestResult {
+        let mut game = three_players()?;
+        let axe = give(&mut game, 0, "axe")?;
+        give(&mut game, 1, "holy_symbol")?;
+        pin(&mut game, 1)?;
+        let panel = game.3.stat_panel(1, VIEWPORT).ok_or("no panel")?;
+        click_middle(&mut game, panel.slots[0].rect)?;
+        assert!(game.3.items.is_none(), "it is not their turn");
+        pin(&mut game, 0)?;
+        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
+        click_middle(&mut game, panel.slots[0].rect)?;
+        let dialog = game.3.items.as_ref().ok_or("no dialog")?;
+        assert_eq!((dialog.member, dialog.focus), (0, Some(axe)));
         Ok(())
     }
 
@@ -1861,6 +1916,14 @@ fixture = { trigger = "use", effects = [
         found.map(|(_, _, rect)| *rect).ok_or("no such button")
     }
 
+    /// Clicks a button of the item dialog.
+    fn click_item(game: &mut Rig, control: ItemControl) -> TestResult {
+        let layout = game.3.items_layout(&game.1, VIEWPORT).ok_or("no dialog")?;
+        let rect = layout.button_rect(control).ok_or("no such button")?;
+        click_middle(game, rect)?;
+        Ok(())
+    }
+
     fn click_action(game: &mut Rig, action: actions::Action) -> TestResult {
         let rect = action_rect(game, action)?;
         click_middle(game, rect)?;
@@ -1868,19 +1931,17 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
-    fn an_item_is_given_from_the_panel_by_picking_whom() -> TestResult {
+    fn an_item_is_given_from_the_item_dialog_by_picking_whom() -> TestResult {
         let mut game = three_players()?;
-        give(&mut game, 0, "axe")?;
-        pin(&mut game, 0)?;
-        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
-        click_middle(&mut game, panel.slots[0].give.ok_or("no way to give")?)?;
+        let axe = give(&mut game, 0, "axe")?;
+        click_action(&mut game, actions::Action::Items)?;
+        click_item(&mut game, ItemControl::Give(axe))?;
         assert!(game.3.question().is_some_and(|ask| ask.contains("whom")));
         // Esc backs out; clicking the button gives it.
         escape(&mut game);
         assert!(game.3.giving.is_none());
-        pin(&mut game, 0)?;
-        let panel = game.3.stat_panel(0, VIEWPORT).ok_or("no panel")?;
-        click_middle(&mut game, panel.slots[0].give.ok_or("no way to give")?)?;
+        click_action(&mut game, actions::Action::Items)?;
+        click_item(&mut game, ItemControl::Give(axe))?;
         click_action(&mut game, actions::Action::GiveTo(1))?;
         assert!(game.3.game.party[1].inventory.holds("axe"));
         assert!(!game.3.game.party[0].inventory.holds("axe"));
@@ -2450,6 +2511,52 @@ counters = [{ id = "task", name = "Task" }]
                 "{text:?}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_spirit_board_shows_the_next_room_beside_its_card() -> TestResult {
+        let mut game = three_players()?;
+        game.3.tamper(|game, _| {
+            game.grant(0, "spirit_board_card");
+        });
+        let serial = game
+            .3
+            .tamper(|game, _| {
+                let item = game.party[0]
+                    .inventory
+                    .items()
+                    .iter()
+                    .find(|item| item.id == "spirit_board_card")?;
+                Some(item.serial())
+            })
+            .flatten()
+            .ok_or("no Spirit Board")?;
+        game.3.use_item(serial);
+        wait(&mut game);
+
+        let window = VIEWPORT / ui_scale(VIEWPORT);
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        let room = layout.room_beside().ok_or("no room beside the card")?;
+        assert!(layout.panel.max.x <= room.panel.min.x, "side by side");
+        assert_eq!(layout.panel.min.y, room.panel.min.y, "level");
+        let (left, right) = (layout.panel.min.x, room.panel.max.x);
+        assert!((left + right - window.x).abs() <= 1.0, "{left} {right}");
+        assert!(right <= window.x && left >= 0.0);
+        let [(button, control)] = &layout.buttons[..] else {
+            return Err(format!("one button wanted: {:?}", layout.buttons.len()).into());
+        };
+        assert_eq!(*control, Control::Continue);
+        let middle = (button.rect.min.x + button.rect.max.x) / 2.0;
+        assert!((middle - window.x / 2.0).abs() <= 1.0);
+        assert!(button.rect.min.y >= layout.panel.max.y.max(room.panel.max.y));
+
+        // The room is part of the card: clicking it does not put the card away.
+        let panel = room.panel;
+        click_middle(&mut game, panel)?;
+        assert!(game.3.game.card.is_some());
+        press(&mut game, Control::Continue)?;
+        assert!(game.3.game.card.is_none());
         Ok(())
     }
 

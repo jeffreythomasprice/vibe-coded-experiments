@@ -220,6 +220,7 @@ impl Map {
         }
         self.draw_card(ui, screen);
         self.draw_reading(ui, screen);
+        self.draw_items(ui, screen);
         self.draw_fight(ui, screen);
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;
@@ -373,8 +374,7 @@ impl Map {
         let pointer = self.cursor.map(|at| at / screen.scale);
         layout.draw(ui, self.font, edge, pointer);
         if let Some(dice) = &self.dice {
-            let across = (layout.panel.min.x + layout.panel.max.x) / 2.0;
-            dice.draw(ui, across.round(), layout.dice_top);
+            dice.draw(ui, layout.middle(), layout.dice_top);
         }
     }
 
@@ -937,6 +937,7 @@ impl Map {
             };
             let over = pointer.is_some_and(|at| ui::contains(slot.rect, at));
             let usable = index == self.game.active && self.game.can_use(item);
+            let opens = index == self.game.active && self.can_open_items();
             let edge = if usable && over {
                 WHITE
             } else if usable {
@@ -947,20 +948,8 @@ impl Map {
             if let Some(&picture) = self.item_pictures.get(&item.id) {
                 widgets::slot(ui, slot.rect, picture, edge, PANEL_LAYER);
             }
-            if let Some(drop) = slot.drop {
-                Button::new(drop, "x", Style::Plain).draw(ui, self.font, pointer, 1.0, PANEL_LAYER);
-                if pointer.is_some_and(|at| ui::contains(drop, at)) {
-                    hovered = Some((format!("Drop the {}", item.name), slot.rect));
-                }
-            }
-            if let Some(give) = slot.give {
-                Button::new(give, ">", Style::Plain).draw(ui, self.font, pointer, 1.0, PANEL_LAYER);
-                if pointer.is_some_and(|at| ui::contains(give, at)) {
-                    hovered = Some((format!("Give the {} to someone here", item.name), slot.rect));
-                }
-            }
             if over {
-                let how = if usable { " Click to use." } else { "" };
+                let how = if opens { " Click for options." } else { "" };
                 let tip = format!("{}: {}{how}", item.name, item_rules(item));
                 hovered = Some((tip, slot.rect));
             }

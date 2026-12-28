@@ -430,6 +430,9 @@ pub struct Resolution {
     using: Option<u32>,
     /// What happened that the chart does not say.
     notes: Vec<String>,
+    /// The ids of the rooms on top of the room stack that the card showed, to be shown.
+    #[serde(default)]
+    peeked_rooms: Vec<String>,
     /// What came of it for each member already done with, when it reached several.
     log: Vec<(usize, String)>,
     /// Whether it reached more than one member.
@@ -481,6 +484,7 @@ impl Resolution {
             thrown: (0, Vec::new()),
             using: None,
             notes: Vec::new(),
+            peeked_rooms: Vec::new(),
             log: Vec::new(),
             cancelled: false,
             spent: false,
@@ -594,6 +598,16 @@ impl Resolution {
     /// Adds something that happened, for the card to say.
     pub fn note(&mut self, note: String) {
         self.notes.push(note);
+    }
+
+    /// Says that the card showed the room with this id on top of the room stack.
+    pub fn peek_room(&mut self, id: String) {
+        self.peeked_rooms.push(id);
+    }
+
+    /// The rooms on top of the room stack that the card showed, the top one first.
+    pub fn peeked_rooms(&self) -> &[String] {
+        &self.peeked_rooms
     }
 
     /// What came of the card for each member already done with, if it reached several.

@@ -11,6 +11,13 @@ use crate::ui::{UI_LAYER, ui_scale};
 /// One line each.
 const LOGO: [&str; 3] = ["BETRAYAL", "AT HOUSE", "ON THE HILL"];
 const PROMPT: &str = "CLICK TO CONTINUE";
+const EDITION: &str = "2nd Edition";
+/// The edition line is drawn in the interface font, baked at 8 px.
+const EDITION_SCALE: f32 = 3.0;
+const EDITION_HEIGHT: f32 = 8.0 * EDITION_SCALE;
+/// Space between the logo and the edition line, and between that and the prompt.
+const EDITION_GAP: f32 = 16.0;
+const PROMPT_GAP: f32 = 40.0;
 
 /// The size the logo's font is baked at, which is the height of a line at scale 1.
 pub(crate) const LOGO_PX: f32 = 64.0;
@@ -109,7 +116,8 @@ impl Scene for Title {
         }
         let scale = (window.x * LOGO_SPAN / widest).min(MAX_SCALE);
         let line = LOGO_PX * scale;
-        let top = (window.y * 0.5 - line * LOGO.len() as f32 * 0.6).round();
+        let extra = EDITION_GAP + EDITION_HEIGHT + PROMPT_GAP;
+        let top = (window.y * 0.5 - line * LOGO.len() as f32 * 0.6 - extra * 0.5).round();
         let lit = (255.0 * flicker(time)) as u8;
         for (index, text) in LOGO.iter().enumerate() {
             let y = top + index as f32 * line;
@@ -117,9 +125,23 @@ impl Scene for Title {
             horror_line(ui, self.logo, text, vec2(middle, y), scale, lit);
         }
 
+        let logo_bottom = top + line * LOGO.len() as f32;
+        widgets::text_centered(
+            ui,
+            self.prompt,
+            EDITION,
+            vec2(
+                (window.x / 2.0).round(),
+                (logo_bottom + EDITION_GAP).round(),
+            ),
+            EDITION_SCALE,
+            [235, 225, 205, lit],
+            UI_LAYER,
+        );
+
         let pulse = 0.5 + 0.5 * (time * 2.5).sin();
         let alpha = (110.0 + 145.0 * pulse) as u8;
-        let y = (top + line * LOGO.len() as f32 + 48.0).round();
+        let y = (logo_bottom + EDITION_GAP + EDITION_HEIGHT + PROMPT_GAP).round();
         widgets::text_centered(
             ui,
             self.prompt,

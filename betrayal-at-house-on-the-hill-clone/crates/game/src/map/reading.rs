@@ -2,7 +2,7 @@
 //! cards. Nothing here changes the game.
 
 use ::rules::game::{CardPlace, CardRecord, Origin};
-use cards::Face;
+use cards::{Face, Resolution};
 use data::CardKind;
 use glam::Vec2;
 
@@ -146,8 +146,10 @@ impl Map {
         let reading = self.reading.as_ref().filter(|r| r.card.is_none())?;
         let room = self.room_data(&reading.room)?;
         let info = RoomInfo {
+            banner: None,
             name: room.name.clone(),
             text: room.text.clone(),
+            details: Vec::new(),
             cards: self
                 .game
                 .cards_from(&reading.room)
@@ -161,6 +163,37 @@ impl Map {
             self.font,
             viewport,
         ))
+    }
+
+    /// The room that is on top of the room stack, when the open card showed it, to go
+    /// beside the card: what is printed on it and what is known of it.
+    pub(crate) fn peeked_room_layout(
+        &self,
+        resolution: &Resolution,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Option<RoomLayout> {
+        let room = self.room_data(resolution.peeked_rooms().first()?)?;
+        let areas: Vec<&str> = room.areas.iter().map(|area| area.title()).collect();
+        let draws = match room.card {
+            Some(CardKind::Event) => "Draws an event card",
+            Some(CardKind::Item) => "Draws an item card",
+            Some(CardKind::Omen) => "Draws an omen card",
+            None => "Draws no card",
+        };
+        let info = RoomInfo {
+            banner: Some("Top of the room stack".to_owned()),
+            name: room.name.clone(),
+            text: room.text.clone(),
+            details: vec![
+                format!("Goes on: {}", areas.join(", ")),
+                draws.to_owned(),
+                format!("Doors: {}", room.doors.len()),
+            ],
+            cards: Vec::new(),
+        };
+        let layout = RoomLayout::new(&info, 0, table, self.font, viewport);
+        Some(layout.without_buttons())
     }
 
     /// The layout of the card being read again, with the color of whoever drew it.
@@ -191,7 +224,13 @@ impl Map {
             waiting: None,
         };
         let layout = match resolution {
-            Some(resolution) => CardLayout::new(resolution, &context, table, viewport),
+            Some(resolution) => {
+                let layout = CardLayout::new(resolution, &context, table, viewport);
+                match self.peeked_room_layout(resolution, table, viewport) {
+                    Some(room) => layout.with_room(room, viewport),
+                    None => layout,
+                }
+            }
             None => {
                 let face = Face::drawn(self.game.data.card(&record.card)?);
                 CardLayout::of_face(&face, &context, table, viewport)

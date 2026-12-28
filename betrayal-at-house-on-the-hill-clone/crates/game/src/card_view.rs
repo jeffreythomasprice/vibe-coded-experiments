@@ -9,6 +9,7 @@ use data::{DamageKind, Outcome, Stat};
 use glam::{Vec2, vec2};
 
 use crate::gfx::{Color, DrawList, FontId, SpriteId, SpriteTable, WHITE};
+use crate::room_card_view::RoomLayout;
 use crate::ui::dice;
 use crate::ui::layout::{self, Column};
 use crate::ui::widgets::{self, Button, Style};
@@ -54,6 +55,8 @@ pub(crate) struct CardLayout {
     /// The damage split: a name and share for each of the two stats.
     shares: Vec<(String, Vec2)>,
     pub(crate) buttons: Vec<(Button, Control)>,
+    /// A room shown to the right of the card, as one with it.
+    beside: Option<RoomLayout>,
 }
 
 /// What a card is shown with beyond what its resolution knows.
@@ -463,7 +466,91 @@ impl CardLayout {
                     (Button { rect, ..button }, control)
                 })
                 .collect(),
+            beside: None,
         }
+    }
+
+    /// Moves the card itself, not the buttons under it.
+    fn shift_card(&mut self, by: Vec2) {
+        let moved = |rect: Rect| Rect {
+            min: rect.min + by,
+            max: rect.max + by,
+        };
+        let under = self.panel.max.y;
+        self.panel = moved(self.panel);
+        self.name.1 += by;
+        if let Some((_, rect)) = &mut self.picture {
+            *rect = moved(*rect);
+        }
+        self.flavor.1 += by;
+        self.text.1 += by;
+        for row in &mut self.rows {
+            row.rect = moved(row.rect);
+        }
+        self.status.1 += by;
+        for (_, at) in &mut self.shares {
+            *at += by;
+        }
+        // The damage split's buttons are in the card; the others are under it.
+        for (button, _) in &mut self.buttons {
+            if button.rect.min.y < under {
+                button.rect = moved(button.rect);
+            }
+        }
+    }
+
+    /// The card with `room` beside it on the right, in one block in the middle of the
+    /// screen, with the buttons under both. A screen too narrow for both keeps the card.
+    pub fn with_room(mut self, room: RoomLayout, viewport: Vec2) -> Self {
+        const SPACE: f32 = 10.0;
+        const MARGIN: f32 = 20.0;
+        let window = viewport / ui_scale(viewport);
+        let card_width = self.panel.max.x - self.panel.min.x;
+        let room_width = room.panel.max.x - room.panel.min.x;
+        if card_width + room_width + SPACE + MARGIN > window.x {
+            return self;
+        }
+        let card_height = self.panel.max.y - self.panel.min.y;
+        let room_height = room.panel.max.y - room.panel.min.y;
+        let tallest = card_height.max(room_height);
+        // What is under the card: its buttons and the room kept for the dice.
+        let under = self.dice_top + dice::ROW_HEIGHT - self.panel.max.y;
+        let top = ((window.y - tallest - under) / 2.0).max(4.0).round();
+        let left = ((window.x - card_width - room_width - SPACE) / 2.0).round();
+
+        let to_card = vec2(left - self.panel.min.x, top - self.panel.min.y);
+        let to_room = vec2(
+            left + card_width + SPACE - room.panel.min.x,
+            top - room.panel.min.y,
+        );
+        // The buttons stay in the middle of the screen, but go under the taller of the two.
+        let down = top + tallest - self.panel.max.y;
+        let bottom = self.panel.max.y;
+        self.shift_card(to_card);
+        for (button, _) in &mut self.buttons {
+            if button.rect.min.y >= bottom {
+                button.rect.min.y += down;
+                button.rect.max.y += down;
+            }
+        }
+        self.dice_top = top + tallest + under - dice::ROW_HEIGHT;
+        self.beside = Some(room.shifted(to_room));
+        self
+    }
+
+    /// The middle of the card, and of the room beside it if there is one.
+    pub fn middle(&self) -> f32 {
+        let right = self
+            .beside
+            .as_ref()
+            .map_or(self.panel.max.x, |room| room.panel.max.x);
+        ((self.panel.min.x + right) / 2.0).round()
+    }
+
+    /// The room shown beside the card, if one is.
+    #[cfg(test)]
+    pub(crate) fn room_beside(&self) -> Option<&RoomLayout> {
+        self.beside.as_ref()
     }
 
     /// The button at `at`, in UI units.
@@ -475,6 +562,7 @@ impl CardLayout {
     /// Whether `at` is on the card or one of its buttons.
     pub fn covers(&self, at: Vec2) -> bool {
         ui::contains(self.panel, at)
+            || self.beside.as_ref().is_some_and(|room| room.covers(at))
             || self
                 .buttons
                 .iter()
@@ -482,6 +570,9 @@ impl CardLayout {
     }
 
     pub fn draw(&self, list: &mut DrawList, font: FontId, edge: Color, pointer: Option<Vec2>) {
+        if let Some(room) = &self.beside {
+            room.draw(list, font, pointer);
+        }
         widgets::panel(list, self.panel, edge, CARD_LAYER);
         let middle = (self.panel.min.x + self.panel.max.x) / 2.0;
         let centered = |list: &mut DrawList, text: &str, y: f32, scale: f32, color: Color| {

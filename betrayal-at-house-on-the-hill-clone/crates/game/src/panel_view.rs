@@ -17,7 +17,6 @@ pub(crate) const STATS_HEADER: f32 = 22.0;
 pub(crate) const STATS_PAD: f32 = 8.0;
 const SLOT: f32 = 28.0;
 const SLOT_GAP: f32 = 4.0;
-const DROP: f32 = 12.0;
 /// From the portrait to the panel, which the pointer crosses to get there.
 pub(crate) const PANEL_GAP: f32 = 6.0;
 
@@ -25,10 +24,6 @@ pub(crate) const PANEL_GAP: f32 = 6.0;
 pub(crate) struct ItemSlot {
     pub rect: Rect,
     pub serial: u32,
-    /// Where to click to give it up, when its holder may.
-    pub drop: Option<Rect>,
-    /// Where to click to give it to someone in the room.
-    pub give: Option<Rect>,
 }
 
 pub(crate) struct PanelLayout {
@@ -57,10 +52,8 @@ impl Map {
             at
         });
 
-        // Only whoever's turn it is can give things up, and not in the middle of a card.
-        let droppable = self.pinned == Some(index) && index == self.game.active && self.game.idle();
         let per_row = ((width - 2.0 * STATS_PAD + SLOT_GAP) / (SLOT + SLOT_GAP)) as usize;
-        let row_height = SLOT + DROP + SLOT_GAP;
+        let row_height = SLOT + SLOT_GAP;
         let items = member.inventory.items();
         let slots = items
             .iter()
@@ -70,15 +63,9 @@ impl Map {
                     left + STATS_PAD + (i % per_row) as f32 * (SLOT + SLOT_GAP),
                     top + height + (i / per_row) as f32 * row_height,
                 );
-                let drop = (droppable && item.droppable)
-                    .then(|| layout::rect(at + vec2(0.0, SLOT), vec2(SLOT / 2.0, DROP)));
-                let give = (droppable && item.tradable && !self.game.people_here().is_empty())
-                    .then(|| layout::rect(at + vec2(SLOT / 2.0, SLOT), vec2(SLOT / 2.0, DROP)));
                 ItemSlot {
                     rect: layout::rect(at, Vec2::splat(SLOT)),
                     serial: item.serial(),
-                    drop,
-                    give,
                 }
             })
             .collect();

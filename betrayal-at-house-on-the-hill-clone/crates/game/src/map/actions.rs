@@ -14,6 +14,8 @@ use crate::ui::widgets::button_width;
 /// One thing a button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
+    /// Look over the items held, to use, give or drop.
+    Items,
     Attack,
     /// The hidden traitor turns their token over.
     RevealTraitor,
@@ -92,6 +94,9 @@ impl Map {
         } else if self.game.can_decline() {
             wanted.push((Action::Decline, "Ignore it".to_owned()));
         } else if self.game.card.is_none() {
+            if self.can_open_items() {
+                wanted.push((Action::Items, "Items".to_owned()));
+            }
             if self.game.can_attack() {
                 wanted.push((Action::Attack, "Attack".to_owned()));
             }
@@ -153,6 +158,7 @@ impl Map {
     /// Does what a button asks.
     pub(super) fn do_action(&mut self, action: Action) {
         match action {
+            Action::Items => self.open_items(None),
             Action::Attack => self.send(Command::BeginAttack),
             Action::Decline if self.card_waits_for().is_some() => {}
             Action::Decline => self.send(Command::DeclineCard),

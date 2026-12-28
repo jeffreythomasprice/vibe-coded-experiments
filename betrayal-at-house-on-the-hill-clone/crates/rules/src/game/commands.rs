@@ -560,9 +560,19 @@ impl Game {
             }
         }
         if matches!(stack, data::StackKind::Room | data::StackKind::Any) {
-            let rooms = self.house.peek_deck(count);
-            if !rooms.is_empty() {
-                seen.push(format!("Rooms: {}", rooms.join(", ")));
+            let tiles: Vec<(String, String)> = self
+                .house
+                .peek_tiles(count)
+                .map(|tile| (tile.room.clone(), tile.name.clone()))
+                .collect();
+            if !tiles.is_empty() {
+                let names: Vec<&str> = tiles.iter().map(|(_, name)| name.as_str()).collect();
+                seen.push(format!("Rooms: {}", names.join(", ")));
+            }
+            if let Some(card) = &mut self.card {
+                for (id, _) in tiles {
+                    card.resolution.peek_room(id);
+                }
             }
         }
         let text = format!("You see, on top: {}", seen.join("; "));

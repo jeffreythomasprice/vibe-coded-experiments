@@ -471,12 +471,14 @@ impl House {
 
     /// The names of the top `count` tiles of the stack, the next to be drawn first.
     pub fn peek_deck(&self, count: usize) -> Vec<&str> {
-        self.deck
-            .iter()
-            .rev()
-            .take(count)
+        self.peek_tiles(count)
             .map(|tile| tile.name.as_str())
             .collect()
+    }
+
+    /// The top `count` tiles of the deck, the top one first.
+    pub fn peek_tiles(&self, count: usize) -> impl Iterator<Item = &Tile> {
+        self.deck.iter().rev().take(count)
     }
 
     /// Gives back a drawn tile that was not used, to be drawn again some time.

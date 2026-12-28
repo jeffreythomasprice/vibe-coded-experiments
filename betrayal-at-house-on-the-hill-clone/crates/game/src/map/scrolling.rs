@@ -33,6 +33,9 @@ impl Map {
                 Sheet::Cover { .. } => None,
             };
         }
+        if let Some(dialog) = &mut self.items {
+            return Some((&mut dialog.scroll, ROOM_CARDS));
+        }
         match &mut self.reading {
             Some(reading) if reading.card.is_none() => Some((&mut reading.scroll, ROOM_CARDS)),
             _ => None,
@@ -44,12 +47,15 @@ impl Map {
         if self.sheet().is_some() {
             return self.sheet_layout(table, viewport)?.scroll;
         }
+        if self.items.is_some() {
+            return self.items_layout(table, viewport)?.scroll;
+        }
         self.room_layout(table, viewport)?.scroll
     }
 
     /// Takes the wheel when something scrollable, or any dialog at all, is over the map.
     pub(super) fn scroll_by_wheel(&mut self, notches: f32) -> bool {
-        let open = self.sheet().is_some() || self.reading.is_some();
+        let open = self.sheet().is_some() || self.reading.is_some() || self.items.is_some();
         let mut rest = self.wheel_rest;
         if let Some((first, per_notch)) = self.scrolled() {
             // Positive notches are away from the user, which is up the page.

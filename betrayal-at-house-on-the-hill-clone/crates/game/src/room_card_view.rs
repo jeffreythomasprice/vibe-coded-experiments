@@ -30,8 +30,12 @@ pub(crate) struct CardLine {
 
 /// What there is to say about a room.
 pub(crate) struct RoomInfo {
+    /// A small line above the name, for a room that is shown for another reason.
+    pub banner: Option<String>,
     pub name: String,
     pub text: Option<String>,
+    /// What else is known of the room, a line each.
+    pub details: Vec<String>,
     pub cards: Vec<CardLine>,
 }
 
@@ -58,8 +62,10 @@ impl Row {
 
 pub(crate) struct RoomLayout {
     pub(crate) panel: Rect,
+    banner: Option<(String, Vec2)>,
     name: (Vec<String>, Vec2),
     pub(crate) text: (Vec<String>, Vec2),
+    details: (Vec<String>, Vec2),
     rows: Vec<Row>,
     pub(crate) buttons: Vec<(Button, RoomControl)>,
     /// Set when there are more cards than fit.
@@ -82,17 +88,33 @@ impl RoomLayout {
 
         // Laid out from zero, then moved to the middle once the height is known.
         let mut column = Column::new(vec2(left + PAD, PAD), inner, GAP);
+        let banner = info
+            .banner
+            .as_ref()
+            .map(|banner| (banner.clone(), column.next(10.0).min));
         let name = wrapped(&info.name, 2.0, inner);
         let name_at = column.next(2.0 * tall(&name)).min;
         let text = match &info.text {
             Some(text) => wrapped(text, 1.0, inner),
-            None if info.cards.is_empty() => wrapped(NOTHING, 1.0, inner),
+            None if info.cards.is_empty() && info.details.is_empty() => {
+                wrapped(NOTHING, 1.0, inner)
+            }
             None => Vec::new(),
         };
         let text_at = if text.is_empty() {
             Vec2::ZERO
         } else {
             column.next(tall(&text)).min
+        };
+        let details: Vec<String> = info
+            .details
+            .iter()
+            .flat_map(|line| wrapped(line, 1.0, inner))
+            .collect();
+        let details_at = if details.is_empty() {
+            Vec2::ZERO
+        } else {
+            column.next(tall(&details)).min
         };
 
         // The cards are listed in what is left of the screen, and scroll if they are too many.
@@ -193,8 +215,10 @@ impl RoomLayout {
 
         Self {
             panel: moved(layout::rect(vec2(left, 0.0), vec2(WIDTH, height))),
+            banner: banner.map(|(banner, at)| (banner, at + down)),
             name: (name, name_at + down),
             text: (text, text_at + down),
+            details: (details, details_at + down),
             rows: rows
                 .into_iter()
                 .map(|row| Row {
@@ -205,6 +229,35 @@ impl RoomLayout {
             buttons,
             scroll,
         }
+    }
+
+    /// The same layout `by` further along.
+    pub fn shifted(mut self, by: Vec2) -> Self {
+        let moved = |rect: Rect| Rect {
+            min: rect.min + by,
+            max: rect.max + by,
+        };
+        self.panel = moved(self.panel);
+        if let Some((_, at)) = &mut self.banner {
+            *at += by;
+        }
+        self.name.1 += by;
+        self.text.1 += by;
+        self.details.1 += by;
+        for row in &mut self.rows {
+            row.rect = moved(row.rect);
+        }
+        for (button, _) in &mut self.buttons {
+            button.rect = moved(button.rect);
+        }
+        self.scroll = self.scroll.map(|bar| bar.moved(by));
+        self
+    }
+
+    /// The same layout with nothing to press, for a room shown as part of something else.
+    pub fn without_buttons(mut self) -> Self {
+        self.buttons.clear();
+        self
     }
 
     /// Where each card listed is, in order.
@@ -234,12 +287,18 @@ impl RoomLayout {
     pub fn draw(&self, list: &mut DrawList, font: FontId, pointer: Option<Vec2>) {
         widgets::panel(list, self.panel, theme::EDGE, CARD_LAYER);
         let middle = (self.panel.min.x + self.panel.max.x) / 2.0;
+        if let Some((banner, at)) = &self.banner {
+            let at = vec2(middle, at.y);
+            widgets::text_centered(list, font, banner, at, 1.0, theme::DIMMED, CARD_LAYER);
+        }
         let (name, at) = &self.name;
         for (row, line) in name.iter().enumerate() {
             let at = vec2(middle, at.y + 20.0 * row as f32);
             widgets::text_centered(list, font, line, at, 2.0, theme::ACCENT, CARD_LAYER);
         }
         ui::lines(list, font, &self.text.0, self.text.1, WHITE, CARD_LAYER);
+        let (details, at) = &self.details;
+        ui::lines(list, font, details, *at, theme::DIMMED, CARD_LAYER);
         for row in &self.rows {
             let over = pointer.is_some_and(|at| ui::contains(row.rect, at));
             let fill = if over {
