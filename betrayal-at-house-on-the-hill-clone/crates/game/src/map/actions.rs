@@ -43,6 +43,8 @@ pub(crate) enum Action {
     HauntPage,
     /// Look at one's own secret tokens.
     Tokens,
+    /// Open the event log.
+    Log,
 }
 
 const ROW: f32 = 22.0;
@@ -144,6 +146,7 @@ impl Map {
                 wanted.push((Action::Tokens, "Look at your tokens".to_owned()));
             }
         }
+        wanted.push((Action::Log, "Log (L)".to_owned()));
         wanted
             .into_iter()
             .enumerate()
@@ -162,6 +165,7 @@ impl Map {
     pub(super) fn do_action(&mut self, action: Action) {
         match action {
             Action::Items => self.open_items(None),
+            Action::Log => self.open_log(),
             Action::Attack => self.send(Command::BeginAttack),
             Action::Decline if self.card_waits_for().is_some() => {}
             Action::Decline => self.send(Command::DeclineCard),

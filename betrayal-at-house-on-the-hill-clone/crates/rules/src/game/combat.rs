@@ -204,7 +204,7 @@ impl Game {
             twin_of: None,
             mob: None,
         });
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         token
     }
 
@@ -623,7 +623,7 @@ impl Game {
             here == foe_at,
         );
         if let Err(refused) = checked {
-            self.events.push(Event::Notice(refused.to_string()));
+            self.emit(Event::Notice(refused.to_string()));
             return;
         }
         let checks_first = weapon_item
@@ -786,7 +786,7 @@ impl Game {
                 self.foe_name(fight.foe),
             ),
         };
-        self.events.push(Event::Fought {
+        self.emit(Event::Fought {
             attacker: fight.attack_roll.faces().to_vec(),
             defender: fight.defence_roll.faces().to_vec(),
             attacker_name,
@@ -916,7 +916,7 @@ impl Game {
     fn finish_fight(&mut self, fight: Fight, rng: &mut fastrand::Rng) {
         if let Some(contest) = &fight.contest {
             let (first, second) = (fight.attack_roll.total(), fight.defence_roll.total());
-            self.events.push(Event::Notice(format!(
+            self.emit(Event::Notice(format!(
                 "{}: {first} against {}: {second}",
                 contest.names[0], contest.names[1]
             )));
@@ -947,7 +947,7 @@ impl Game {
         );
         let attacker_name = self.foe_name(Foe::Explorer(attacker));
         let foe_name = self.foe_name(foe);
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "{attacker_name} attacks {foe_name} with {}: {} against {}",
             stat.name(),
             attack_roll.total(),
@@ -1039,8 +1039,7 @@ impl Game {
                 self.hurt(Foe::Explorer(attacker), outcome.kind, margin);
             }
             _ => {
-                self.events
-                    .push(Event::Notice("A tie: nobody is hurt".to_owned()));
+                self.emit(Event::Notice("A tie: nobody is hurt".to_owned()));
             }
         }
         self.advance(rng);
@@ -1063,8 +1062,8 @@ impl Game {
         if let Some(member) = self.party.get_mut(self.active) {
             member.inventory.add(item, &mut member.stats);
         }
-        self.events.push(Event::Notice(format!("Took the {name}")));
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::Notice(format!("Took the {name}")));
+        self.emit(Event::MonstersChanged);
         self.refresh_reach();
     }
 
@@ -1086,13 +1085,13 @@ impl Game {
         let places: Vec<usize> = (0..count).collect();
         let taken = self.floors.pick_up(&at, &places);
         let name = self.foe_name(Foe::Monster(self.monsters[index].monster.token));
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "{name} picks up {} item{}",
             taken.len(),
             if taken.len() == 1 { "" } else { "s" }
         )));
         self.monsters[index].carried.extend(taken);
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
     }
 
     /// The items of an explorer that can be stolen, by serial.
@@ -1126,7 +1125,7 @@ impl Game {
         if let Some(thief_member) = self.party.get_mut(thief) {
             thief_member.inventory.add(item, &mut thief_member.stats);
         }
-        self.events.push(Event::Notice(format!("Took the {name}")));
+        self.emit(Event::Notice(format!("Took the {name}")));
         // Some items hurt the one they are taken from.
         if !penalty.is_empty() {
             let face = cards::combat_face(&name, "It was taken from you.", penalty);
@@ -1213,7 +1212,7 @@ impl Game {
         );
         attacker_roll.add(mods.attacker_total);
         defence_roll.add(mods.defender_total);
-        self.events.push(Event::Fought {
+        self.emit(Event::Fought {
             attacker: attacker_roll.faces().to_vec(),
             defender: defence_roll.faces().to_vec(),
             attacker_name: self.foe_name(Foe::Monster(token)),
@@ -1231,7 +1230,7 @@ impl Game {
         );
         let name = self.foe_name(Foe::Monster(token));
         let victim_name = self.foe_name(Foe::Explorer(victim));
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "{name} attacks {victim_name} with {}: {} against {}",
             stat.name(),
             attacker_roll.total(),
@@ -1491,7 +1490,7 @@ impl Game {
             Ok(changed) => {
                 self.made_again(&changed, rng);
                 self.add_rules(area, pos);
-                self.events.push(Event::RoomPlaced { area, pos });
+                self.emit(Event::RoomPlaced { area, pos });
                 self.refresh_reach();
                 Some((area, pos))
             }
@@ -1505,7 +1504,7 @@ impl Game {
     /// Ends the monsters' turn.
     pub(super) fn end_monster_turn(&mut self) {
         self.villains.new_round();
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         self.bury();
     }
 

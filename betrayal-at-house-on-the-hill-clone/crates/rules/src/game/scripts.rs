@@ -128,7 +128,7 @@ impl Game {
         else {
             return;
         };
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "The Music Box is {}",
             if open { "open" } else { "closed" }
         )));
@@ -221,8 +221,8 @@ impl Game {
         };
         if let Some(item) = each.inventory.lose(serial, &mut each.stats) {
             self.floors.drop_items(&at, [item]);
-            self.events.push(Event::MonstersChanged);
-            self.events.push(Event::Notice(
+            self.emit(Event::MonstersChanged);
+            self.emit(Event::Notice(
                 "The Music Box is dropped, still open".to_owned(),
             ));
         }

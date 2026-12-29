@@ -7,10 +7,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use data::{Area, GameData, Stat, Winner};
 use house::Pos;
 use protocol::Command;
-use rules::game::{Event, Game};
+use rules::game::{Game, LogKind};
 
 use crate::play::Play;
-use crate::player::{act, name, room_at, settle, title};
+use crate::player::{act, name, room_at, settle};
 use crate::scenario::{CharacterSetup, Scenario, ScenarioError};
 
 const MAX_MOVES: u32 = 2000;
@@ -95,8 +95,8 @@ struct Record {
     start: Option<StartState>,
     rounds: u32,
     counters: BTreeMap<String, i64>,
-    /// Where each monster was last seen.
-    monsters: BTreeMap<u32, String>,
+    /// How many entries of the game's log are written down.
+    printed: usize,
 }
 
 impl Record {
@@ -107,92 +107,25 @@ impl Record {
         }
     }
 
-    /// Takes down what the game has to tell, and where the monsters have got to.
+    /// Takes down what the game has logged since the last time, and how the haunt stands.
     fn observe(&mut self, play: &mut Play) {
         play.refresh();
-        let events = std::mem::take(&mut play.events);
+        // What the screen is told is in the log too.
+        play.events.clear();
+        let log = play.client.log();
         let game: &Game = &play.client;
-        for event in events {
-            match event {
-                Event::TurnStarted(member) => {
-                    let at = game
-                        .room_of(member)
-                        .map_or_else(String::new, |(area, pos)| room_at(game, area, pos));
-                    self.say(format!(
-                        "== {}'s turn, in the {at} (stats {})",
-                        name(game, member),
-                        stats(game, member)
-                    ));
-                }
-                Event::Thrown(faces) => self.say(format!(
-                    "   dice {faces:?} = {}",
-                    faces.iter().map(|&face| u32::from(face)).sum::<u32>()
-                )),
-                Event::CardOpened => {
-                    if let Some(card) = &game.card {
-                        self.say(format!("   card: {}", card.resolution.face().name));
-                    }
-                }
-                Event::Died(deaths) => {
-                    for death in deaths {
-                        self.say(format!("   {death}"));
-                    }
-                }
-                Event::Moved(member) | Event::MovedWith(member) => {
-                    if let Some((area, pos)) = game.room_of(member) {
-                        self.say(format!(
-                            "   {} is moved to the {}",
-                            name(game, member),
-                            room_at(game, area, pos)
-                        ));
-                    }
-                }
-                Event::RoomPlaced { area, pos } => self.say(format!(
-                    "   the {} is placed on the {}",
-                    room_at(game, area, pos),
-                    area.title()
-                )),
-                Event::Notice(text) => self.say(format!("   {text}")),
-                Event::NothingDrawn { room } => {
-                    self.say(format!("   nothing in the {}", title(&game.data, &room)));
-                }
-                Event::HauntBegan { number, name } => {
+        for entry in log.get(self.printed..).unwrap_or_default() {
+            match &entry.kind {
+                LogKind::TurnStarted { .. } => self.say(format!("== {}", entry.text())),
+                LogKind::HauntBegan { number, name } => {
                     self.say(format!("*** haunt {number}: {name}"));
                 }
-                Event::Fought {
-                    attacker,
-                    defender,
-                    attacker_name,
-                    defender_name,
-                } => self.say(format!(
-                    "   fight: {attacker_name} {attacker:?} against {defender_name} {defender:?}"
-                )),
-                // Said by a notice as well, and by the last line.
-                Event::HauntOutcome { .. }
-                | Event::CardClosed
-                | Event::RoomsChanged(_)
-                | Event::FallingDrawn { .. }
-                | Event::ItemUsed
-                | Event::Shown { .. }
-                | Event::MonstersChanged => {}
+                // Said by the last line.
+                LogKind::HauntOutcome { .. } => {}
+                _ => self.say(format!("   {}", entry.text())),
             }
         }
-        for index in 0..game.monsters.len() {
-            let Some(each) = game.monsters.get(index) else {
-                break;
-            };
-            let token = each.monster.token;
-            let what = format!("{} {token}", each.kind.name);
-            let now = if each.monster.dead {
-                "gone".to_owned()
-            } else {
-                format!("in the {}", room_at(game, each.at.0, each.at.1))
-            };
-            if self.monsters.get(&token) != Some(&now) {
-                self.say(format!("   {what} is {now}"));
-                self.monsters.insert(token, now);
-            }
-        }
+        self.printed = log.len();
         if let Some(rt) = &game.rt {
             self.rounds = rt.rounds;
             for counter in rt.def.iter().flat_map(|def| &def.counters) {

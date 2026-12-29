@@ -134,7 +134,7 @@ impl Map {
                 }
                 // The end screen says how it ended, once the game is put away.
                 Event::HauntOutcome { .. } => {}
-                Event::MonstersChanged => {}
+                Event::MonstersChanged | Event::Logged(_) => {}
             }
         }
         self.say_nothing_drawn();

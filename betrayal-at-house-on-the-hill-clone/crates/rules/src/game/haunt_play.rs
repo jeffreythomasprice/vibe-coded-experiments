@@ -867,11 +867,11 @@ impl Game {
         self.asking = None;
         self.asks.clear();
         self.phase = None;
-        self.events.push(Event::HauntOutcome {
+        self.emit(Event::HauntOutcome {
             winners: outcome.winners,
             reason: outcome.reason,
         });
-        self.events.push(Event::Notice(text));
+        self.emit(Event::Notice(text));
         self.refresh_reach();
     }
 
@@ -1027,7 +1027,7 @@ impl Game {
             } else {
                 "was the traitor"
             };
-            self.events.push(Event::Notice(format!(
+            self.emit(Event::Notice(format!(
                 "{name}'s token was {}: {name} {was}",
                 tokens
                     .iter()
@@ -1131,7 +1131,7 @@ impl Game {
                 for member in self.members_of(*who) {
                     if let Some(cell) = self.cell_in(member, area, pos, rng) {
                         self.party[member].mob.teleport(cell);
-                        self.events.push(Event::Moved(member));
+                        self.emit(Event::Moved(member));
                         self.arrive(member, area, pos);
                     }
                 }
@@ -1193,7 +1193,7 @@ impl Game {
                 }
             }
             SetupStep::RevealText { text, .. } => {
-                self.events.push(Event::Notice(text.clone()));
+                self.emit(Event::Notice(text.clone()));
             }
             SetupStep::RevealTraitor => {
                 if let Some(traitor) = self.hidden_traitor() {
@@ -1488,7 +1488,7 @@ impl Game {
             Ok(changed) => {
                 self.made_again(&changed, rng);
                 self.add_rules(area, pos);
-                self.events.push(Event::RoomPlaced { area, pos });
+                self.emit(Event::RoomPlaced { area, pos });
                 self.refresh_reach();
             }
             Err(error) => {
@@ -1717,12 +1717,12 @@ impl Game {
                 }
             }
         };
-        self.events.push(Event::Notice(said));
+        self.emit(Event::Notice(said));
         self.drop_carried(token);
         if matches!(result, DefeatResult::Stun | DefeatResult::Damage(_)) {
             self.with_scripts(|script, game| script.monster_defeated(game, token));
         }
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         self.check_outcome();
     }
 
@@ -1758,8 +1758,7 @@ impl Game {
         }
         let name = self.party[member].name.clone();
         if !hidden {
-            self.events
-                .push(Event::Notice(format!("{name} is now a traitor")));
+            self.emit(Event::Notice(format!("{name} is now a traitor")));
         }
     }
 
@@ -1784,8 +1783,7 @@ impl Game {
             rt.converted.insert(member);
         }
         self.spawn_def_monster(def, area, pos);
-        self.events
-            .push(Event::Notice(format!("{name} becomes a {}", def.name)));
+        self.emit(Event::Notice(format!("{name} becomes a {}", def.name)));
     }
 
     /// The hero leaves the house.
@@ -1801,8 +1799,7 @@ impl Game {
         if let Some(rt) = &mut self.rt {
             rt.escaped.insert(member);
         }
-        self.events
-            .push(Event::Notice(format!("{name} escapes from the house")));
+        self.emit(Event::Notice(format!("{name} escapes from the house")));
     }
 
     /// Brings someone who had got out back into the room.
@@ -1845,8 +1842,7 @@ impl Game {
         if let Some(rt) = &mut self.rt {
             rt.destroyed.insert(item.id);
         }
-        self.events
-            .push(Event::Notice(format!("The {name} is destroyed")));
+        self.emit(Event::Notice(format!("The {name} is destroyed")));
         self.check_outcome();
         true
     }
@@ -1905,8 +1901,7 @@ impl Game {
                 *m != member
             }
         });
-        self.events
-            .push(Event::Died(vec![format!("{name} has died")]));
+        self.emit(Event::Died(vec![format!("{name} has died")]));
         self.haunt_death(member);
         self.check_outcome();
     }
@@ -1955,7 +1950,7 @@ impl Game {
         if let Some(index) = self.monster_index(token) {
             self.monsters[index].monster.stun();
             self.drop_carried(token);
-            self.events.push(Event::MonstersChanged);
+            self.emit(Event::MonstersChanged);
         }
     }
 
@@ -1963,7 +1958,7 @@ impl Game {
         if let Some(index) = self.monster_index(token) {
             self.monsters[index].monster.dead = true;
             self.drop_carried(token);
-            self.events.push(Event::MonstersChanged);
+            self.emit(Event::MonstersChanged);
             self.check_outcome();
         }
     }
@@ -1972,7 +1967,7 @@ impl Game {
     pub fn move_monster(&mut self, token: u32, to: (Area, Pos)) {
         if let Some(index) = self.monster_index(token) {
             self.monsters[index].at = to;
-            self.events.push(Event::MonstersChanged);
+            self.emit(Event::MonstersChanged);
         }
     }
 
@@ -1980,7 +1975,7 @@ impl Game {
     pub fn place_explorer(&mut self, member: usize, to: (Area, Pos), rng: &mut fastrand::Rng) {
         if let Some(cell) = self.cell_in(member, to.0, to.1, rng) {
             self.party[member].mob.teleport(cell);
-            self.events.push(Event::Moved(member));
+            self.emit(Event::Moved(member));
             self.arrive(member, to.0, to.1);
             self.refresh_reach();
         }
@@ -2019,7 +2014,7 @@ impl Game {
             self.kill_monster(token);
         }
         self.refresh_reach();
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
     }
 
     // ------------------------------------------------------------------ hidden traitor
@@ -2100,8 +2095,7 @@ impl Game {
             }
         }
         let name = self.party[member].name.clone();
-        self.events
-            .push(Event::Notice(format!("{name} is the traitor!")));
+        self.emit(Event::Notice(format!("{name} is the traitor!")));
         self.check_outcome();
     }
 
@@ -2161,8 +2155,7 @@ impl Game {
             .filter(|&seat| secrets.held(seat).contains(&1))
             .collect();
         let names = format!("{} and {}", self.party[active].name, self.party[with].name);
-        self.events
-            .push(Event::Notice(format!("{names} exchange tokens")));
+        self.emit(Event::Notice(format!("{names} exchange tokens")));
         for seat in holders {
             self.become_traitor(seat);
         }

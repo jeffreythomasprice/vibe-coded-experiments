@@ -249,6 +249,10 @@ impl Game {
             restart_order: view.restart_order,
             extra_turn: view.extra_turn,
             closed: view.closed,
+            log: Vec::new(),
+            log_taken: 0,
+            log_seen: None,
+            turns_started: 0,
         }
     }
 }

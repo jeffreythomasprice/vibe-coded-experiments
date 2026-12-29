@@ -316,7 +316,7 @@ impl Game {
         tracing::info!(number = state.number, name = %state.name, ?traitor, "the haunt begins");
         self.haunt = Some(state);
         self.restart_order = Some(self.active);
-        self.events.push(Event::HauntBegan {
+        self.emit(Event::HauntBegan {
             number: haunt.number,
             name,
         });
@@ -325,7 +325,7 @@ impl Game {
         if !self.is_over()
             && let Some(banner) = self.haunt_banner()
         {
-            self.events.push(Event::Notice(banner));
+            self.emit(Event::Notice(banner));
         }
         self.refresh_reach();
     }

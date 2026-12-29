@@ -727,7 +727,7 @@ impl Game {
                 Ok(changed) => {
                     self.made_again(&changed, rng);
                     self.add_rules(area, pos);
-                    self.events.push(Event::RoomPlaced { area, pos });
+                    self.emit(Event::RoomPlaced { area, pos });
                     self.refresh_reach();
                     self.monsters[index].at = (area, pos);
                 }
@@ -748,7 +748,7 @@ impl Game {
             };
             phase.moved = true;
         }
-        self.events.push(super::Event::MonstersChanged);
+        self.emit(super::Event::MonstersChanged);
         self.haunt_monster_moved(token, rng);
         if self.monsters[index].kind.mover == Mover::Nobody {
             self.finish_monster(rng);

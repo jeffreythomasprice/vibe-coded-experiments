@@ -13,6 +13,8 @@ use crate::ui::ui_scale;
 const SHEET_LINES: f32 = 3.0;
 /// Cards of a room to a notch.
 const ROOM_CARDS: f32 = 1.0;
+/// Lines of the log to a notch.
+const LOG_LINES: f32 = 3.0;
 
 /// A thumb being dragged. The bar is as it was when it was pressed: there is no table to
 /// lay the dialog out again while the pointer moves.
@@ -33,6 +35,9 @@ impl Map {
                 Sheet::Cover { .. } => None,
             };
         }
+        if let Some(dialog) = &mut self.log_dialog {
+            return Some((&mut dialog.scroll, LOG_LINES));
+        }
         if let Some(dialog) = &mut self.items {
             return Some((&mut dialog.scroll, ROOM_CARDS));
         }
@@ -47,6 +52,9 @@ impl Map {
         if self.sheet().is_some() {
             return self.sheet_layout(table, viewport)?.scroll;
         }
+        if self.log_dialog.is_some() {
+            return self.log_layout(table, viewport)?.scroll;
+        }
         if self.items.is_some() {
             return self.items_layout(table, viewport)?.scroll;
         }
@@ -55,7 +63,10 @@ impl Map {
 
     /// Takes the wheel when something scrollable, or any dialog at all, is over the map.
     pub(super) fn scroll_by_wheel(&mut self, notches: f32) -> bool {
-        let open = self.sheet().is_some() || self.reading.is_some() || self.items.is_some();
+        let open = self.sheet().is_some()
+            || self.reading.is_some()
+            || self.items.is_some()
+            || self.log_dialog.is_some();
         let mut rest = self.wheel_rest;
         if let Some((first, per_notch)) = self.scrolled() {
             // Positive notches are away from the user, which is up the page.

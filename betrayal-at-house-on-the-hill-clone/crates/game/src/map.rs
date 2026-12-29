@@ -26,6 +26,7 @@ mod actions;
 mod flow;
 mod haunt;
 mod items;
+mod log;
 mod omens;
 mod reading;
 mod reveal;
@@ -34,6 +35,7 @@ mod tips;
 mod tokens;
 
 pub(crate) use items::ItemsDialog;
+pub(crate) use log::LogDialog;
 pub(crate) use reading::Reading;
 
 /// How far, in device pixels, the pointer may stray for a press of the right button to
@@ -69,6 +71,8 @@ pub enum Key {
     Cancel,
     /// Held by an unseen player to see themselves.
     Peek,
+    /// Opens or closes the event log.
+    Log,
 }
 
 impl Key {
@@ -208,6 +212,8 @@ pub(crate) struct Map {
     pub(crate) reading: Option<Reading>,
     /// The active character's items, being looked over.
     pub(crate) items: Option<ItemsDialog>,
+    /// The event log, being read.
+    pub(crate) log_dialog: Option<LogDialog>,
     /// A room found with nothing to draw, to be said once no card is in the way.
     unread: Option<String>,
     /// The left button went down on the minimap and is still held.
@@ -321,6 +327,7 @@ impl Map {
             pressed_at: None,
             reading: None,
             items: None,
+            log_dialog: None,
             unread: None,
             scrubbing: false,
             scroll_drag: None,
@@ -455,6 +462,7 @@ impl Map {
         self.cursor.filter(|&cursor| {
             self.reading.is_none()
                 && self.items.is_none()
+                && self.log_dialog.is_none()
                 && self.sheet().is_none()
                 && !self.scrubbing
                 && !carded
@@ -468,7 +476,7 @@ impl Map {
 
     /// Whose stat panel is showing, as a place in `party`.
     pub(crate) fn shown_panel(&self) -> Option<usize> {
-        if self.items.is_some() {
+        if self.items.is_some() || self.log_dialog.is_some() {
             return None;
         }
         self.pinned.or(self.peek)
@@ -538,7 +546,7 @@ impl Map {
         {
             self.pressed_at = None;
         }
-        if self.reading.is_some() || self.items.is_some() {
+        if self.reading.is_some() || self.items.is_some() || self.log_dialog.is_some() {
             return;
         }
         match to.and_then(|to| self.portrait_at(to, viewport)) {
@@ -585,6 +593,13 @@ impl Map {
             self.held.remove(&key);
             return;
         }
+        // The log, once open, takes the keys that would act on the game under it.
+        if self.log_dialog.is_some() {
+            if !repeat && matches!(key, Key::EndTurn | Key::Cancel | Key::Log) {
+                self.log_dialog = None;
+            }
+            return;
+        }
         // Dice shown for the monsters are put away first.
         if self.shown_held && matches!(key, Key::EndTurn | Key::Cancel) {
             if !repeat {
@@ -603,6 +618,12 @@ impl Map {
             let page = matches!(sheet, crate::sheet_view::Sheet::Page { .. });
             if key == Key::EndTurn && page && !repeat {
                 self.turn_sheet(crate::sheet_view::SheetControl::Done);
+            }
+            return;
+        }
+        if key == Key::Log {
+            if !repeat {
+                self.open_log();
             }
             return;
         }
@@ -632,6 +653,8 @@ impl Map {
             Key::TurnLeft if !repeat => self.turn_either(3, viewport),
             Key::TurnRight if !repeat => self.turn_either(1, viewport),
             Key::TurnLeft | Key::TurnRight => {}
+            // Handled before the game's own keys.
+            Key::Log => {}
             // Puts away what is being read, and does not end the turn under it.
             Key::EndTurn if !repeat && (self.reading.is_some() || self.items.is_some()) => {
                 self.reading = None;
@@ -851,6 +874,10 @@ impl Map {
         }
         if self.sheet().is_some() {
             self.click_sheet(table, cursor, viewport);
+            return Ok(());
+        }
+        if self.log_dialog.is_some() {
+            self.click_log(table, cursor, viewport);
             return Ok(());
         }
         if self.reading.is_some() {
@@ -1935,6 +1962,44 @@ fixture = { trigger = "use", effects = [
         escape(&mut game);
         assert!(game.3.items.is_none());
         assert_eq!(game.3.game.active, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn the_log_opens_with_l_or_its_button_and_says_what_happened() -> TestResult {
+        let mut game = three_players()?;
+        give(&mut game, 0, "holy_symbol")?;
+        game.3.key(Key::Log, true, false, VIEWPORT);
+        assert!(game.3.log_dialog.is_some());
+        let layout = game.3.log_layout(&game.1, VIEWPORT).ok_or("no log")?;
+        let text = layout.shown_text().join("\n");
+        assert!(text.contains("Turn 1:"), "{text}");
+        assert!(text.contains("gained 2 sanity (4 -> 6)"), "{text}");
+        assert!(text.contains("gained the omen Holy Symbol"), "{text}");
+        // Esc puts it away without ending the turn, and so does the key again.
+        escape(&mut game);
+        assert!(game.3.log_dialog.is_none());
+        assert_eq!(game.3.game.active, 0);
+        click_action(&mut game, actions::Action::Log)?;
+        assert!(game.3.log_dialog.is_some());
+        game.3.key(Key::Log, true, false, VIEWPORT);
+        assert!(game.3.log_dialog.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_log_can_be_narrowed_to_one_explorer() -> TestResult {
+        let mut game = three_players()?;
+        give(&mut game, 0, "holy_symbol")?;
+        give(&mut game, 1, "axe")?;
+        game.3.key(Key::Log, true, false, VIEWPORT);
+        let lines = game.3.log_lines(Some(1));
+        let text: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert!(text.iter().any(|line| line.contains("Axe")), "{text:?}");
+        assert!(
+            !text.iter().any(|line| line.contains("Holy Symbol")),
+            "{text:?}"
+        );
         Ok(())
     }
 

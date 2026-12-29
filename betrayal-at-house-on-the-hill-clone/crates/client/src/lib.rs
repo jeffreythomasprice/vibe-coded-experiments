@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use data::GameData;
 use protocol::{Command, Connection, SeatId, SeatInfo, ServerMessage};
-use rules::game::{Game, GameView, StateSummary};
+use rules::game::{Event, Game, GameView, LogEntry, StateSummary};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -26,6 +26,8 @@ pub struct Client {
     /// What the last state logged said, so that one is only logged when it says
     /// something else: they come every frame.
     logged: Option<StateSummary>,
+    /// Everything the server has logged so far, oldest first.
+    log: Vec<LogEntry>,
 }
 
 impl Client {
@@ -49,12 +51,18 @@ impl Client {
             me: None,
             seats: Vec::new(),
             logged: Some(summary),
+            log: Vec::new(),
         };
         for message in others {
             client.accept(message);
         }
         client.take_welcome();
         Ok(client)
+    }
+
+    /// The game's log so far: what happened, in order.
+    pub fn log(&self) -> &[LogEntry] {
+        &self.log
     }
 
     /// Who this client is, once the server has said.
@@ -105,7 +113,7 @@ impl Client {
     }
 
     /// Logs a message and puts it where it goes.
-    fn accept(&mut self, message: ServerMessage) {
+    fn accept(&mut self, mut message: ServerMessage) {
         match message {
             ServerMessage::State(view) => {
                 self.note_state(&view);
@@ -115,7 +123,20 @@ impl Client {
             ServerMessage::Welcome { you, ref seats } => {
                 tracing::info!(seat = %you, seats = seats.len(), "connected");
             }
-            ServerMessage::Events(ref events) => tracing::info!(?events, "received events"),
+            ServerMessage::Events(ref mut events) => {
+                // The log is kept here, and each entry is the console's account of the game.
+                for event in std::mem::take(events) {
+                    if let Event::Logged(entries) = event {
+                        for entry in entries {
+                            tracing::info!(turn = entry.turn, "{}", entry.text());
+                            self.log.push(entry);
+                        }
+                    } else {
+                        events.push(event);
+                    }
+                }
+                tracing::debug!(?events, "received events");
+            }
             ServerMessage::Rejected { ref reason } => {
                 tracing::warn!(%reason, "command refused");
             }

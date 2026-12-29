@@ -85,7 +85,7 @@ impl Game {
                 self.made_again(&changed, rng);
                 self.add_rules(area, pos);
                 self.discoverers.insert((area, pos), member);
-                self.events.push(Event::RoomPlaced { area, pos });
+                self.emit(Event::RoomPlaced { area, pos });
                 self.drop_into(member, area, pos, rng);
                 true
             }
@@ -270,12 +270,12 @@ impl Game {
             free_for: Some(member),
         });
         let name = self.links.last().map_or("link", Link::name);
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "A {name} joins {} and {}",
             self.room_name(from.0, from.1),
             self.room_name(end.0, end.1)
         )));
-        self.events.push(Event::RoomsChanged(vec![from, end]));
+        self.emit(Event::RoomsChanged(vec![from, end]));
     }
 
     /// The links the active character could take from their room, with where each goes.
@@ -430,7 +430,7 @@ impl Game {
         if let Some(to) = self.step_towards(at, &[target]) {
             self.move_monster(token, to);
         }
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
     }
 
     /// Asks the traitor which monster the Spirit Board brings closer next.

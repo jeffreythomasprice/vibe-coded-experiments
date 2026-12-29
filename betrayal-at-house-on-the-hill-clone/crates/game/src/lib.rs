@@ -8,6 +8,7 @@ mod items_view;
 mod layout;
 #[cfg(target_arch = "wasm32")]
 pub mod loader;
+mod log_view;
 pub mod map;
 mod map_view;
 mod minimap;

@@ -309,7 +309,7 @@ impl Game {
                 tracing::info!(?area, ?pos, "no room will ever fit; boarding it up");
                 self.house.board_up(area, pos);
                 self.free_doorways(area, opening.from, rng);
-                self.events.push(Event::Notice(
+                self.emit(Event::Notice(
                     "No room will ever fit there. Your turn ends.".to_owned(),
                 ));
                 if self.floor_is_sealed(area) {
@@ -366,7 +366,7 @@ impl Game {
         self.made_again(&changed, rng);
         self.add_rules(area, pos);
         self.discoverers.insert((area, pos), self.active);
-        self.events.push(Event::RoomPlaced { area, pos });
+        self.emit(Event::RoomPlaced { area, pos });
         self.step_into_doorway(opening, rng);
         if let Some(member) = self.party.get_mut(self.active) {
             member.entered_by = Some(opening.entry());
@@ -424,7 +424,7 @@ impl Game {
                 member,
                 room: Some(room),
             }),
-            None => self.events.push(Event::NothingDrawn { room }),
+            None => self.emit(Event::NothingDrawn { room }),
         }
     }
 

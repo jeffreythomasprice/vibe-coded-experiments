@@ -242,6 +242,7 @@ impl Map {
         self.draw_card(ui, screen);
         self.draw_reading(ui, screen);
         self.draw_items(ui, screen);
+        self.draw_log(ui, screen);
         self.draw_fight(ui, screen);
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;

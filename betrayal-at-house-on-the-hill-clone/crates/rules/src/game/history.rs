@@ -101,6 +101,7 @@ impl Game {
                 .map(|(area, pos)| self.room_name(area, pos))
                 .unwrap_or_default()
         });
+        self.log_draw(member, card, kind, &room);
         self.history.push(CardRecord {
             card: card.to_owned(),
             kind,

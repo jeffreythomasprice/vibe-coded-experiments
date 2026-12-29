@@ -210,7 +210,7 @@ impl Game {
         if let Some(next) = next {
             self.active = next;
             tracing::info!(name = %self.party[next].name, "turn begins");
-            self.events.push(Event::TurnStarted(next));
+            self.emit(Event::TurnStarted(next));
         }
         self.turn_over = false;
         self.lingering = false;

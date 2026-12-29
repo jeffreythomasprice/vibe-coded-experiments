@@ -18,6 +18,15 @@ pub struct Counters {
     order: Vec<(String, String, bool)>,
 }
 
+/// One counter as it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CounterEntry {
+    pub id: String,
+    pub name: String,
+    pub value: i64,
+    pub max: Option<i64>,
+}
+
 impl Counters {
     /// The counters a haunt has, all at 0 until [`Self::set`].
     pub fn new(defs: &[CounterDef]) -> Self {
@@ -58,6 +67,19 @@ impl Counters {
     pub fn change(&mut self, id: &str, by: i64) -> i64 {
         let now = self.get(id);
         self.set(id, now.saturating_add(by))
+    }
+
+    /// Every counter, in the order the haunt wrote them.
+    pub fn entries(&self) -> Vec<CounterEntry> {
+        self.order
+            .iter()
+            .map(|(id, name, _)| CounterEntry {
+                id: id.clone(),
+                name: name.clone(),
+                value: self.get(id),
+                max: self.limits.get(id).and_then(|(_, high)| *high),
+            })
+            .collect()
     }
 
     /// The shown ones as `Name 2`, for the status line.

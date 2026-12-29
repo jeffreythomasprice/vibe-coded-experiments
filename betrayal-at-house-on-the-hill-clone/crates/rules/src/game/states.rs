@@ -376,7 +376,7 @@ impl Game {
             Ok(changed) => {
                 self.made_again(&changed, rng);
                 self.add_rules(area, pos);
-                self.events.push(Event::RoomPlaced { area, pos });
+                self.emit(Event::RoomPlaced { area, pos });
                 self.refresh_reach();
                 true
             }

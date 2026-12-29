@@ -84,8 +84,7 @@ impl Game {
         };
         match choices[..] {
             [] => {
-                self.events
-                    .push(Event::Notice("There is nothing in that stack".to_owned()));
+                self.emit(Event::Notice("There is nothing in that stack".to_owned()));
             }
             [only] => {
                 self.stack_open(&mut job, only);
@@ -204,8 +203,7 @@ impl Game {
                         && self.decks.search(&id, rng)
                     {
                         let name = self.card_name(&id);
-                        self.events
-                            .push(Event::Notice(format!("The {name} is on top of the stack")));
+                        self.emit(Event::Notice(format!("The {name} is on top of the stack")));
                     }
                     return;
                 }
@@ -236,7 +234,7 @@ impl Game {
                 self.house.arrange_top(&places);
             }
         }
-        self.events.push(Event::Notice(
+        self.emit(Event::Notice(
             "The top of the stack is rearranged".to_owned(),
         ));
     }

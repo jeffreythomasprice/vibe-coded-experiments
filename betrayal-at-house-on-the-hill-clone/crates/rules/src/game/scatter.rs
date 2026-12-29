@@ -97,8 +97,8 @@ impl Game {
         for room in carried {
             changed.push(self.set_down(room, rng));
         }
-        self.events.push(Event::RoomsChanged(changed));
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::RoomsChanged(changed));
+        self.emit(Event::MonstersChanged);
         self.refresh_reach();
     }
 
@@ -147,7 +147,7 @@ impl Game {
                 who.mob.teleport(target);
                 who.entered_by = None;
                 who.part = None;
-                self.events.push(Event::Moved(member));
+                self.emit(Event::Moved(member));
             }
         }
         to

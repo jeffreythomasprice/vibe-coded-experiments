@@ -110,6 +110,7 @@ fn key(code: KeyCode) -> Option<Key> {
         KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter => Key::EndTurn,
         KeyCode::Escape => Key::Cancel,
         KeyCode::KeyP => Key::Peek,
+        KeyCode::KeyL => Key::Log,
         _ => return None,
     })
 }

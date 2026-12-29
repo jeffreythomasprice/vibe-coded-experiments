@@ -198,7 +198,7 @@ impl Game {
     ) -> crate::roll::Roll {
         let thrown =
             crate::roll::Roll::throw(crate::roll::Kind::Fixed, crate::roll::Pool::new(dice), rng);
-        self.events.push(super::Event::Shown {
+        self.emit(super::Event::Shown {
             label: label.to_owned(),
             faces: thrown.faces().to_vec(),
         });

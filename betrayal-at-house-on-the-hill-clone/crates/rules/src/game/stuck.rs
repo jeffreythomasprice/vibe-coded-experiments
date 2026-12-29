@@ -57,7 +57,7 @@ impl Game {
         let spots = self.house.spots_in(&tile, Area::Basement);
         let Some(&(pos, turns)) = spots.first() else {
             self.house.return_tile(tile);
-            self.events.push(Event::Notice(
+            self.emit(Event::Notice(
                 "There is no open doorway in the basement to put the stairs by.".to_owned(),
             ));
             return;
@@ -71,7 +71,7 @@ impl Game {
             Ok(changed) => {
                 self.made_again(&changed, rng);
                 self.add_rules(Area::Basement, pos);
-                self.events.push(Event::RoomPlaced {
+                self.emit(Event::RoomPlaced {
                     area: Area::Basement,
                     pos,
                 });

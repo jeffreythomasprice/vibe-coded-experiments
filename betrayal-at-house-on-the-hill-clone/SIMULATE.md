@@ -110,7 +110,7 @@ Ask for things that happen comfortably often. A change to how dice or choices ar
 
 ## Reading a log
 
-`== Name's turn, in the Room (stats 5/4/3/3)` gives Might, Speed, Sanity and Knowledge. Lines at the margin are what a player chose to do; indented lines are what the game said happened; `***` marks the haunt beginning and ending. Dice show their faces and total.
+`== Name's turn, in the Room (stats 5/4/3/3)` gives Might, Speed, Sanity and Knowledge. Lines at the margin are what a player chose to do; indented lines are the game's own event log (`rules::game::LogEntry`, the same one the screen's log shows with `L`): cards drawn, dice with their faces, total and what the chart made of it, `gained 1 might (2 -> 3) [Card]`, items gained and lost, deaths, a haunt's counters (`Clues: 1 -> 2 of 4`), its track and where its monsters go, and everything the rules said. `***` marks the haunt beginning and ending.
 
 ## A stuck or panicked game
 
@@ -118,6 +118,6 @@ The summary prints the seed and the command that replays it. `stuck` means 80 mo
 
 ## The code
 
-`crates/autoplay` holds the players (`player.rs`), the scenario types and checks (`scenario.rs`), playing a seed (`run.rs`) and the expectations (`expect.rs`); `tools/simulate` is the command line. A new kind of action in the game needs a move in `player.rs`, or the simulator will never try it.
+`crates/autoplay` holds the players (`player.rs`), the scenario types and checks (`scenario.rs`), playing a seed (`run.rs`, which writes the players' moves and prints the game's event log between them) and the expectations (`expect.rs`); `tools/simulate` is the command line. A new kind of action in the game needs a move in `player.rs`, or the simulator will never try it.
 
 A seed repeating depends on nothing in the rules going through a `HashMap` or `HashSet` in an order that matters. `crates/autoplay/tests/simulator.rs` plays every haunt twice to catch that.

@@ -191,7 +191,12 @@ impl Server {
     /// Sends the seats what the game has reported, and how the game stands now, each as
     /// that seat may see it.
     fn collect(&mut self) {
-        let events = self.game.take_events();
+        let mut events = self.game.take_events();
+        // The log's new entries ride along with the events, as everything in it is public.
+        let logged = self.game.take_log();
+        if !logged.is_empty() {
+            events.push(rules::game::Event::Logged(logged));
+        }
         for seat in &mut self.seats {
             if !events.is_empty() {
                 tracing::debug!(seat = %seat.info.id, ?events, "sent events");
@@ -410,6 +415,34 @@ mod tests {
             server.handle(stranger, Command::EndTurn),
             Err(CommandError::NoSuchSeat)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_seat_is_sent_the_new_entries_of_the_log_with_the_events() -> TestResult {
+        let (mut server, seat) = server()?;
+        server.poll(seat);
+        server.handle(seat, Command::EndTurn)?;
+        let told = server.poll(seat);
+        let logged: Vec<&rules::game::LogEntry> = told
+            .iter()
+            .filter_map(|message| match message {
+                ServerMessage::Events(events) => Some(events),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|event| match event {
+                rules::game::Event::Logged(entries) => Some(entries),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(
+            logged
+                .iter()
+                .any(|entry| matches!(entry.kind, rules::game::LogKind::TurnStarted { .. })),
+            "{logged:?}"
+        );
         Ok(())
     }
 

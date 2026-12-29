@@ -4277,3 +4277,50 @@ fn a_fixed_roll_of_more_than_eight_dice_throws_them_all() -> TestResult {
     assert_eq!(thrown.len(), 12);
     Ok(())
 }
+
+#[test]
+fn a_stat_changed_straight_on_the_game_is_logged_with_what_it_was_and_became() -> TestResult {
+    let mut rig = three_players()?;
+    // The first look only takes note of how things stand.
+    rig.game.take_events();
+    let before = rig.game.party[0]
+        .stats
+        .get(data::Stat::Might)
+        .value()
+        .unwrap_or(0);
+    rig.game.party[0].stats.get_mut(data::Stat::Might).adjust(1);
+    let after = rig.game.party[0]
+        .stats
+        .get(data::Stat::Might)
+        .value()
+        .unwrap_or(0);
+    assert_ne!(before, after);
+    rig.game.take_events();
+    let said: Vec<String> = rig.game.log.iter().map(LogEntry::text).collect();
+    let wanted = format!(
+        "{} gained {} might ({before} -> {after})",
+        rig.game.party[0].name,
+        after - before
+    );
+    assert!(said.contains(&wanted), "{said:?}");
+    // Nothing changed since, so nothing more is said.
+    let count = rig.game.log.len();
+    rig.game.take_events();
+    assert_eq!(rig.game.log.len(), count);
+    Ok(())
+}
+
+#[test]
+fn taking_the_log_hands_over_each_entry_once() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.take_events();
+    rig.game.notice("Something happened");
+    let first = rig.game.take_log();
+    assert!(
+        first
+            .iter()
+            .any(|entry| entry.text() == "Something happened")
+    );
+    assert!(rig.game.take_log().is_empty());
+    Ok(())
+}

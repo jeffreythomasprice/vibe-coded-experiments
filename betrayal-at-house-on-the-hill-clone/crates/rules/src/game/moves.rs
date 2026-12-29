@@ -39,7 +39,7 @@ impl Game {
             && let Some(member) = self.party.get_mut(index)
         {
             member.mob.teleport(target);
-            self.events.push(Event::Moved(index));
+            self.emit(Event::Moved(index));
             self.arrive(index, area, pos);
         }
     }
@@ -114,7 +114,7 @@ impl Game {
             who.mob.teleport(target);
             who.entered_by = None;
             who.part = None;
-            self.events.push(Event::Moved(member));
+            self.emit(Event::Moved(member));
             if self.is_barrier(area, pos) {
                 self.part_due = Some(member);
             }
@@ -184,7 +184,7 @@ impl Game {
     /// is room.
     pub(super) fn made_again(&mut self, changed: &[(Area, Pos)], rng: &mut fastrand::Rng) {
         if !changed.is_empty() {
-            self.events.push(Event::RoomsChanged(changed.to_vec()));
+            self.emit(Event::RoomsChanged(changed.to_vec()));
         }
         for &room in changed {
             self.resettle(room, rng);
@@ -207,7 +207,7 @@ impl Game {
         changed: &[(Area, Pos)],
         rng: &mut fastrand::Rng,
     ) {
-        self.events.push(Event::RoomsChanged(vec![from, to]));
+        self.emit(Event::RoomsChanged(vec![from, to]));
         for link in &mut self.links {
             if link.a == from {
                 link.a = to;
@@ -222,7 +222,7 @@ impl Game {
             monster.at = to;
             monster.mob = None;
         }
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         if let Some(tokens) = self.tokens.remove(&from) {
             self.tokens.entry(to).or_default().extend(tokens);
         }
@@ -245,7 +245,7 @@ impl Game {
             {
                 member.mob.teleport(target);
                 member.entered_by = None;
-                self.events.push(Event::MovedWith(index));
+                self.emit(Event::MovedWith(index));
             }
         }
         self.made_again(changed, rng);

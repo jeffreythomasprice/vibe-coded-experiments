@@ -93,7 +93,7 @@ impl Game {
             origin,
             thrown: 0,
         });
-        self.events.push(Event::CardOpened);
+        self.emit(Event::CardOpened);
         self.follow_up(member, commands, rng);
     }
 
@@ -152,12 +152,16 @@ impl Game {
 
     /// Shows any new dice, carries out what the card asked for, and buries the dead.
     fn follow_up(&mut self, drawer: usize, commands: Vec<Command>, rng: &mut fastrand::Rng) {
-        if let Some(card) = &mut self.card {
+        let thrown = self.card.as_mut().and_then(|card| {
             let (number, faces) = card.resolution.thrown();
-            if number != card.thrown {
+            (number != card.thrown).then(|| {
+                let faces = faces.to_vec();
                 card.thrown = number;
-                self.events.push(Event::Thrown(faces.to_vec()));
-            }
+                faces
+            })
+        });
+        if let Some(faces) = thrown {
+            self.emit(Event::Thrown(faces));
         }
         for command in commands {
             self.carry_out(command, drawer, rng);
@@ -187,7 +191,7 @@ impl Game {
                     member.and_then(|member| self.elevator_chooser(member))
                 {
                     let name = self.party[chooser].name.clone();
-                    self.events.push(Event::Notice(format!(
+                    self.emit(Event::Notice(format!(
                         "{name}, the traitor, chooses where the elevator goes"
                     )));
                 }
@@ -240,7 +244,7 @@ impl Game {
                     return;
                 }
                 let turns = spots.first().map_or(0, |&(_, turns)| turns);
-                self.events.push(Event::FallingDrawn { area, spots });
+                self.emit(Event::FallingDrawn { area, spots });
                 self.falling = Some(Falling { tile, turns });
             }
             _ => {}
@@ -350,7 +354,7 @@ impl Game {
         let Some(card) = self.card.take() else {
             return;
         };
-        self.events.push(Event::CardClosed);
+        self.emit(Event::CardClosed);
         if let Origin::Card(id) = &card.origin {
             self.record_outcome(id, card.resolution.clone());
         }
@@ -629,7 +633,7 @@ impl Game {
             }
         }
         if !deaths.is_empty() {
-            self.events.push(Event::Died(deaths));
+            self.emit(Event::Died(deaths));
             let died: Vec<usize> = (0..self.party.len())
                 .filter(|&index| self.party[index].dead && !died_before[index])
                 .collect();
@@ -670,7 +674,7 @@ impl Game {
         }
         // The Spirit Board is only used before moving during a turn.
         if self.stepped && item.is_some_and(|item| item.id == "spirit_board_card") {
-            self.events.push(Event::Notice(
+            self.emit(Event::Notice(
                 "The Spirit Board can only be used before you move.".to_owned(),
             ));
             return;
@@ -710,8 +714,8 @@ impl Game {
             origin: Origin::Other,
             thrown: 0,
         });
-        self.events.push(Event::ItemUsed);
-        self.events.push(Event::CardOpened);
+        self.emit(Event::ItemUsed);
+        self.emit(Event::CardOpened);
         self.follow_up(member, commands, rng);
     }
 
@@ -729,7 +733,7 @@ impl Game {
                 .party
                 .get(expected)
                 .map_or("The traitor", |m| m.name.as_str());
-            self.events.push(Event::Notice(format!(
+            self.emit(Event::Notice(format!(
                 "Only {name}, the traitor, chooses where the elevator goes"
             )));
             return;
@@ -804,8 +808,7 @@ impl Game {
             (Some(Target::Doorway), Pick::Doorway(side)) => {
                 match self.house.open_door(&self.data, here.0, here.1, side, rng) {
                     Ok(changed) => {
-                        self.events
-                            .push(Event::RoomsChanged(vec![(here.0, changed)]));
+                        self.emit(Event::RoomsChanged(vec![(here.0, changed)]));
                         self.resettle((here.0, changed), rng);
                         self.refresh_reach();
                     }

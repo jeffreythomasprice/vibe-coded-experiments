@@ -1,0 +1,175 @@
+//! The dialog of the game's event log: every card drawn, roll, change of stats or items,
+//! death and haunt effect, oldest at the top, grouped under the turn they happened in.
+//! It scrolls, and can be narrowed to one explorer.
+
+use camera::Rect;
+use glam::{Vec2, vec2};
+
+use crate::gfx::{DrawList, FontId, SpriteTable, WHITE};
+use crate::ui::layout;
+use crate::ui::scroll::{BAR, Scrollbar};
+use crate::ui::widgets::{self, Button, Style};
+use crate::ui::{self, CARD_LAYER, theme, ui_scale, wrap};
+
+const WIDTH: f32 = 480.0;
+const PAD: f32 = 10.0;
+const GAP: f32 = 3.0;
+const BUTTON_HEIGHT: f32 = 22.0;
+const MARGIN: f32 = 8.0;
+
+/// One line of the log, as it is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LogLine {
+    /// Opens the entries of a turn.
+    pub header: bool,
+    pub text: String,
+}
+
+/// What a click on the dialog does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LogControl {
+    /// Shows the next explorer's entries, or everyone's.
+    Filter,
+    Close,
+}
+
+struct Row {
+    rect: Rect,
+    header: bool,
+    lines: Vec<String>,
+}
+
+pub(crate) struct LogLayout {
+    pub(crate) panel: Rect,
+    title: Vec2,
+    rows: Vec<Row>,
+    pub(crate) buttons: Vec<(Button, LogControl)>,
+    pub(crate) scroll: Option<Scrollbar>,
+}
+
+impl LogLayout {
+    /// `filter` is what the filter button says is shown, and `scroll` the first line shown.
+    pub fn new(
+        lines: &[LogLine],
+        filter: &str,
+        scroll: usize,
+        table: &SpriteTable,
+        font: FontId,
+        viewport: Vec2,
+    ) -> Self {
+        let window = viewport / ui_scale(viewport);
+        let left = ((window.x - WIDTH) / 2.0).round();
+        let inner = WIDTH - 2.0 * PAD - BAR - GAP;
+        let height = (window.y - 2.0 * MARGIN - BUTTON_HEIGHT - 2.0 * GAP).max(60.0);
+        let start = MARGIN + PAD + 20.0 + 2.0 * GAP;
+        let room = MARGIN + height - PAD - start;
+
+        let wrapped: Vec<Vec<String>> = lines
+            .iter()
+            .map(|line| wrap(table, font, &line.text, 1.0, inner - 8.0))
+            .collect();
+        let heights: Vec<f32> = wrapped
+            .iter()
+            .map(|lines| 10.0 * lines.len().max(1) as f32 + 4.0 + GAP)
+            .collect();
+        let bar = Scrollbar::new(
+            layout::rect(
+                vec2(left + WIDTH - PAD - BAR, start),
+                vec2(BAR, room.max(1.0)),
+            ),
+            heights.clone(),
+            room,
+            scroll,
+        );
+        let mut rows = Vec::new();
+        let mut y = start;
+        for place in bar.shown() {
+            if lines.get(place).is_none() {
+                break;
+            }
+            let tall = heights[place] - GAP;
+            rows.push(Row {
+                rect: layout::rect(vec2(left + PAD, y), vec2(inner, tall)),
+                header: lines[place].header,
+                lines: wrapped[place].clone(),
+            });
+            y += heights[place];
+        }
+
+        let under = MARGIN + height + GAP;
+        // As wide as its words, as the explorer's name can be long.
+        let filter_width = widgets::button_width(filter, 120.0);
+        let close_width = 70.0;
+        let middle = (window.x / 2.0).round() + ((filter_width - close_width) / 2.0).round();
+        let filter_rect = layout::rect(
+            vec2(middle - filter_width - GAP, under),
+            vec2(filter_width, BUTTON_HEIGHT),
+        );
+        let close = layout::rect(vec2(middle + GAP, under), vec2(close_width, BUTTON_HEIGHT));
+        Self {
+            panel: layout::rect(vec2(left, MARGIN), vec2(WIDTH, height)),
+            title: vec2(window.x / 2.0, MARGIN + PAD),
+            rows,
+            buttons: vec![
+                (
+                    Button::new(filter_rect, filter, Style::Plain),
+                    LogControl::Filter,
+                ),
+                (Button::new(close, "Close", Style::Go), LogControl::Close),
+            ],
+            scroll: Some(bar),
+        }
+    }
+
+    /// The button at `at`, in UI units.
+    pub fn control_at(&self, at: Vec2) -> Option<LogControl> {
+        self.buttons
+            .iter()
+            .find(|(button, _)| button.hit(at))
+            .map(|&(_, control)| control)
+    }
+
+    /// Whether `at` is on the dialog or one of its buttons.
+    pub fn covers(&self, at: Vec2) -> bool {
+        ui::contains(self.panel, at)
+            || self
+                .buttons
+                .iter()
+                .any(|(button, _)| ui::contains(button.rect, at))
+    }
+
+    /// The lines shown, as text, for a test.
+    #[cfg(test)]
+    pub fn shown_text(&self) -> Vec<String> {
+        self.rows.iter().map(|row| row.lines.join(" ")).collect()
+    }
+
+    pub fn draw(&self, list: &mut DrawList, font: FontId, pointer: Option<Vec2>) {
+        widgets::panel(list, self.panel, theme::EDGE, CARD_LAYER);
+        widgets::text_centered(
+            list,
+            font,
+            "Event log",
+            self.title,
+            2.0,
+            theme::ACCENT,
+            CARD_LAYER,
+        );
+        for row in &self.rows {
+            if row.header {
+                widgets::fill(list, row.rect, theme::BUTTON, CARD_LAYER);
+            } else {
+                widgets::fill(list, row.rect, theme::BACKING, CARD_LAYER);
+            }
+            let color = if row.header { theme::ACCENT } else { WHITE };
+            let at = row.rect.min + vec2(4.0, 2.0);
+            ui::lines(list, font, &row.lines, at, color, CARD_LAYER);
+        }
+        if let Some(bar) = &self.scroll {
+            bar.draw(list, pointer, CARD_LAYER);
+        }
+        for (button, _) in &self.buttons {
+            button.draw(list, font, pointer, 1.0, CARD_LAYER);
+        }
+    }
+}

@@ -242,7 +242,7 @@ impl Game {
         // A roll to do something in the room is the turn's one task roll.
         let rolls = fixture.rule.check.is_some() || fixture.rule.roll.is_some();
         if rolls && self.attempts.made(super::help::TASK) {
-            self.events.push(Event::Notice(
+            self.emit(Event::Notice(
                 "Only one task roll can be attempted in a turn.".to_owned(),
             ));
             return;

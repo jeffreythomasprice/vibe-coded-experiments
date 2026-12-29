@@ -89,7 +89,7 @@ impl Game {
             member.inventory.add(item, &mut member.stats);
         }
         self.ledger.record(Act::Trade, &[serial, new_serial]);
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "{} gave the {name} to {}",
             self.party[from].name, self.party[to].name
         )));
@@ -127,7 +127,7 @@ impl Game {
         };
         self.ledger.record(Act::Drop, &[serial]);
         self.floors.drop_items(&at, [item]);
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         self.refresh_reach();
         self.bury();
         Ok(())
@@ -166,7 +166,7 @@ impl Game {
             }
         }
         self.ledger.record(Act::PickUp, &[]);
-        self.events.push(Event::MonstersChanged);
+        self.emit(Event::MonstersChanged);
         self.refresh_reach();
         Ok(())
     }
@@ -177,15 +177,12 @@ impl Game {
         if waiting.is_empty() {
             return;
         }
-        let Some(member) = self.party.get_mut(index) else {
-            return;
-        };
+        let name = self.name_of(index);
         for item in waiting {
-            self.events.push(Event::Notice(format!(
-                "{} takes in the {}",
-                member.name, item.name
-            )));
-            member.inventory.add(item, &mut member.stats);
+            self.emit(Event::Notice(format!("{name} takes in the {}", item.name)));
+            if let Some(member) = self.party.get_mut(index) {
+                member.inventory.add(item, &mut member.stats);
+            }
         }
     }
 }

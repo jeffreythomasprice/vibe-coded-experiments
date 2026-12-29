@@ -25,6 +25,7 @@ mod haunt_play;
 mod help;
 mod history;
 mod items;
+mod log;
 mod monster_turn;
 mod moves;
 mod parts;
@@ -55,6 +56,7 @@ pub use haunt_play::{HauntError, HauntRuntime, Waiting};
 pub use help::TASK;
 pub use history::{CardPlace, CardRecord};
 pub use items::Refused;
+pub use log::{LogEntry, LogKind};
 pub use monster_turn::MonsterPhase;
 pub use rolls::{ENGINE, RollCard, RollDice, parse_place, place_key};
 pub use script::{
@@ -127,6 +129,9 @@ pub enum Event {
         winners: data::Winner,
         reason: String,
     },
+    /// These entries were added to the game's log. Added by the server as it sends the
+    /// events, and not by a rule.
+    Logged(Vec<LogEntry>),
 }
 
 /// A place picked on the map for what the open card is waiting for.
@@ -279,6 +284,14 @@ pub struct Game {
     /// Rooms that can no longer be entered, such as ones that have collapsed or burned, with
     /// the word for what happened to them.
     pub closed: HashMap<(Area, Pos), String>,
+    /// Everything that has happened, oldest first. See `log.rs`.
+    pub log: Vec<LogEntry>,
+    /// How much of `log` has been handed on by `take_log`.
+    log_taken: usize,
+    /// How the game stood when the log last looked.
+    log_seen: Option<log::LogSnapshot>,
+    /// How many turns have begun, the first character's included.
+    turns_started: u32,
 }
 
 impl Game {
@@ -408,6 +421,11 @@ impl Game {
             restart_order: None,
             extra_turn: None,
             closed: HashMap::new(),
+            log: Vec::new(),
+            log_taken: 0,
+            log_seen: None,
+            // The first character's turn begins with the game, with no event for it.
+            turns_started: 1,
         };
         game.add_all_rules();
         game.begin_turn();
@@ -417,6 +435,7 @@ impl Game {
 
     /// What the screen has yet to be told, in the order it happened.
     pub fn take_events(&mut self) -> Vec<Event> {
+        self.observe_log();
         std::mem::take(&mut self.events)
     }
 
@@ -513,7 +532,7 @@ impl Game {
 
     /// Something to tell the players for a while.
     pub fn notice(&mut self, text: impl Into<String>) {
-        self.events.push(Event::Notice(text.into()));
+        self.emit(Event::Notice(text.into()));
     }
 
     /// Whether the room can no longer be entered.

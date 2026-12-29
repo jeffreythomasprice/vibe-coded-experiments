@@ -73,14 +73,14 @@ impl Game {
         );
         let helper = self.party[self.active].name.clone();
         let held = self.party[victim].name.clone();
-        self.events.push(Event::Fought {
+        self.emit(Event::Fought {
             attacker: roll.faces().to_vec(),
             defender: Vec::new(),
             attacker_name: helper.clone(),
             defender_name: held.clone(),
         });
         let freed = roll.total() >= freeing.at_least;
-        self.events.push(Event::Notice(format!(
+        self.emit(Event::Notice(format!(
             "{helper} tries to free {held} with {}: {} against {}. {}",
             freeing.check.name(),
             roll.total(),

@@ -96,7 +96,7 @@ impl Game {
         }
         let rooms = self.dog_rooms(member);
         if rooms.is_empty() {
-            self.events.push(Event::Notice(
+            self.emit(Event::Notice(
                 "The Dog has nowhere it can run to".to_owned(),
             ));
             return;
@@ -158,9 +158,8 @@ impl Game {
                     let name = item.name.clone();
                     self.floors.drop_items(&at, [item]);
                     self.ledger.record(Act::Drop, &[serial]);
-                    self.events
-                        .push(Event::Notice(format!("The Dog leaves the {name} there")));
-                    self.events.push(Event::MonstersChanged);
+                    self.emit(Event::Notice(format!("The Dog leaves the {name} there")));
+                    self.emit(Event::MonstersChanged);
                 }
                 self.refresh_reach();
             }
@@ -170,15 +169,17 @@ impl Game {
                 };
                 self.attacking = None;
                 let taken = self.floors.pick_up(&at, &[place]);
+                let mut brought = Vec::new();
                 if let Some(each) = self.party.get_mut(owner) {
                     for item in taken {
-                        let name = item.name.clone();
+                        brought.push(item.name.clone());
                         each.inventory.add(item, &mut each.stats);
-                        self.events
-                            .push(Event::Notice(format!("The Dog brings back the {name}")));
                     }
                 }
-                self.events.push(Event::MonstersChanged);
+                for name in brought {
+                    self.emit(Event::Notice(format!("The Dog brings back the {name}")));
+                }
+                self.emit(Event::MonstersChanged);
                 self.refresh_reach();
             }
             _ => {
