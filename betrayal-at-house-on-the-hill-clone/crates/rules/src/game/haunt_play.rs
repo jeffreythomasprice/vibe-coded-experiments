@@ -1822,12 +1822,15 @@ impl Game {
     /// Those who have got out of the house.
     pub fn escaped(&self) -> Vec<usize> {
         (0..self.party.len())
-            .filter(|member| {
-                self.rt
-                    .as_ref()
-                    .is_some_and(|rt| rt.escaped.contains(member))
-            })
+            .filter(|&member| self.has_escaped(member))
             .collect()
+    }
+
+    /// Whether the member has got out of the house.
+    pub fn has_escaped(&self, member: usize) -> bool {
+        self.rt
+            .as_ref()
+            .is_some_and(|rt| rt.escaped.contains(&member))
     }
 
     /// Destroys an item the member holds, for a haunt that asks for it.

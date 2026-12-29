@@ -85,7 +85,6 @@ pub struct GameView {
     pub(crate) rt: Option<RuntimeView>,
     pub(crate) asks: VecDeque<Ask>,
     pub(crate) asking: Option<Ask>,
-    pub(crate) turning: Option<asks::Turning>,
     pub(crate) chosen_turn: Option<u8>,
     pub(crate) phase: Option<MonsterPhase>,
     pub(crate) manual_monsters: bool,
@@ -161,7 +160,6 @@ impl Game {
             rt: self.rt.as_ref().map(HauntRuntime::view),
             asks: self.asks.clone(),
             asking: self.asking.clone(),
-            turning: self.turning.clone(),
             chosen_turn: self.chosen_turn.clone(),
             phase: self.phase.clone(),
             manual_monsters: self.manual_monsters.clone(),
@@ -244,7 +242,6 @@ impl Game {
             events: Vec::new(),
             asks: view.asks,
             asking: view.asking,
-            turning: view.turning,
             chosen_turn: view.chosen_turn,
             phase: view.phase,
             manual_monsters: view.manual_monsters,
@@ -316,6 +313,7 @@ impl GameView {
                 ask.options.clear();
                 ask.rooms.clear();
                 ask.build = None;
+                ask.placing = None;
             }
         };
         self.asking.iter_mut().for_each(secret);

@@ -9,7 +9,7 @@ use glam::{Vec2, vec2};
 use house::Pos;
 
 use super::{Map, Spot};
-use crate::gfx::TILE;
+use crate::gfx::{SpriteTable, TILE};
 use crate::layout::Layout;
 use crate::ui::{self, ui_scale};
 
@@ -29,12 +29,23 @@ fn listed<'a>(what: &str, names: impl Iterator<Item = &'a str>) -> Option<String
 
 impl Map {
     /// What to say about what the pointer is over, and where that is, in UI units.
-    pub(crate) fn tip_at(&self, viewport: Vec2) -> Option<(Vec<String>, Rect)> {
+    pub(crate) fn tip_at(
+        &self,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Option<(Vec<String>, Rect)> {
         if self.reading.is_some() {
             return None;
         }
         let at = self.cursor? / ui_scale(viewport);
         if let Some(tip) = self.button_tip(viewport, at) {
+            return Some(tip);
+        }
+        // The bar at the top is over the map, so it is asked before the map is.
+        let line = self.status_layout(table, viewport).omen_rect;
+        if self.card_layout(table, viewport).is_none()
+            && let Some(tip) = self.omen_tip(at, line)
+        {
             return Some(tip);
         }
         // Not through a bar, a panel or a card that is over the map.

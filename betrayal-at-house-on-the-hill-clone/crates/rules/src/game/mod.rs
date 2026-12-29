@@ -47,10 +47,10 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use asks::{Ask, LEAP};
+pub use asks::{Ask, LEAP, Placing};
 pub use combat::{Attacking, Choice, ContestSide, Foe, MonsterToken};
 pub use commands::Link;
-pub use haunt::{HauntState, RevealedOmen};
+pub use haunt::{HauntState, OmenTracker, RevealedOmen};
 pub use haunt_play::{HauntError, HauntRuntime, Waiting};
 pub use help::TASK;
 pub use history::{CardPlace, CardRecord};
@@ -263,8 +263,6 @@ pub struct Game {
     /// Haunt questions waiting to be put, and the one on the table.
     pub(super) asks: VecDeque<Ask>,
     pub(super) asking: Option<Ask>,
-    /// A room picked to be built, waiting to be told which way round it goes.
-    pub(super) turning: Option<asks::Turning>,
     /// The way round the chooser gave the room being built.
     pub(super) chosen_turn: Option<u8>,
     /// The monsters' turn, while a player moves them.
@@ -403,7 +401,6 @@ impl Game {
             events: Vec::new(),
             asks: VecDeque::new(),
             asking: None,
-            turning: None,
             chosen_turn: None,
             phase: None,
             manual_monsters: false,

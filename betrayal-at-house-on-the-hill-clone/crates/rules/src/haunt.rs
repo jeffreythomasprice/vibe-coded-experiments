@@ -17,6 +17,15 @@ pub fn starts(total: u32, omens_drawn: u32) -> bool {
     total < omens_drawn
 }
 
+/// The most the haunt roll can total: every die showing 2.
+pub const MAX_TOTAL: u32 = HAUNT_DICE * 2;
+
+/// The least a haunt roll can total and still hold the haunt off when `omens` have been
+/// drawn: the roll must not be less than the omens drawn.
+pub fn hold_off_at(omens: u32) -> u32 {
+    omens
+}
+
 /// Which haunt each omen and room make, from the chart in the Traitor's Tome: omens across
 /// the top, rooms down the side, a haunt number in each place.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -360,6 +369,15 @@ mod tests {
         assert!(!starts(5, 5));
         assert!(!starts(0, 0));
         assert!(starts(0, 1), "the first omen can start it only with a 0");
+    }
+
+    #[test]
+    fn holding_off_is_the_opposite_of_starting() {
+        for omens in 0..=13 {
+            for total in 0..=MAX_TOTAL {
+                assert_eq!(starts(total, omens), total < hold_off_at(omens));
+            }
+        }
     }
 
     #[test]

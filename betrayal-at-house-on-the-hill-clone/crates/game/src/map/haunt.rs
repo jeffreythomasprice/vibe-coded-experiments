@@ -259,7 +259,8 @@ impl Map {
                 name: look.character.name.clone(),
                 portrait: look.character.portrait,
                 color: look.color,
-                dead: member.dead,
+                dead: member.dead && !self.game.has_escaped(index),
+                escaped: self.game.has_escaped(index),
                 traitor: traitor == Some(index),
             })
             .collect();
@@ -272,6 +273,7 @@ impl Map {
             words,
             party,
             skull: self.skull,
+            escaped: self.escaped,
         }
     }
 

@@ -52,6 +52,9 @@ impl Map {
     /// The question being asked in the button column, if one is.
     pub(crate) fn question(&self) -> Option<String> {
         if let Some(attacking) = &self.game.attacking {
+            if self.game.asking().is_some_and(|ask| ask.placing.is_some()) {
+                return Some(format!("{} (Q/E: turn it)", attacking.prompt));
+            }
             return Some(attacking.prompt.clone());
         }
         let serial = self.giving?;

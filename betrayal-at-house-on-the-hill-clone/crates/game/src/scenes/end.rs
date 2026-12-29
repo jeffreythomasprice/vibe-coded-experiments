@@ -37,7 +37,9 @@ pub(crate) struct EndMember {
     pub name: String,
     pub portrait: SpriteId,
     pub color: Color,
+    /// Dead, and not got out of the house.
     pub dead: bool,
+    pub escaped: bool,
     pub traitor: bool,
 }
 
@@ -54,6 +56,7 @@ pub(crate) struct EndSummary {
     pub words: String,
     pub party: Vec<EndMember>,
     pub skull: SpriteId,
+    pub escaped: SpriteId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,9 +241,13 @@ impl EndScreen {
                 portrait.tint = [120, 120, 120, 255];
             }
             ui.sprite(portrait);
-            if member.dead {
+            if member.dead || member.escaped {
                 let at = corner + Vec2::splat(PORTRAIT / 2.0);
-                let skull = self.summary.skull;
+                let skull = if member.escaped {
+                    self.summary.escaped
+                } else {
+                    self.summary.skull
+                };
                 widgets::icon(
                     ui,
                     skull,
@@ -369,6 +376,7 @@ mod tests {
             portrait: table.resolve("portraits/x"),
             color: [200, 50, 50, 255],
             dead,
+            escaped: false,
             traitor,
         };
         EndSummary {
@@ -382,6 +390,7 @@ mod tests {
                 member("Cy", false, false),
             ],
             skull: table.resolve("icons/skull"),
+            escaped: table.resolve("icons/escaped"),
         }
     }
 

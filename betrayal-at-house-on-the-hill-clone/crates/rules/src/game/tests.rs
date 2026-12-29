@@ -1595,6 +1595,29 @@ fn the_haunt_roll_waits_to_be_made_and_says_what_is_needed() -> TestResult {
 }
 
 #[test]
+fn the_omen_tracker_says_what_the_next_haunt_roll_needs() -> TestResult {
+    let mut rig = three_players()?;
+    let tracker = rig.game.omen_tracker();
+    assert_eq!((tracker.drawn, tracker.due, tracker.next), (0, None, 1));
+    assert!(tracker.found.is_empty() && !tracker.haunted);
+
+    // Drawn, with its roll still to make: this turn's roll needs 1, the next omen's 2.
+    to_haunt_roll(&mut rig)?;
+    let tracker = rig.game.omen_tracker();
+    assert_eq!((tracker.drawn, tracker.due, tracker.next), (1, Some(1), 2));
+    assert_eq!(tracker.found.len(), 1);
+    assert_eq!(tracker.found[0].0, "holy_symbol");
+
+    // Once the roll is made nothing is due, whether or not the haunt begins.
+    rig.game.force_omens(100, "holy_symbol");
+    roll_haunt(&mut rig)?;
+    rig.game.dismiss(&mut rig.rng);
+    let tracker = rig.game.omen_tracker();
+    assert!(tracker.haunted && tracker.due.is_none(), "{tracker:?}");
+    Ok(())
+}
+
+#[test]
 fn a_haunt_roll_below_the_omens_begins_the_haunt_once_put_away() -> TestResult {
     let mut rig = three_players()?;
     // So many omens that six dice cannot reach them.

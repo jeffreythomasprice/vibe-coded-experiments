@@ -156,7 +156,8 @@ impl Map {
 
     /// Turns the room just drawn, or the one that is to be fallen into.
     pub(super) fn turn_either(&mut self, quarter_turns: u8, viewport: Vec2) {
-        let hovered = if self.game.falling.is_some() {
+        let placing = self.game.asking().is_some_and(|ask| ask.placing.is_some());
+        let hovered = if self.game.falling.is_some() || placing {
             let layout = Layout::new(&self.game.house);
             self.pointer_on_map(viewport)
                 .map(|at| self.camera().screen_to_world(at, viewport))

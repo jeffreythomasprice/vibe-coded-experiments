@@ -2,18 +2,11 @@ in flight:
 
 
 
-
 todo:
 
-when being forced to place a room, e.g. because an omen needs it, we currently place buttons near the end turn button to indicate positioning
-we should just show the placeholder graphic and use the rotation buttons like normal room placement to allow the user to position the new room
-
-
-if a hero is out of the game as a result of some victory condition, e.g. leaving the house for haunt 46, we currently show them as dead with the skull symbol
-we should instead list them as "Escaped" or something in the portrait hover text, and have some other, happier, symbol to put over their portrait to indicate that they are out of the game
-
-
-we need an omen tracker UI element so we can see how many omens have been found and what we'll have to roll next time to get or avoid the haunt
+to test:
+- placing a room as part of a haunt or when a monster discovers a room should show the placeholder and use Q and E to rotate instead of buttons by the end turn button
+- heroes that have escaped should have a special escaped status and icon instead of looking dead
 
 
 event log

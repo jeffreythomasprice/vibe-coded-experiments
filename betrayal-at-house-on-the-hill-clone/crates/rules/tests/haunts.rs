@@ -840,10 +840,7 @@ icon = "a chalk mark"
     assert_eq!(ask.chooser, 1, "the one to the left of the revealer");
     let &(area, pos) = ask.rooms.last().ok_or("nowhere to put it")?;
     game.pick_haunt_room(area, pos, &mut rng);
-    // It may then ask which way round; take the first.
-    while game.asking().is_some() {
-        game.attack_choose(0, &mut rng);
-    }
+    assert!(game.asking().is_none(), "the way round is not asked");
     game.step(&mut rng);
     assert_eq!(game.house.find("kitchen"), Some((area, pos)));
     // And the step that was waiting for it goes on.

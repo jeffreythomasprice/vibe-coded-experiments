@@ -27,14 +27,11 @@ fn ask(t: &Table) -> Result<rules::game::Ask, Box<dyn std::error::Error>> {
     t.game.asking().cloned().ok_or_else(|| "no question".into())
 }
 
-/// Picks the first room offered, and the first way round if asked.
+/// Picks the first room offered, as it is turned.
 fn pick_first(t: &mut Table) -> Result<(Area, house::Pos), Box<dyn std::error::Error>> {
     let a = ask(t)?;
     let &(area, pos) = a.rooms.first().ok_or("no rooms")?;
     t.game.pick_haunt_room(area, pos, &mut t.rng);
-    if t.game.asking().is_some_and(|a| a.key == "which_way_round") {
-        t.game.attack_choose(0, &mut t.rng);
-    }
     Ok((area, pos))
 }
 

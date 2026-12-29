@@ -9,6 +9,24 @@ use super::{Event, Game, Origin, Source};
 use crate::framework::Secrets;
 use crate::haunt::{self, Role, Seat, Traitor};
 
+/// Where the omens stand, for the screen's tracker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OmenTracker {
+    /// Omens drawn so far.
+    pub drawn: u32,
+    /// Omens left in the pile.
+    pub left: usize,
+    /// What a haunt roll still to be made this turn has to total to hold the haunt off.
+    pub due: Option<u32>,
+    /// What the roll for the next omen drawn will have to total.
+    pub next: u32,
+    /// Each omen drawn, in order: its card id, who drew it (a place in the party) and the
+    /// id of the room it was drawn in.
+    pub found: Vec<(String, usize, String)>,
+    /// The haunt has begun, so there are no more haunt rolls.
+    pub haunted: bool,
+}
+
 /// An omen drawn, whose haunt roll comes at the end of the turn.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct RevealedOmen {
@@ -102,6 +120,30 @@ impl Game {
                     .collect()
             })
             .collect()
+    }
+
+    /// How the omens stand: how many are out and what the haunt roll has to reach.
+    pub fn omen_tracker(&self) -> OmenTracker {
+        let haunted = self.haunt.is_some();
+        // The roll's card, once it is up, has taken the omen from `revealed_omen`.
+        let rolling = self
+            .card
+            .as_ref()
+            .is_some_and(|card| matches!(card.origin, Origin::HauntRoll(_)));
+        OmenTracker {
+            drawn: self.omens_drawn,
+            left: self.decks.len(data::CardKind::Omen),
+            due: (!haunted && (self.revealed_omen.is_some() || rolling))
+                .then(|| haunt::hold_off_at(self.omens_drawn)),
+            next: haunt::hold_off_at(self.omens_drawn + 1),
+            found: self
+                .history
+                .iter()
+                .filter(|record| record.kind == data::CardKind::Omen)
+                .map(|record| (record.card.clone(), record.drawer, record.room.clone()))
+                .collect(),
+            haunted,
+        }
     }
 
     /// An omen was drawn by the member: its haunt roll is made as the turn ends, unless the

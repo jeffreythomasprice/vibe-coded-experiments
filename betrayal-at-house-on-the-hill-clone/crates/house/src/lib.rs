@@ -455,6 +455,14 @@ impl House {
         Some(tile)
     }
 
+    /// The room with this id, if it is still in the stack or the pile, without taking it.
+    pub fn find_tile(&self, room: &str) -> Option<&Tile> {
+        self.deck
+            .iter()
+            .chain(self.discard.iter())
+            .find(|tile| tile.room == room)
+    }
+
     /// Puts the top tiles of the stack in a new order. `order` names them by their place
     /// from the top (0 is the next to be drawn); the first of them becomes the top.
     pub fn arrange_top(&mut self, order: &[usize]) {

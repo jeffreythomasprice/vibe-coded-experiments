@@ -224,6 +224,10 @@ impl Server {
             Command::PickHauntRoom { .. } | Command::AttackChoose { .. } => {
                 asked().unwrap_or(self.game.active)
             }
+            // A room put down where a question says is turned by whoever is asked.
+            Command::Turn { .. } if self.game.asking().is_some_and(|ask| ask.placing.is_some()) => {
+                asked().unwrap_or(self.game.active)
+            }
             _ => self.game.active,
         }
     }

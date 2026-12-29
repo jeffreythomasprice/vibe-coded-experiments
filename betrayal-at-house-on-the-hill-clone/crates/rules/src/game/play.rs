@@ -252,6 +252,12 @@ impl Game {
     pub fn turn(&mut self, quarter_turns: u8, hovered: Option<(Area, Pos)>) {
         if self.falling.is_some() {
             self.turn_falling(quarter_turns, hovered);
+        } else if self
+            .asking
+            .as_ref()
+            .is_some_and(|ask| ask.placing.is_some())
+        {
+            self.turn_asked(quarter_turns, hovered);
         } else {
             self.turn_drawn(quarter_turns);
         }

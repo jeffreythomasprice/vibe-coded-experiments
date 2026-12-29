@@ -401,6 +401,16 @@ pub(crate) fn act(play: &mut Play) -> String {
             && let Some((area, pos)) = any(&mut play.rng, &ask.rooms)
         {
             let to = room_at(game, area, pos);
+            if ask.placing.is_some() {
+                let quarter_turns = play.rng.u8(0..4);
+                go(
+                    play,
+                    Command::Turn {
+                        quarter_turns,
+                        hovered: Some((area, pos)),
+                    },
+                );
+            }
             go(play, Command::PickHauntRoom { area, pos });
             return format!("{chooser}: {} -> {to}", ask.prompt);
         }

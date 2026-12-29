@@ -31,19 +31,12 @@ impl Fresh {
         Ok(self.game.asking().cloned().ok_or("nothing is asked")?)
     }
 
-    /// Picks the room at this index of those offered, and answers which way round it goes
-    /// (the first way) if that is asked. Returns where it went.
+    /// Picks the room at this index of those offered, as the room is turned. Returns where
+    /// it went.
     fn pick(&mut self, index: usize) -> Result<(Area, Pos), Box<dyn std::error::Error>> {
         let ask = self.asked()?;
         let &(area, pos) = ask.rooms.get(index).ok_or("no such room offered")?;
         self.game.pick_haunt_room(area, pos, &mut self.rng);
-        while self
-            .game
-            .asking()
-            .is_some_and(|ask| ask.key == "which_way_round")
-        {
-            self.game.attack_choose(0, &mut self.rng);
-        }
         Ok((area, pos))
     }
 }
@@ -187,5 +180,50 @@ fn the_dreamer_adds_the_ways_out_and_the_nightmares_wait_for_them() -> TestResul
     assert_eq!(added + before.len(), 5);
     assert_eq!(t.game.counter("needed"), 5);
     assert_eq!(t.game.living_monsters("nightmare").len(), 5);
+    Ok(())
+}
+
+#[test]
+fn a_room_is_put_down_as_it_was_turned() -> TestResult {
+    let mut t = fresh(39, 3)?;
+    // Answer what comes first until a room is asked for.
+    for _ in 0..40 {
+        let ask = t.asked()?;
+        if ask.placing.is_some() {
+            break;
+        }
+        match ask.rooms.first() {
+            Some(&(area, pos)) => t.game.pick_haunt_room(area, pos, &mut t.rng),
+            None => t.game.attack_choose(0, &mut t.rng),
+        }
+    }
+    let ask = t.asked()?;
+    let placing = ask.placing.clone().ok_or("the room is not shown")?;
+    assert_eq!(placing.ways.len(), ask.rooms.len());
+    let (index, ways) = placing
+        .ways
+        .iter()
+        .enumerate()
+        .find(|(_, ways)| ways.len() > 1)
+        .ok_or("no place where it fits two ways")?;
+    let at = ask.rooms[index];
+    let first = ask.turns_at(at).ok_or("fits nowhere")?;
+    t.game.turn(1, Some(at));
+    let turned = t
+        .game
+        .asking()
+        .and_then(|ask| ask.turns_at(at))
+        .ok_or("fits nowhere")?;
+    assert_ne!(first, turned);
+    assert!(ways.contains(&turned));
+    t.game.pick_haunt_room(at.0, at.1, &mut t.rng);
+    assert!(t.game.asking().is_none_or(|ask| ask.placing.is_none()));
+    let doors = t
+        .game
+        .house
+        .board(at.0)
+        .and_then(|board| board.room(at.1))
+        .map(|room| room.tile.doors.clone());
+    assert_eq!(doors, Some(placing.tile.turned(turned).doors));
     Ok(())
 }

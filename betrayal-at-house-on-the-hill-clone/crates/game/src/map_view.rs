@@ -10,7 +10,7 @@ use stats::{Stat, Track};
 
 use crate::card_view::{target_context, target_prompt};
 use crate::colors::lighten;
-use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, TILE, WHITE};
+use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, SpriteTable, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
 use crate::map::{Look, Map, Spot};
 use crate::minimap::MINIMAP_PAD;
@@ -21,6 +21,27 @@ use crate::ui::theme::{self, BACKING, DIMMED};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, PANEL_LAYER, TOOLTIP_LAYER, UI_LAYER, label, ui_scale, wrap};
 use ::rules::game::{Explorer, MonsterToken, Object, Opening, Reveal};
+
+/// Where the text at the top of the screen goes, in UI units.
+pub(crate) struct StatusLayout {
+    /// How far right the bar reaches.
+    room: f32,
+    /// Whose portrait goes where: a place in the party, its corner and its size.
+    portraits: Vec<(usize, Vec2, f32)>,
+    /// How far right the active character's name starts.
+    left: f32,
+    name: Vec<String>,
+    name_top: f32,
+    scale: f32,
+    lines: Vec<String>,
+    below: f32,
+    counts: Vec<String>,
+    text: f32,
+    /// The omen tracker, under the counts.
+    omen: Vec<String>,
+    pub(crate) omen_rect: Rect,
+    height: f32,
+}
 
 /// How far above the bottom of the screen the dice of a fight end.
 const FIGHT_MARGIN: f32 = 90.0;
@@ -207,7 +228,7 @@ impl Map {
         // Under the bars, which stay on top of whatever the view is over.
         self.draw_markers(ui, screen);
         self.draw_tags(ui, screen);
-        let tip = self.tip_at(screen.viewport);
+        let tip = self.tip_at(ui.table(), screen.viewport);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
         self.draw_buttons(ui, screen);
@@ -247,6 +268,16 @@ impl Map {
             };
             let room = rect(column.origin(pos), Vec2::splat(ROOM));
             let over = pointer.is_some_and(|at| ui::contains(room, at));
+            // The room to be put down is shown where it would go, doors and all.
+            if let Some(placing) = &ask.placing
+                && (over || ask.rooms.len() == 1)
+                && let Some((board, turns)) =
+                    self.game.house.board(area).zip(ask.turns_at((area, pos)))
+            {
+                let doors = door_colors(board, pos, &placing.tile.turned(turns));
+                placeholder(world, room.min, PREVIEW_FILL, &doors);
+                continue;
+            }
             let fill = if over { PREVIEW_FILL } else { REACH_FILL };
             world.rect(room.min, Vec2::splat(ROOM), fill, PREVIEW_LAYER);
             outline(
@@ -913,7 +944,9 @@ impl Map {
             name.push_str(" - ");
             name.push_str(side);
         }
-        if member.dead {
+        if self.game.has_escaped(index) {
+            name.push_str(" (escaped)");
+        } else if member.dead {
             name.push_str(" (dead)");
         }
         ui.text(self.font, &name, title, 1.0, WHITE, PANEL_LAYER);
@@ -1101,7 +1134,10 @@ impl Map {
                 .outcome()
                 .map(rules::game::Outcome::text)
                 .unwrap_or_default(),
-            _ if self.game.everyone_dead() => "Everyone is dead".to_owned(),
+            _ if self.game.everyone_dead() && self.game.escaped().is_empty() => {
+                "Everyone is dead".to_owned()
+            }
+            _ if self.game.everyone_dead() => "Nobody is left in the house".to_owned(),
             // A haunt's question holds everything up, so no passing notice may hide it.
             _ if self.game.asking().is_some() => self.question().unwrap_or_default(),
             _ if self.notice().is_some() => self.notice().unwrap_or_default().to_owned(),
@@ -1118,8 +1154,9 @@ impl Map {
         }
     }
 
-    fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
-        let size = screen.viewport / screen.scale;
+    /// Where the text at the top goes, in UI units, so that drawing it and pointing at it
+    /// agree.
+    pub(crate) fn status_layout(&self, table: &SpriteTable, viewport: Vec2) -> StatusLayout {
         let status = self.status_text();
         let mut counts = format!(
             "Deck: {}  Discard: {}",
@@ -1131,21 +1168,22 @@ impl Map {
         }
         // Everything up here stays to the left of the minimap and its panel. The portraits
         // come first, in turn order, with the text under them.
-        let room = self.status_width(screen.viewport);
+        let room = self.status_width(viewport);
         let width = room - 16.0;
         // The large font, unless that takes more than two lines or splits no further.
-        let large = wrap(ui.table(), self.font, &status, 2.0, width);
+        let large = wrap(table, self.font, &status, 2.0, width);
         let fits = large.len() <= 2
             && large
                 .iter()
-                .all(|line| ui.text_width(self.font, line, 2.0) <= width);
+                .all(|line| table.text_width(self.font, line, 2.0) <= width);
         let (scale, lines) = if fits {
             (2.0, large)
         } else {
-            (1.0, wrap(ui.table(), self.font, &status, 1.0, width))
+            (1.0, wrap(table, self.font, &status, 1.0, width))
         };
-        let counts = wrap(ui.table(), self.font, &counts, 1.0, width);
-        let portraits = self.portraits(screen.viewport);
+        let counts = wrap(table, self.font, &counts, 1.0, width);
+        let omen = wrap(table, self.font, &self.omen_line(), 1.0, width);
+        let portraits = self.portraits(viewport);
         // The active one's name goes beside their portrait, under any waiting their turn.
         let left = 8.0 + PORTRAIT + 10.0;
         let name_top = portraits
@@ -1158,7 +1196,7 @@ impl Map {
             .get(self.game.active)
             .map_or_else(Vec::new, |member| {
                 wrap(
-                    ui.table(),
+                    table,
                     self.font,
                     &member.character.name,
                     1.0,
@@ -1171,7 +1209,45 @@ impl Map {
             .max(8.0 + PORTRAIT + 14.0)
             + 6.0;
         let text = below + 10.0 * scale * lines.len() as f32 + 6.0;
-        let height = text + 10.0 * counts.len() as f32 + 6.0;
+        let omen_top = text + 10.0 * counts.len() as f32;
+        let height = omen_top + 10.0 * omen.len() as f32 + 6.0;
+        StatusLayout {
+            room,
+            portraits,
+            left,
+            name,
+            name_top,
+            scale,
+            lines,
+            below,
+            counts,
+            text,
+            omen_rect: rect(
+                vec2(8.0, omen_top),
+                vec2(room - 16.0, 10.0 * omen.len() as f32),
+            ),
+            omen,
+            height,
+        }
+    }
+
+    fn draw_status(&self, ui: &mut DrawList, screen: &Screen) {
+        let size = screen.viewport / screen.scale;
+        let StatusLayout {
+            room,
+            portraits,
+            left,
+            name,
+            name_top,
+            scale,
+            lines,
+            below,
+            counts,
+            text,
+            omen,
+            omen_rect,
+            height,
+        } = self.status_layout(ui.table(), screen.viewport);
         ui.rect(Vec2::ZERO, vec2(room, height), BACKING, UI_LAYER);
 
         let hovered = self.hovered_portrait(screen.viewport);
@@ -1194,9 +1270,14 @@ impl Map {
             if member.dead {
                 let middle = min + Vec2::splat(size / 2.0);
                 let tint = WHITE;
+                let symbol = if self.game.has_escaped(index) {
+                    self.escaped
+                } else {
+                    self.skull
+                };
                 widgets::icon(
                     ui,
-                    self.skull,
+                    symbol,
                     middle,
                     vec2(0.5, 0.5),
                     size * 0.6,
@@ -1236,6 +1317,7 @@ impl Map {
             UI_LAYER,
         );
         ui::lines(ui, self.font, &counts, vec2(8.0, text), WHITE, UI_LAYER);
+        ui::lines(ui, self.font, &omen, omen_rect.min, WHITE, UI_LAYER);
 
         let help = wrap(ui.table(), self.font, HELP, 1.0, size.x - 16.0);
         let top = size.y - 10.0 * help.len() as f32 - 6.0;

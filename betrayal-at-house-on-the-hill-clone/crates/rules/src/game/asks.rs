@@ -23,20 +23,38 @@ pub struct Ask {
     /// A room from the stack that the pick puts down: the chooser is then asked which
     /// way round it goes, if more than one way fits.
     pub build: Option<String>,
+    /// The room the pick puts down, shown as a placeholder at the place under the pointer
+    /// and turned with Q/E.
+    pub placing: Option<Placing>,
 }
 
-/// A room picked for building, waiting to hear which way round it goes.
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
-pub(crate) struct Turning {
-    ask: Ask,
-    at: (Area, Pos),
-    turns: Vec<u8>,
+/// A room held to be put down where a question's pick says, and how it is turned.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Placing {
+    pub tile: house::Tile,
+    /// How far it is turned, in clockwise quarter turns.
+    pub turns: u8,
+    /// For each of the question's rooms, in the same order, the ways it fits there.
+    pub ways: Vec<Vec<u8>>,
+}
+
+impl Ask {
+    /// How the room being placed would lie at this place: as it is turned if it fits so,
+    /// else the first way that does.
+    pub fn turns_at(&self, at: (Area, Pos)) -> Option<u8> {
+        let placing = self.placing.as_ref()?;
+        let place = self.rooms.iter().position(|&room| room == at)?;
+        let fitting = placing.ways.get(place)?;
+        if fitting.contains(&placing.turns) {
+            Some(placing.turns)
+        } else {
+            fitting.first().copied()
+        }
+    }
 }
 
 /// The question a hero is put when leaping clear of a ruined room.
 pub const LEAP: &str = "leap_clear";
-
-const TURN_KEY: &str = "which_way_round";
 
 /// The start of the key of the question that puts a room searched out of the stack down.
 pub(super) const PLACE_TILE: &str = "place_tile:";
@@ -59,6 +77,7 @@ impl Game {
             chooser,
             secret: false,
             build: None,
+            placing: None,
         });
     }
 
@@ -83,6 +102,7 @@ impl Game {
             chooser,
             secret: false,
             build: None,
+            placing: None,
         });
     }
 
@@ -93,11 +113,51 @@ impl Game {
         }
     }
 
-    /// Makes the last question asked one whose pick builds this room from the stack, so
-    /// that the chooser also says which way round it goes.
+    /// Makes the last question asked one whose pick builds this room from the stack. The
+    /// room is shown at the place under the pointer, and the chooser turns it with Q/E.
     pub fn ask_builds(&mut self, room: &str) {
-        if let Some(ask) = self.asks.back_mut() {
-            ask.build = Some(room.to_owned());
+        let tile = self.house.find_tile(room).cloned();
+        let Some(ask) = self.asks.back_mut() else {
+            return;
+        };
+        ask.build = Some(room.to_owned());
+        let Some(tile) = tile else {
+            return;
+        };
+        let ways: Vec<Vec<u8>> = ask
+            .rooms
+            .iter()
+            .map(|&(area, pos)| self.house.fitting_turns(&tile, area, pos))
+            .collect();
+        let turns = ways
+            .iter()
+            .find_map(|fitting| fitting.first().copied())
+            .unwrap_or(0);
+        ask.placing = Some(Placing { tile, turns, ways });
+    }
+
+    /// Turns the room a question has the chooser place to the next way that fits where the
+    /// pointer is, or else anywhere. `hovered` is the place on the map under the pointer.
+    pub fn turn_asked(&mut self, quarter_turns: u8, hovered: Option<(Area, Pos)>) {
+        let Some(ask) = &mut self.asking else {
+            return;
+        };
+        let Some(placing) = &mut ask.placing else {
+            return;
+        };
+        let over = hovered
+            .and_then(|at| ask.rooms.iter().position(|&room| room == at))
+            .and_then(|place| placing.ways.get(place))
+            .filter(|fitting| !fitting.is_empty());
+        let fitting: Vec<u8> = match over {
+            Some(fitting) => fitting.clone(),
+            None => placing.ways.iter().flatten().copied().collect(),
+        };
+        let next = (1..4)
+            .map(|step| (placing.turns + quarter_turns * step) % 4)
+            .find(|turns| fitting.contains(turns));
+        if let Some(turns) = next {
+            placing.turns = turns;
         }
     }
 
@@ -146,34 +206,6 @@ impl Game {
         true
     }
 
-    /// The ways round the room fits at this place, as its doors are then.
-    fn turn_choices(
-        &mut self,
-        room: &str,
-        (area, pos): (Area, Pos),
-        rng: &mut fastrand::Rng,
-    ) -> Vec<(u8, String)> {
-        let Some(tile) = self.house.take_tile(room, rng) else {
-            return Vec::new();
-        };
-        let choices = self
-            .house
-            .fitting_turns(&tile, area, pos)
-            .into_iter()
-            .map(|turns| {
-                let doors: Vec<String> = tile
-                    .turned(turns)
-                    .doors
-                    .iter()
-                    .map(|side| format!("{side:?}").to_lowercase())
-                    .collect();
-                (turns, format!("Doors {}", doors.join(", ")))
-            })
-            .collect();
-        self.house.return_tile(tile);
-        choices
-    }
-
     /// The question on the table, if one is.
     pub fn asking(&self) -> Option<&Ask> {
         self.asking.as_ref()
@@ -203,17 +235,6 @@ impl Game {
             return;
         };
         self.attacking = None;
-        if ask.key == TURN_KEY
-            && let Some(turning) = self.turning.take()
-        {
-            self.chosen_turn = turning.turns.get(option).copied();
-            let member = turning.ask.chooser;
-            self.room_picked(&turning.ask.key, turning.at, member, rng);
-            self.chosen_turn = None;
-            self.check_outcome();
-            self.advance(rng);
-            return;
-        }
         if self.monster_answer(&ask, option, rng) || self.pull_answer(&ask, option) {
             self.advance(rng);
             return;
@@ -238,30 +259,6 @@ impl Game {
             return;
         };
         self.attacking = None;
-        if let Some(room) = ask.build.clone() {
-            let choices = self.turn_choices(&room, (area, pos), rng);
-            let name = room.replace('_', " ");
-            if choices.len() > 1 {
-                let turns = choices.iter().map(|&(turns, _)| turns).collect();
-                let labels = choices.into_iter().map(|(_, label)| label).collect();
-                self.turning = Some(Turning {
-                    ask: ask.clone(),
-                    at: (area, pos),
-                    turns,
-                });
-                self.asks.push_front(Ask {
-                    key: TURN_KEY.to_owned(),
-                    prompt: format!("Which way round does the {name} go?"),
-                    options: labels,
-                    rooms: Vec::new(),
-                    chooser: ask.chooser,
-                    secret: false,
-                    build: None,
-                });
-                self.advance(rng);
-                return;
-            }
-        }
         if ask.key == LEAP {
             self.place_explorer(ask.chooser, (area, pos), rng);
             self.advance(rng);
@@ -272,7 +269,9 @@ impl Game {
             return;
         }
         let member = ask.chooser;
+        self.chosen_turn = ask.turns_at((area, pos));
         self.room_picked(&ask.key, (area, pos), member, rng);
+        self.chosen_turn = None;
         self.check_outcome();
         self.advance(rng);
     }

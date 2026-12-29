@@ -587,12 +587,25 @@ fn a_head_opens_a_door_and_its_player_turns_the_new_room() -> TestResult {
                     .board(area)
                     .is_some_and(|board| board.room(pos).is_none())
             });
-            if ask.prompt.starts_with("Which way round") {
-                assert!(ask.options.len() > 1);
-                assert!(ask.options.iter().all(|label| label.starts_with("Doors ")));
+            if let Some(placing) = &ask.placing {
+                // The new room is held, shown where it goes, and turned like any other.
+                assert!(ask.options.is_empty());
+                assert!(placing.ways.iter().all(|ways| ways.len() > 1));
+                let at = ask.rooms[0];
+                let first = ask.turns_at(at);
+                t.game.turn(1, Some(at));
+                let second = t.game.asking().and_then(|ask| ask.turns_at(at));
+                assert_ne!(first, second);
                 let before = t.game.open_rooms().len();
-                t.game.attack_choose(ask.options.len() - 1, &mut t.rng);
+                t.game.pick_haunt_room(at.0, at.1, &mut t.rng);
                 assert_eq!(t.game.open_rooms().len(), before + 1);
+                let doors = t
+                    .game
+                    .house
+                    .board(at.0)
+                    .and_then(|board| board.room(at.1))
+                    .map(|room| room.tile.doors.clone());
+                assert_eq!(doors, second.map(|turns| placing.tile.turned(turns).doors));
                 turned = true;
                 break 'rounds;
             }

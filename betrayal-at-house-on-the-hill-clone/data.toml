@@ -30,6 +30,11 @@ name = "Skull"
 description = "A small grinning human skull seen from the front, bone white with large black eye sockets and a row of teeth."
 
 [[icons]]
+id = "escaped"
+name = "Escaped"
+description = "A small wooden door standing wide open, with warm golden sunlight pouring out through the doorway and a few rays fanning out around it."
+
+[[icons]]
 id = "arrow"
 name = "Arrow"
 description = "A thick, simple arrow pointing straight down: a short wide shaft above a broad triangular head. Solid pure white all over, with no other color inside the outline."

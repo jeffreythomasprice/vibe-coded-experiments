@@ -168,7 +168,7 @@ fn death_feeds_the_traitor_and_the_medallion_is_not_theirs() -> TestResult {
 }
 
 #[test]
-fn the_traitor_says_which_way_round_the_statuary_corridor_goes() -> TestResult {
+fn the_traitor_turns_the_statuary_corridor_before_putting_it_down() -> TestResult {
     use rules::game::Game;
     let data: data::GameData = include_str!("../../../data.toml").parse()?;
     let mut rng = fastrand::Rng::with_seed(7);
@@ -178,16 +178,30 @@ fn the_traitor_says_which_way_round_the_statuary_corridor_goes() -> TestResult {
     game.begin_haunt(39, 0, &omen, "entrance_hall", &mut rng);
     game.step(&mut rng);
     // Questions come in turn: answer until the corridor is asked for.
-    let mut asked_way = false;
+    let mut placed = None;
     for _ in 0..40 {
         let Some(ask) = game.asking().cloned() else {
             break;
         };
-        if ask.prompt.contains("way round") {
-            asked_way = true;
-            assert!(ask.options.len() > 1);
-            assert!(ask.options.iter().all(|option| option.starts_with("Doors")));
-            game.attack_choose(ask.options.len() - 1, &mut rng);
+        if let Some(placing) = &ask.placing
+            && placing.tile.room == "statuary_corridor"
+        {
+            let &at = ask.rooms.last().ok_or("nowhere to put it")?;
+            // Turn it until it lies another way, over that place.
+            let before = ask.turns_at(at).ok_or("it fits nowhere")?;
+            game.turn(1, Some(at));
+            let after = game
+                .asking()
+                .and_then(|ask| ask.turns_at(at))
+                .ok_or("it fits nowhere")?;
+            let ways = placing.ways.last().cloned().unwrap_or_default();
+            assert_eq!(
+                ways.len() > 1,
+                before != after,
+                "turning moves between ways"
+            );
+            game.pick_haunt_room(at.0, at.1, &mut rng);
+            placed = Some((at, placing.tile.turned(after)));
             break;
         }
         match ask.rooms.first() {
@@ -195,7 +209,13 @@ fn the_traitor_says_which_way_round_the_statuary_corridor_goes() -> TestResult {
             None => game.attack_choose(0, &mut rng),
         }
     }
-    assert!(asked_way);
-    assert!(game.house.find("statuary_corridor").is_some());
+    let (at, turned) = placed.ok_or("the corridor was never asked for")?;
+    assert_eq!(game.house.find("statuary_corridor"), Some(at));
+    let doors = game
+        .house
+        .board(at.0)
+        .and_then(|board| board.room(at.1))
+        .map(|room| room.tile.doors.clone());
+    assert_eq!(doors, Some(turned.doors));
     Ok(())
 }

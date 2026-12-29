@@ -508,14 +508,6 @@ impl Game {
         option: usize,
         rng: &mut fastrand::Rng,
     ) -> bool {
-        if ask.key == TURN_KEY {
-            let found = self.phase.as_mut().and_then(|phase| phase.found.take());
-            if let Some(found) = found {
-                let turns = found.turns.get(option).copied().unwrap_or(0);
-                self.monster_room_placed(found, turns, rng);
-            }
-            return true;
-        }
         if ask.key != KEY {
             return false;
         }
@@ -570,6 +562,17 @@ impl Game {
         to: (Area, Pos),
         rng: &mut fastrand::Rng,
     ) -> bool {
+        if ask.key == TURN_KEY {
+            let found = self.phase.as_mut().and_then(|phase| phase.found.take());
+            if let Some(found) = found {
+                let turns = ask
+                    .turns_at(to)
+                    .or_else(|| found.turns.first().copied())
+                    .unwrap_or(0);
+                self.monster_room_placed(found, turns, rng);
+            }
+            return true;
+        }
         if ask.key != KEY {
             return false;
         }
@@ -665,19 +668,12 @@ impl Game {
             _ => {}
         }
         let FoundRoom { tile, .. } = found;
-        let labels: Vec<String> = turns
-            .iter()
-            .map(|&turned| {
-                let doors: Vec<String> = tile
-                    .turned(turned)
-                    .doors
-                    .iter()
-                    .map(|side| format!("{side:?}").to_lowercase())
-                    .collect();
-                format!("Doors {}", doors.join(", "))
-            })
-            .collect();
         let name = tile.room.replace('_', " ");
+        let placing = super::Placing {
+            tile: tile.clone(),
+            turns: turns.first().copied().unwrap_or(0),
+            ways: vec![turns.clone()],
+        };
         if let Some(phase) = &mut self.phase {
             phase.found = Some(FoundRoom {
                 tile,
@@ -689,12 +685,13 @@ impl Game {
         }
         self.asks.push_front(Ask {
             key: TURN_KEY.to_owned(),
-            prompt: format!("Which way round does the {name} go?"),
-            options: labels,
-            rooms: Vec::new(),
+            prompt: format!("Turn the {name} and click where it goes"),
+            options: Vec::new(),
+            rooms: vec![(from.0, pos)],
             chooser,
             secret: false,
             build: None,
+            placing: Some(placing),
         });
         self.open_ask();
         Drawn::Asked

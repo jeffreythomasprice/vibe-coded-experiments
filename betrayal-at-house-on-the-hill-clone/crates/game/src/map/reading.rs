@@ -86,11 +86,11 @@ impl Map {
         }
     }
 
-    fn room_data(&self, id: &str) -> Option<&data::Room> {
+    pub(super) fn room_data(&self, id: &str) -> Option<&data::Room> {
         self.game.data.rooms.iter().find(|room| room.id == id)
     }
 
-    fn character_name(&self, member: usize) -> &str {
+    pub(super) fn character_name(&self, member: usize) -> &str {
         self.looks
             .get(member)
             .map_or("Someone", |look| look.character.name.as_str())
