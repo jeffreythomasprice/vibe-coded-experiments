@@ -69,8 +69,9 @@ impl Map {
             None => "Showing: everyone".to_owned(),
         };
         Some(LogLayout::new(
+            "Event log",
             &self.log_lines(dialog.filter),
-            &shown,
+            Some(&shown),
             dialog.scroll,
             table,
             self.font,

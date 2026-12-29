@@ -41,6 +41,7 @@ struct Row {
 
 pub(crate) struct LogLayout {
     pub(crate) panel: Rect,
+    heading: String,
     title: Vec2,
     rows: Vec<Row>,
     pub(crate) buttons: Vec<(Button, LogControl)>,
@@ -48,10 +49,12 @@ pub(crate) struct LogLayout {
 }
 
 impl LogLayout {
-    /// `filter` is what the filter button says is shown, and `scroll` the first line shown.
+    /// `heading` is the dialog's title, `filter` what the filter button says is shown (none
+    /// for a dialog that has no filter), and `scroll` the first line shown.
     pub fn new(
+        heading: &str,
         lines: &[LogLine],
-        filter: &str,
+        filter: Option<&str>,
         scroll: usize,
         table: &SpriteTable,
         font: FontId,
@@ -98,25 +101,31 @@ impl LogLayout {
 
         let under = MARGIN + height + GAP;
         // As wide as its words, as the explorer's name can be long.
-        let filter_width = widgets::button_width(filter, 120.0);
+        let filter_width = filter.map_or(0.0, |text| widgets::button_width(text, 120.0));
         let close_width = 70.0;
-        let middle = (window.x / 2.0).round() + ((filter_width - close_width) / 2.0).round();
-        let filter_rect = layout::rect(
-            vec2(middle - filter_width - GAP, under),
-            vec2(filter_width, BUTTON_HEIGHT),
-        );
-        let close = layout::rect(vec2(middle + GAP, under), vec2(close_width, BUTTON_HEIGHT));
+        let mut buttons = Vec::new();
+        let close = if let Some(text) = filter {
+            let middle = (window.x / 2.0).round() + ((filter_width - close_width) / 2.0).round();
+            let filter_rect = layout::rect(
+                vec2(middle - filter_width - GAP, under),
+                vec2(filter_width, BUTTON_HEIGHT),
+            );
+            buttons.push((
+                Button::new(filter_rect, text, Style::Plain),
+                LogControl::Filter,
+            ));
+            layout::rect(vec2(middle + GAP, under), vec2(close_width, BUTTON_HEIGHT))
+        } else {
+            let at = vec2((window.x / 2.0 - close_width / 2.0).round(), under);
+            layout::rect(at, vec2(close_width, BUTTON_HEIGHT))
+        };
+        buttons.push((Button::new(close, "Close", Style::Go), LogControl::Close));
         Self {
             panel: layout::rect(vec2(left, MARGIN), vec2(WIDTH, height)),
+            heading: heading.to_owned(),
             title: vec2(window.x / 2.0, MARGIN + PAD),
             rows,
-            buttons: vec![
-                (
-                    Button::new(filter_rect, filter, Style::Plain),
-                    LogControl::Filter,
-                ),
-                (Button::new(close, "Close", Style::Go), LogControl::Close),
-            ],
+            buttons,
             scroll: Some(bar),
         }
     }
@@ -149,7 +158,7 @@ impl LogLayout {
         widgets::text_centered(
             list,
             font,
-            "Event log",
+            &self.heading,
             self.title,
             2.0,
             theme::ACCENT,

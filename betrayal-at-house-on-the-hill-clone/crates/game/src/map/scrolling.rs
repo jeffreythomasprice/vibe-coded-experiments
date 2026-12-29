@@ -38,6 +38,9 @@ impl Map {
         if let Some(dialog) = &mut self.log_dialog {
             return Some((&mut dialog.scroll, LOG_LINES));
         }
+        if let Some(dialog) = &mut self.info {
+            return Some((&mut dialog.scroll, LOG_LINES));
+        }
         if let Some(dialog) = &mut self.items {
             return Some((&mut dialog.scroll, ROOM_CARDS));
         }
@@ -55,6 +58,9 @@ impl Map {
         if self.log_dialog.is_some() {
             return self.log_layout(table, viewport)?.scroll;
         }
+        if self.info.is_some() {
+            return self.info_layout(table, viewport)?.scroll;
+        }
         if self.items.is_some() {
             return self.items_layout(table, viewport)?.scroll;
         }
@@ -66,7 +72,9 @@ impl Map {
         let open = self.sheet().is_some()
             || self.reading.is_some()
             || self.items.is_some()
-            || self.log_dialog.is_some();
+            || self.log_dialog.is_some()
+            || self.info.is_some()
+            || self.options.is_some();
         let mut rest = self.wheel_rest;
         if let Some((first, per_notch)) = self.scrolled() {
             // Positive notches are away from the user, which is up the page.

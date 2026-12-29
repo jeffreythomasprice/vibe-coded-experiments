@@ -37,7 +37,7 @@ impl Map {
         Some(SheetLayout::new(&sheet, table, self.font, viewport))
     }
 
-    fn name_of(&self, member: usize) -> String {
+    pub(super) fn name_of(&self, member: usize) -> String {
         self.looks.get(member).map_or_else(
             || "the next player".to_owned(),
             |look| look.character.name.clone(),

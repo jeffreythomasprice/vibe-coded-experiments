@@ -9,6 +9,7 @@ use crate::map::{Key, Map};
 use crate::map_view::Screen;
 use crate::scene::{Ctx, Scene, Transition};
 use crate::scenes::end::EndScreen;
+use crate::scenes::title::Title;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StartError {
@@ -40,6 +41,16 @@ pub(crate) fn start(ctx: &mut Ctx, chosen: &[usize]) -> Result<Map, StartError> 
     Ok(Map::new(ctx.data, ctx.table, ctx.font, chosen, client)?)
 }
 
+impl Map {
+    /// Back to the title, if the player has said so.
+    fn leaving(&mut self, ctx: &mut Ctx) -> Transition {
+        if self.take_leave() {
+            return Transition::Root(Box::new(Title::new(ctx)));
+        }
+        Transition::None
+    }
+}
+
 impl Scene for Map {
     fn name(&self) -> &'static str {
         "game"
@@ -64,7 +75,7 @@ impl Scene for Map {
         if let Err(error) = Map::click(self, ctx.table, viewport) {
             tracing::error!(%error, "cannot handle the click");
         }
-        Transition::None
+        self.leaving(ctx)
     }
 
     fn release(&mut self) {
@@ -81,14 +92,14 @@ impl Scene for Map {
 
     fn key(
         &mut self,
-        _ctx: &mut Ctx,
+        ctx: &mut Ctx,
         key: Key,
         pressed: bool,
         repeat: bool,
         viewport: Vec2,
     ) -> Transition {
         Map::key(self, key, pressed, repeat, viewport);
-        Transition::None
+        self.leaving(ctx)
     }
 
     fn release_all(&mut self) {

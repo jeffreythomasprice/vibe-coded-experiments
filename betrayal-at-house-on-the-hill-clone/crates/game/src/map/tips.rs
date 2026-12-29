@@ -34,7 +34,7 @@ impl Map {
         table: &SpriteTable,
         viewport: Vec2,
     ) -> Option<(Vec<String>, Rect)> {
-        if self.reading.is_some() {
+        if self.dialog_open() {
             return None;
         }
         let at = self.cursor? / ui_scale(viewport);

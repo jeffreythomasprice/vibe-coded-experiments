@@ -39,12 +39,8 @@ pub(crate) enum Action {
     Back,
     /// What the haunt lets them do, by its place in the list.
     Haunt(usize),
-    /// Read the haunt again.
-    HauntPage,
     /// Look at one's own secret tokens.
     Tokens,
-    /// Open the event log.
-    Log,
 }
 
 const ROW: f32 = 22.0;
@@ -140,13 +136,13 @@ impl Map {
                 }
             }
         }
-        if self.game.haunt.is_some() && self.game.attacking.is_none() && self.giving.is_none() {
-            wanted.push((Action::HauntPage, "Read the haunt".to_owned()));
-            if !self.game.tokens_held(self.game.active).is_empty() {
-                wanted.push((Action::Tokens, "Look at your tokens".to_owned()));
-            }
+        if self.game.haunt.is_some()
+            && self.game.attacking.is_none()
+            && self.giving.is_none()
+            && !self.game.tokens_held(self.game.active).is_empty()
+        {
+            wanted.push((Action::Tokens, "Look at your tokens".to_owned()));
         }
-        wanted.push((Action::Log, "Log (L)".to_owned()));
         wanted
             .into_iter()
             .enumerate()
@@ -165,7 +161,6 @@ impl Map {
     pub(super) fn do_action(&mut self, action: Action) {
         match action {
             Action::Items => self.open_items(None),
-            Action::Log => self.open_log(),
             Action::Attack => self.send(Command::BeginAttack),
             Action::Decline if self.card_waits_for().is_some() => {}
             Action::Decline => self.send(Command::DeclineCard),
@@ -190,7 +185,6 @@ impl Map {
                     self.send(Command::HauntAction { id });
                 }
             }
-            Action::HauntPage => self.open_haunt_pages(),
             Action::Tokens => self.look_at_tokens(),
         }
         self.apply_events();

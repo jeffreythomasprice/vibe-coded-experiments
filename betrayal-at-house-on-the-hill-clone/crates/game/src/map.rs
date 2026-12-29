@@ -25,17 +25,21 @@ use crate::ui::{self, ui_scale};
 mod actions;
 mod flow;
 mod haunt;
+mod info;
 mod items;
 mod log;
 mod omens;
+mod options;
 mod reading;
 mod reveal;
 mod scrolling;
 mod tips;
 mod tokens;
 
+pub(crate) use info::InfoDialog;
 pub(crate) use items::ItemsDialog;
 pub(crate) use log::LogDialog;
+pub(crate) use options::OptionsMenu;
 pub(crate) use reading::Reading;
 
 /// How far, in device pixels, the pointer may stray for a press of the right button to
@@ -67,12 +71,10 @@ pub enum Key {
     TurnLeft,
     TurnRight,
     EndTurn,
-    /// Closes whatever is on top.
+    /// Closes whatever is on top, or opens the options menu if nothing is.
     Cancel,
     /// Held by an unseen player to see themselves.
     Peek,
-    /// Opens or closes the event log.
-    Log,
 }
 
 impl Key {
@@ -214,6 +216,12 @@ pub(crate) struct Map {
     pub(crate) items: Option<ItemsDialog>,
     /// The event log, being read.
     pub(crate) log_dialog: Option<LogDialog>,
+    /// The options menu, which Esc opens.
+    pub(crate) options: Option<OptionsMenu>,
+    /// The info about the house, the haunt and the party.
+    pub(crate) info: Option<InfoDialog>,
+    /// The player has chosen to leave for the title; the scene takes it.
+    leave_requested: bool,
     /// A room found with nothing to draw, to be said once no card is in the way.
     unread: Option<String>,
     /// The left button went down on the minimap and is still held.
@@ -328,6 +336,9 @@ impl Map {
             reading: None,
             items: None,
             log_dialog: None,
+            options: None,
+            info: None,
+            leave_requested: false,
             unread: None,
             scrubbing: false,
             scroll_drag: None,
@@ -460,10 +471,7 @@ impl Map {
         let minimap = self.minimap(viewport);
         let carded = self.game.card.is_some() && self.game.targeting().is_none();
         self.cursor.filter(|&cursor| {
-            self.reading.is_none()
-                && self.items.is_none()
-                && self.log_dialog.is_none()
-                && self.sheet().is_none()
+            !self.dialog_open()
                 && !self.scrubbing
                 && !carded
                 && !minimap.contains(cursor)
@@ -474,9 +482,23 @@ impl Map {
         })
     }
 
+    /// Whether a dialog or sheet is over the main screen, which then takes no hovering.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.reading.is_some()
+            || self.items.is_some()
+            || self.log_dialog.is_some()
+            || self.options.is_some()
+            || self.info.is_some()
+            || self.sheet().is_some()
+    }
+
     /// Whose stat panel is showing, as a place in `party`.
     pub(crate) fn shown_panel(&self) -> Option<usize> {
-        if self.items.is_some() || self.log_dialog.is_some() {
+        if self.items.is_some()
+            || self.log_dialog.is_some()
+            || self.options.is_some()
+            || self.info.is_some()
+        {
             return None;
         }
         self.pinned.or(self.peek)
@@ -497,6 +519,9 @@ impl Map {
 
     /// Whose portrait the pointer is over, as a place in `party`.
     pub(crate) fn hovered_portrait(&self, viewport: Vec2) -> Option<usize> {
+        if self.dialog_open() {
+            return None;
+        }
         self.portrait_at(self.cursor?, viewport)
     }
 
@@ -546,7 +571,12 @@ impl Map {
         {
             self.pressed_at = None;
         }
-        if self.reading.is_some() || self.items.is_some() || self.log_dialog.is_some() {
+        if self.reading.is_some()
+            || self.items.is_some()
+            || self.log_dialog.is_some()
+            || self.options.is_some()
+            || self.info.is_some()
+        {
             return;
         }
         match to.and_then(|to| self.portrait_at(to, viewport)) {
@@ -593,10 +623,18 @@ impl Map {
             self.held.remove(&key);
             return;
         }
-        // The log, once open, takes the keys that would act on the game under it.
-        if self.log_dialog.is_some() {
-            if !repeat && matches!(key, Key::EndTurn | Key::Cancel | Key::Log) {
+        // The menu and the dialogs, once open, take the keys that would act on the game
+        // under them.
+        if self.options.is_some() {
+            if !repeat {
+                self.options_key(key == Key::Cancel);
+            }
+            return;
+        }
+        if self.log_dialog.is_some() || self.info.is_some() {
+            if !repeat && matches!(key, Key::EndTurn | Key::Cancel) {
                 self.log_dialog = None;
+                self.info = None;
             }
             return;
         }
@@ -618,12 +656,6 @@ impl Map {
             let page = matches!(sheet, crate::sheet_view::Sheet::Page { .. });
             if key == Key::EndTurn && page && !repeat {
                 self.turn_sheet(crate::sheet_view::SheetControl::Done);
-            }
-            return;
-        }
-        if key == Key::Log {
-            if !repeat {
-                self.open_log();
             }
             return;
         }
@@ -653,8 +685,6 @@ impl Map {
             Key::TurnLeft if !repeat => self.turn_either(3, viewport),
             Key::TurnRight if !repeat => self.turn_either(1, viewport),
             Key::TurnLeft | Key::TurnRight => {}
-            // Handled before the game's own keys.
-            Key::Log => {}
             // Puts away what is being read, and does not end the turn under it.
             Key::EndTurn if !repeat && (self.reading.is_some() || self.items.is_some()) => {
                 self.reading = None;
@@ -662,7 +692,11 @@ impl Map {
             }
             Key::EndTurn if !repeat => self.end_turn(),
             Key::EndTurn => {}
-            Key::Cancel if !repeat => self.cancel(),
+            Key::Cancel if !repeat => {
+                if !self.cancel() {
+                    self.open_options();
+                }
+            }
             Key::Cancel => {}
             Key::Left | Key::Right | Key::Up | Key::Down | Key::Peek => {
                 self.held.insert(key);
@@ -677,13 +711,15 @@ impl Map {
     }
 
     /// Closes what is on top: a pick being asked for, then a held panel, then a card
-    /// that has been resolved.
-    fn cancel(&mut self) {
+    /// that has been resolved. Returns whether there was anything to close; if not, Esc is
+    /// for the options menu.
+    fn cancel(&mut self) -> bool {
         if self.items.take().is_some() {
-            return;
+            return true;
         }
         if self.reading.is_some() {
-            return self.stop_reading_one_step();
+            self.stop_reading_one_step();
+            return true;
         }
         match self.game.targeting() {
             // A room that has been rolled to move has to move, and a fall has to land.
@@ -699,9 +735,12 @@ impl Map {
                     optional: false, ..
                 },
             ) => {
-                return;
+                return false;
             }
-            Some(_) => return self.answer(Answer::Cancel),
+            Some(_) => {
+                self.answer(Answer::Cancel);
+                return true;
+            }
             None => {}
         }
         if self.game.attacking.is_some() {
@@ -710,9 +749,12 @@ impl Map {
         } else if self.pinned.is_some() {
             self.pinned = None;
             self.peek = None;
-        } else {
+        } else if self.game.card.is_some() && self.settled() && self.card_waits_for().is_none() {
             self.dismiss();
+        } else {
+            return false;
         }
+        true
     }
 
     /// Forgets held keys and buttons, whose release may never arrive.
@@ -874,6 +916,14 @@ impl Map {
         }
         if self.sheet().is_some() {
             self.click_sheet(table, cursor, viewport);
+            return Ok(());
+        }
+        if self.options.is_some() {
+            self.click_options(table, cursor, viewport);
+            return Ok(());
+        }
+        if self.info.is_some() {
+            self.click_info(table, cursor, viewport);
             return Ok(());
         }
         if self.log_dialog.is_some() {
@@ -1634,7 +1684,12 @@ fixture = { trigger = "use", effects = [
             optional: false,
         };
         assert_eq!(map.game.targeting(), Some(basement));
+        // Esc cannot call the fall off: it opens the menu, which Esc puts away again.
         map.key(Key::Cancel, true, false, VIEWPORT);
+        assert!(map.game.targeting().is_some());
+        assert!(map.options.is_some());
+        map.key(Key::Cancel, true, false, VIEWPORT);
+        assert!(map.options.is_none());
         assert!(map.game.targeting().is_some());
         let landing = (Area::Basement, Pos::ORIGIN);
         point_at(map, landing.0, landing.1)?;
@@ -1969,21 +2024,20 @@ fixture = { trigger = "use", effects = [
     fn the_log_opens_with_l_or_its_button_and_says_what_happened() -> TestResult {
         let mut game = three_players()?;
         give(&mut game, 0, "holy_symbol")?;
-        game.3.key(Key::Log, true, false, VIEWPORT);
+        escape(&mut game);
+        click_option(&mut game, crate::options_view::OptionsControl::Log)?;
+        assert!(game.3.options.is_none());
         assert!(game.3.log_dialog.is_some());
         let layout = game.3.log_layout(&game.1, VIEWPORT).ok_or("no log")?;
         let text = layout.shown_text().join("\n");
         assert!(text.contains("Turn 1:"), "{text}");
         assert!(text.contains("gained 2 sanity (4 -> 6)"), "{text}");
         assert!(text.contains("gained the omen Holy Symbol"), "{text}");
-        // Esc puts it away without ending the turn, and so does the key again.
+        // Esc puts it away without ending the turn, and the menu is not behind it.
         escape(&mut game);
         assert!(game.3.log_dialog.is_none());
+        assert!(game.3.options.is_none());
         assert_eq!(game.3.game.active, 0);
-        click_action(&mut game, actions::Action::Log)?;
-        assert!(game.3.log_dialog.is_some());
-        game.3.key(Key::Log, true, false, VIEWPORT);
-        assert!(game.3.log_dialog.is_none());
         Ok(())
     }
 
@@ -1992,7 +2046,7 @@ fixture = { trigger = "use", effects = [
         let mut game = three_players()?;
         give(&mut game, 0, "holy_symbol")?;
         give(&mut game, 1, "axe")?;
-        game.3.key(Key::Log, true, false, VIEWPORT);
+        game.3.open_log();
         let lines = game.3.log_lines(Some(1));
         let text: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
         assert!(text.iter().any(|line| line.contains("Axe")), "{text:?}");
@@ -2061,6 +2115,21 @@ fixture = { trigger = "use", effects = [
     fn click_action(game: &mut Rig, action: actions::Action) -> TestResult {
         let rect = action_rect(game, action)?;
         click_middle(game, rect)?;
+        Ok(())
+    }
+
+    /// Clicks a button of the options menu.
+    fn click_option(game: &mut Rig, control: crate::options_view::OptionsControl) -> TestResult {
+        let layout = game
+            .3
+            .options_layout(&game.1, VIEWPORT)
+            .ok_or("the menu is not open")?;
+        let (button, _) = layout
+            .buttons
+            .iter()
+            .find(|(_, each)| *each == control)
+            .ok_or("no such button")?;
+        click_middle(game, button.rect)?;
         Ok(())
     }
 
@@ -2170,8 +2239,9 @@ fixture = { trigger = "use", effects = [
                 "{named:?}"
             );
         }
-        // The button brings the page back.
-        click_action(&mut game, actions::Action::HauntPage)?;
+        // The options menu brings the page back.
+        escape(&mut game);
+        click_option(&mut game, crate::options_view::OptionsControl::Haunt)?;
         assert!(game.3.sheet().is_some());
         Ok(())
     }
@@ -2220,6 +2290,104 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
+    fn esc_opens_the_options_menu_only_when_nothing_else_wants_it() -> TestResult {
+        use crate::options_view::OptionsControl;
+        let mut game = three_players()?;
+        // A held panel and the item dialog take Esc first.
+        game.3.pinned = Some(1);
+        escape(&mut game);
+        assert!(game.3.pinned.is_none() && game.3.options.is_none());
+        game.3.open_items(None);
+        escape(&mut game);
+        assert!(game.3.items.is_none() && game.3.options.is_none());
+        // Then there is nothing, so the menu opens, without Haunt before the haunt.
+        escape(&mut game);
+        let layout = game.3.options_layout(&game.1, VIEWPORT).ok_or("no menu")?;
+        assert_eq!(layout.labels(), ["Info", "Event log", "New game", "Close"]);
+        // Space does not end the turn under it, and Esc puts it away.
+        game.3.key(Key::EndTurn, true, false, VIEWPORT);
+        assert!(game.3.options.is_some());
+        assert_eq!(game.3.game.active, 0);
+        escape(&mut game);
+        assert!(game.3.options.is_none());
+        // Clicking off the menu puts it away too.
+        escape(&mut game);
+        click_at(&mut game, vec2(1.0, 1.0))?;
+        assert!(game.3.options.is_none());
+        // The haunt has its own button once it is under way.
+        game.3.tamper(|game, _| {
+            game.force_haunt(0);
+        });
+        game.3.apply_events();
+        game.3.sheets.clear();
+        escape(&mut game);
+        let layout = game.3.options_layout(&game.1, VIEWPORT).ok_or("no menu")?;
+        assert!(layout.labels().contains(&"Haunt"));
+        click_option(&mut game, OptionsControl::Close)?;
+        assert!(game.3.options.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn new_game_asks_before_it_leaves() -> TestResult {
+        use crate::options_view::OptionsControl;
+        let mut game = three_players()?;
+        escape(&mut game);
+        click_option(&mut game, OptionsControl::NewGame)?;
+        assert!(!game.3.take_leave());
+        // Esc goes back to the menu, and the question can be asked again.
+        escape(&mut game);
+        assert!(game.3.options.as_ref().is_some_and(|menu| !menu.confirming));
+        click_option(&mut game, OptionsControl::NewGame)?;
+        click_option(&mut game, OptionsControl::Back)?;
+        assert!(game.3.options.as_ref().is_some_and(|menu| !menu.confirming));
+        click_option(&mut game, OptionsControl::NewGame)?;
+        click_option(&mut game, OptionsControl::ConfirmNewGame)?;
+        assert!(game.3.options.is_none());
+        assert!(game.3.take_leave());
+        assert!(!game.3.take_leave());
+        Ok(())
+    }
+
+    #[test]
+    fn the_info_dialog_counts_the_house_and_keeps_a_hidden_traitor_hidden() -> TestResult {
+        use crate::options_view::OptionsControl;
+        let mut game = three_players()?;
+        escape(&mut game);
+        click_option(&mut game, OptionsControl::Info)?;
+        assert!(game.3.info.is_some() && game.3.options.is_none());
+        let text: Vec<String> = game
+            .3
+            .info_lines()
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        let text = text.join("\n");
+        assert!(text.contains("Room tiles left to discover"), "{text}");
+        assert!(text.contains("It has not begun."), "{text}");
+        assert!(text.contains("3 of 3 in the house"), "{text}");
+        // Esc puts it away, and does not open the menu behind it.
+        escape(&mut game);
+        assert!(game.3.info.is_none() && game.3.options.is_none());
+        game.3.tamper(|game, _| {
+            game.force_haunt(0);
+        });
+        game.3.apply_events();
+        let text: Vec<String> = game
+            .3
+            .info_lines()
+            .into_iter()
+            .map(|line| line.text)
+            .collect();
+        let text = text.join("\n");
+        assert!(text.contains("Haunt "), "{text}");
+        if game.3.game.haunt.as_ref().is_some_and(|haunt| haunt.hidden) {
+            assert!(text.contains("The traitor is hidden."), "{text}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_haunt_shows_its_banner_on_the_status_line() -> TestResult {
         let mut game = three_players()?;
         game.3.tamper(|game, _| {
@@ -2228,7 +2396,7 @@ fixture = { trigger = "use", effects = [
         game.3.apply_events();
         let banner = game.3.game.haunt_banner().ok_or("no banner")?;
         assert!(banner.starts_with("Haunt "));
-        assert!(banner.contains("Read the haunt"));
+        assert!(banner.contains("Haunt "));
         assert!(
             game.3
                 .notice()
@@ -3131,6 +3299,27 @@ counters = [{ id = "task", name = "Task" }]
         map.cursor_moved(Some(vec2(1.0, line.max.y + 200.0)), VIEWPORT);
         let said = map.tip_at(table, VIEWPORT);
         assert!(said.is_none_or(|(text, _)| !text[0].starts_with("Omens")));
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_behind_a_dialog_is_said_or_lit_when_pointed_at() -> TestResult {
+        let mut game = three_players()?;
+        let (_, table, _, map) = &mut game;
+        let table = &*table;
+        let line = map.status_layout(table, VIEWPORT).omen_rect;
+        let middle = (line.min + line.max) / 2.0;
+        map.cursor_moved(Some(middle * ui_scale(VIEWPORT)), VIEWPORT);
+        assert!(map.tip_at(table, VIEWPORT).is_some());
+
+        map.open_info();
+        assert!(map.dialog_open());
+        assert!(map.tip_at(table, VIEWPORT).is_none());
+
+        let (_, min, size) = *map.portraits(VIEWPORT).first().ok_or("no portrait")?;
+        let on = (min + Vec2::splat(size / 2.0)) * ui_scale(VIEWPORT);
+        map.cursor_moved(Some(on), VIEWPORT);
+        assert_eq!(map.hovered_portrait(VIEWPORT), None);
         Ok(())
     }
 

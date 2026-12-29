@@ -477,7 +477,8 @@ impl Game {
         }
         // The goals of a haunt from the books are on the pages each side reads.
         if def.script {
-            return "Read the haunt again to see what each side must do.".to_owned();
+            return "Open the haunt in the options menu (Esc) to see what each side must do."
+                .to_owned();
         }
         let goals = def.goals.as_ref();
         let say = |goal: Option<&data::Goal>| goal.map(crate::framework::describe);

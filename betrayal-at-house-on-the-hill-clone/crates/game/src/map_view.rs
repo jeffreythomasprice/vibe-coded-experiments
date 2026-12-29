@@ -243,6 +243,8 @@ impl Map {
         self.draw_reading(ui, screen);
         self.draw_items(ui, screen);
         self.draw_log(ui, screen);
+        self.draw_info(ui, screen);
+        self.draw_options(ui, screen);
         self.draw_fight(ui, screen);
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;
@@ -403,7 +405,10 @@ impl Map {
         });
         let member = self.looks.get(member.unwrap_or(self.game.active));
         let edge = member.map_or(theme::EDGE, |member| member.color);
-        let pointer = self.cursor.map(|at| at / screen.scale);
+        let pointer = self
+            .cursor
+            .filter(|_| !self.dialog_open())
+            .map(|at| at / screen.scale);
         layout.draw(ui, self.font, edge, pointer);
         if let Some(dice) = &self.dice {
             dice.draw(ui, layout.middle(), layout.dice_top);
@@ -910,7 +915,10 @@ impl Map {
 
     /// End turn, and whatever can be used in the room.
     fn draw_buttons(&self, ui: &mut DrawList, screen: &Screen) {
-        let pointer = self.cursor.map(|at| at / screen.scale);
+        let pointer = self
+            .cursor
+            .filter(|_| !self.dialog_open())
+            .map(|at| at / screen.scale);
         let style = if self.game.idle() && !self.game.everyone_dead() {
             Style::Plain
         } else {
