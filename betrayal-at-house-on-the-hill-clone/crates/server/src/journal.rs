@@ -118,11 +118,12 @@ impl Journal {
     }
 
     /// The points before the present and those after it, for the seats to be shown.
-    pub fn state(&self, enabled: bool) -> CheatState {
+    pub fn state(&self, enabled: bool, ever_enabled: bool) -> CheatState {
         let points = self.points();
         let here = self.here(&points);
         CheatState {
             enabled,
+            ever_enabled,
             past: points[..here].iter().map(|&p| self.mark_at(p)).collect(),
             future: points[here + 1..]
                 .iter()
@@ -142,12 +143,12 @@ impl Journal {
 
     /// The place just before the present, if there is one.
     pub fn previous(&self) -> Option<usize> {
-        self.point_for(self.state(true).past.len().checked_sub(1)?)
+        self.point_for(self.state(true, true).past.len().checked_sub(1)?)
     }
 
     /// The place just after the present, if there is one.
     pub fn next(&self) -> Option<usize> {
-        let state = self.state(true);
+        let state = self.state(true, true);
         (!state.future.is_empty()).then(|| self.point_for(state.past.len()))?
     }
 

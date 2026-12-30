@@ -231,6 +231,8 @@ pub(crate) struct Map {
     /// What is left of the wheel's notches, which the list scrolls by whole items.
     wheel_rest: f32,
     pub(crate) dice: Option<DiceRoll>,
+    /// The dice an attack on the open card's explorer rolled, until theirs are thrown.
+    pub(crate) attack_dice: Option<Vec<u8>>,
     /// The dice of the fight just rolled, for a while.
     pub(crate) fight: Option<FightDice>,
     /// The first stat's share of damage being split on the open card.
@@ -339,6 +341,7 @@ impl Map {
             scroll_drag: None,
             wheel_rest: 0.0,
             dice: None,
+            attack_dice: None,
             fight: None,
             split: 0,
             pan_to_active: false,
@@ -862,6 +865,11 @@ impl Map {
             Some(Control::Force(total)) => {
                 self.send(Command::Cheat(protocol::Cheat::RollAs {
                     totals: vec![total],
+                }));
+            }
+            Some(Control::ForceAttack(total)) => {
+                self.send(Command::Cheat(protocol::Cheat::RollAs {
+                    totals: vec![protocol::UNFORCED, total],
                 }));
             }
             None if !layout.covers(at) => self.dismiss(),
@@ -2369,6 +2377,31 @@ fixture = { trigger = "use", effects = [
                 .iter()
                 .any(|entry| entry.text().contains("forced to 0"))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_info_and_end_screens_remember_that_cheats_were_on() -> TestResult {
+        use crate::options_view::OptionsControl;
+        let mut game = three_players()?;
+        let lines = |game: &(GameData, SpriteTable, fastrand::Rng, Map)| -> Vec<String> {
+            game.3.info_lines().into_iter().map(|l| l.text).collect()
+        };
+        assert!(lines(&game).contains(&"Ever turned on in this game: no".to_owned()));
+        game.3.open_options();
+        click_option(&mut game, OptionsControl::Cheats)?;
+        click_option(&mut game, OptionsControl::ConfirmCheats)?;
+        game.3.apply_events();
+        frames(&mut game, 2);
+        click_option(&mut game, OptionsControl::Cheats)?;
+        game.3.apply_events();
+        frames(&mut game, 2);
+        assert!(!game.3.game.cheats().enabled);
+        let lines = lines(&game);
+        assert!(lines.contains(&"On now: no".to_owned()));
+        assert!(lines.contains(&"Ever turned on in this game: yes".to_owned()));
+        let summary = game.3.end_summary();
+        assert!(summary.cheats_ever && !summary.cheats_on);
         Ok(())
     }
 

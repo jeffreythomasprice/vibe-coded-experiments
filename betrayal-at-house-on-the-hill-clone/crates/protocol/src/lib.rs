@@ -155,6 +155,8 @@ pub struct Mark {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheatState {
     pub enabled: bool,
+    /// The cheats have been on at some point in this game, even if they are off now.
+    pub ever_enabled: bool,
     /// Points before now, oldest first.
     pub past: Vec<Mark>,
     /// Points play was taken back from, the next to go forward to first.

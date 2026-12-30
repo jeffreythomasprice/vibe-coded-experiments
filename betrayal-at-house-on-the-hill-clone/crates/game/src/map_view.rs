@@ -410,7 +410,8 @@ impl Map {
             .filter(|_| !self.dialog_open())
             .map(|at| at / screen.scale);
         layout.draw(ui, self.font, edge, pointer);
-        if let Some(dice) = &self.dice {
+        // A defence's dice are drawn with the attack's, below.
+        if let Some(dice) = self.dice.as_ref().filter(|_| self.fight.is_none()) {
             dice.draw(ui, layout.middle(), layout.dice_top);
         }
     }

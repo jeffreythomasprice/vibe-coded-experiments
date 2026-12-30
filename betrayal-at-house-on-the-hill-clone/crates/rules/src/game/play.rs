@@ -161,6 +161,13 @@ impl Game {
             })
         });
         if let Some(faces) = thrown {
+            if let Some(attack) = self
+                .card
+                .as_mut()
+                .and_then(|card| card.resolution.take_attack_faces())
+            {
+                self.emit(Event::AttackThrown(attack));
+            }
             self.emit(Event::Thrown(faces));
         }
         for command in commands {

@@ -63,6 +63,7 @@ impl Map {
         self.items = None;
         self.giving = None;
         self.dice = None;
+        self.attack_dice = None;
         self.fight = None;
         self.split = 0;
         self.sheets.clear();
@@ -124,7 +125,26 @@ impl Map {
                         defender_name,
                     ));
                 }
-                Event::Thrown(faces) => self.dice = Some(DiceRoll::new(&faces)),
+                Event::AttackThrown(faces) => self.attack_dice = Some(faces),
+                Event::Thrown(faces) => {
+                    // A defence is shown against the attack's dice, which were rolled with it.
+                    if let Some(attack) = self.attack_dice.take() {
+                        let defender = self
+                            .game
+                            .card
+                            .as_ref()
+                            .and_then(|card| card.resolution.rolled())
+                            .and_then(|rolled| self.looks.get(rolled.member))
+                            .map_or_else(|| "You".to_owned(), |look| look.character.name.clone());
+                        self.fight = Some(FightDice::new(
+                            &attack,
+                            &faces,
+                            "Attack".to_owned(),
+                            defender,
+                        ));
+                    }
+                    self.dice = Some(DiceRoll::new(&faces));
+                }
                 Event::CardOpened => {
                     self.split = 0;
                     self.reading = None;

@@ -3,9 +3,9 @@ in flight:
 
 todo:
 
-once you enable cheat mode we remember that cheat mode was enabled
-even if you later turn it off the game remembers that cheat mode was enabled
-whether cheat mode is enabled now, and whether it was ever enabled are shown on the info screen, and at the end of the game in the victory screen
+to check:
+- cheat mode shows up in info screen and end game screen
+- omen bite, revealing this card presents an attack against the card not a player, we should still get both dice rolls shown
 
 
 currently we have a client-server architecture, but we only support one client and the server is local
@@ -26,14 +26,7 @@ The domain name should be: betrayal.jeffrey.lol
 
 
 movement still feels slow and hard to track when zoomed out
-
-
-omen bite
-"Attack rolled 5; You rolled 4"
-except I only rolled once, and I only saw one set of dice
-all dice rolls should be public and have a button, there should hav been two dice roll buttons involved here, and two visible sets of dice here
-
-
-it's hard to see who is the active player and where they are
-maybe highlight all players all the time?
-maybe big arrow pointing at active player?
+also it's hard to see who is the active player and where they are
+always highlight the active player?
+in addition to highlighting the player whose portrait you hover over, also put a big arrow on screen pointing to that player
+arrow show be oriented such that as much of the body of the arrow as possible doesn't intersect any board pieces, which means it might be at a weird angle

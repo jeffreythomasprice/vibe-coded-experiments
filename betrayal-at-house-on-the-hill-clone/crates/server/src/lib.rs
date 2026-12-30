@@ -50,6 +50,9 @@ pub struct Server {
     seats: Vec<Seat>,
     /// The debug cheats are on. They never are until a player turns them on.
     cheats: bool,
+    /// The cheats were on at some point. Never cleared, and not part of the journal, so
+    /// going back in time does not undo it.
+    cheats_used: bool,
     /// What was done to the game, to go back along: kept from the first turn.
     journal: Journal,
     /// The game was changed by something that is not in the journal (the director, a forced
@@ -102,6 +105,7 @@ impl Server {
             rng,
             seats: vec![seat],
             cheats: false,
+            cheats_used: false,
             journal,
             rebase: true,
             cheats_changed: false,
@@ -253,8 +257,9 @@ impl Server {
             if self.cheats_changed {
                 seat.outbox
                     .retain(|message| !matches!(message, ServerMessage::Cheats(_)));
-                seat.outbox
-                    .push_back(ServerMessage::Cheats(self.journal.state(self.cheats)));
+                seat.outbox.push_back(ServerMessage::Cheats(
+                    self.journal.state(self.cheats, self.cheats_used),
+                ));
             }
         }
         self.cheats_changed = false;
@@ -324,6 +329,7 @@ impl Server {
         if let Cheat::Enable(on) = cheat {
             if on != self.cheats {
                 self.cheats = on;
+                self.cheats_used |= on;
                 let text = if on {
                     "Cheats turned on"
                 } else {
@@ -885,6 +891,30 @@ mod tests {
     }
 
     #[test]
+    fn the_game_remembers_that_the_cheats_were_ever_on() -> TestResult {
+        fn last(told: Vec<ServerMessage>) -> Option<(bool, bool)> {
+            told.into_iter()
+                .filter_map(|message| match message {
+                    ServerMessage::Cheats(state) => Some((state.enabled, state.ever_enabled)),
+                    _ => None,
+                })
+                .next_back()
+        }
+        let (mut server, seat) = server()?;
+        server.handle(seat, Command::EndTurn)?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        assert_eq!(last(server.poll(seat)), Some((true, true)));
+        server.handle(seat, Command::EndTurn)?;
+        server.handle(seat, Command::Cheat(Cheat::Rewind { to: 0 }))?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(false)))?;
+        assert_eq!(last(server.poll(seat)), Some((false, true)));
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(false)))?;
+        assert_eq!(last(server.poll(seat)), Some((false, true)));
+        Ok(())
+    }
+
+    #[test]
     fn play_can_be_taken_back_and_forward() -> TestResult {
         let (mut server, seat) = server()?;
         server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
@@ -912,7 +942,7 @@ mod tests {
             message,
             ServerMessage::Events(events) if events.iter().any(|event| matches!(event, rules::game::Event::TurnStarted(_)))
         )));
-        let state = server.journal.state(true);
+        let state = server.journal.state(true, true);
         assert_eq!((state.past.len(), state.future.len()), (1, 1));
 
         server.handle(seat, Command::Cheat(Cheat::Redo))?;
@@ -936,12 +966,12 @@ mod tests {
             order.push(server.game().active);
         }
         // Four places were kept, before each of the first four turns ended.
-        assert_eq!(server.journal.state(true).past.len(), 4);
+        assert_eq!(server.journal.state(true, true).past.len(), 4);
         server.handle(seat, Command::Cheat(Cheat::Rewind { to: 1 }))?;
         assert_eq!(server.game().active, order[1]);
-        assert_eq!(server.journal.state(true).future.len(), 3);
+        assert_eq!(server.journal.state(true, true).future.len(), 3);
         // Forward again, to the one after the next.
-        let places = server.journal.state(true).past.len();
+        let places = server.journal.state(true, true).past.len();
         server.handle(seat, Command::Cheat(Cheat::Rewind { to: places + 1 }))?;
         assert_eq!(server.game().active, order[3]);
         server

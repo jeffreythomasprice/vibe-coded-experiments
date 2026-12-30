@@ -31,6 +31,15 @@ const VEIL: Color = [0, 0, 0, 170];
 /// What the books say is shown in no more lines than this.
 const MAX_WORDS: usize = 14;
 
+/// What the end screen says about the cheats.
+fn cheats_line(summary: &EndSummary) -> String {
+    match (summary.cheats_ever, summary.cheats_on) {
+        (false, _) => "Cheats: never used".to_owned(),
+        (true, true) => "Cheats: used in this game (on at the end)".to_owned(),
+        (true, false) => "Cheats: used in this game (off at the end)".to_owned(),
+    }
+}
+
 /// One of the party, as the end screen shows them.
 #[derive(Debug, Clone)]
 pub(crate) struct EndMember {
@@ -55,6 +64,10 @@ pub(crate) struct EndSummary {
     /// What the books say to the winners.
     pub words: String,
     pub party: Vec<EndMember>,
+    /// The cheats are on at the end.
+    pub cheats_on: bool,
+    /// The cheats were on at some point in the game.
+    pub cheats_ever: bool,
     pub skull: SpriteId,
     pub escaped: SpriteId,
 }
@@ -78,6 +91,8 @@ struct EndLayout {
     words: Vec<String>,
     words_top: f32,
     cells: Vec<Rect>,
+    cheats: String,
+    cheats_top: f32,
     look: Rect,
     back: Rect,
     /// In looking mode: the button that brings the result back.
@@ -151,6 +166,8 @@ impl EndScreen {
             + GAP
             + party_height
             + GAP
+            + 10.0
+            + GAP
             + BUTTON.y
             + PAD;
         let min = vec2(
@@ -174,7 +191,8 @@ impl EndScreen {
             })
             .collect();
 
-        let buttons_top = party_top + party_height + GAP;
+        let cheats_top = party_top + party_height + GAP;
+        let buttons_top = cheats_top + 10.0 + GAP;
         let middle = window.x / 2.0;
         let look = rect(
             vec2(middle - GAP / 2.0 - BUTTON.x, buttons_top).round(),
@@ -195,6 +213,8 @@ impl EndScreen {
             words,
             words_top,
             cells,
+            cheats: cheats_line(summary),
+            cheats_top,
             look,
             back,
             show,
@@ -269,6 +289,21 @@ impl EndScreen {
                 widgets::text_centered(ui, self.font, "TRAITOR", vec2(x, y), 1.0, danger, UI_LAYER);
             }
         }
+
+        let tint = if self.summary.cheats_ever {
+            theme::DANGER
+        } else {
+            theme::ACCENT
+        };
+        widgets::text_centered(
+            ui,
+            self.font,
+            &layout.cheats,
+            vec2(middle, layout.cheats_top),
+            1.0,
+            tint,
+            UI_LAYER,
+        );
 
         Button::new(layout.look, LOOK, Style::Plain).draw(ui, self.font, pointer, 1.0, UI_LAYER);
         Button::new(layout.back, BACK, Style::Go).draw(ui, self.font, pointer, 1.0, UI_LAYER);
@@ -389,6 +424,8 @@ mod tests {
                 member("Bob", true, true),
                 member("Cy", false, false),
             ],
+            cheats_on: false,
+            cheats_ever: true,
             skull: table.resolve("icons/skull"),
             escaped: table.resolve("icons/escaped"),
         }

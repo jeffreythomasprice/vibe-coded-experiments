@@ -429,6 +429,9 @@ pub struct Resolution {
     /// The number the attacker's dice are to show, when a defence is rolled.
     #[serde(default)]
     forced_attack: Option<u32>,
+    /// The faces the attack of the last defence rolled, to be shown beside the defender's.
+    #[serde(default)]
+    attack_faces: Option<Vec<u8>>,
     /// The dice last thrown, and how many throws there have been.
     thrown: (u32, Vec<u8>),
     /// The held item being used.
@@ -487,6 +490,7 @@ impl Resolution {
             result_bonus: 0,
             forced: None,
             forced_attack: None,
+            attack_faces: None,
             thrown: (0, Vec::new()),
             using: None,
             notes: Vec::new(),
@@ -585,6 +589,19 @@ impl Resolution {
     /// The dice last thrown, numbered so that a new throw can be told from the last.
     pub fn thrown(&self) -> (u32, &[u8]) {
         (self.thrown.0, &self.thrown.1)
+    }
+
+    /// How many dice the attack rolls, while a defence against it is waited for.
+    pub fn defending_against(&self) -> Option<u32> {
+        match self.purpose {
+            Purpose::Defend { strength, .. } => Some(strength),
+            _ => None,
+        }
+    }
+
+    /// The dice the attack rolled in the defence just thrown, if it was one, once.
+    pub fn take_attack_faces(&mut self) -> Option<Vec<u8>> {
+        self.attack_faces.take()
     }
 
     /// Whether the card's attack hurt its target, for what the card does after it.
@@ -819,6 +836,7 @@ impl Resolution {
         self.result_bonus = 0;
         self.forced = None;
         self.forced_attack = None;
+        self.attack_faces = None;
         self.base_dice = base;
         self.reoffer(table);
     }
@@ -870,8 +888,8 @@ impl Resolution {
     /// Nothing happens unless a roll is waited for.
     pub fn force(&mut self, totals: &[u32]) {
         if matches!(self.step, Step::Roll { .. }) {
-            self.forced = totals.first().copied();
-            self.forced_attack = totals.get(1).copied();
+            self.forced = totals.first().copied().filter(|&total| total != u32::MAX);
+            self.forced_attack = totals.get(1).copied().filter(|&total| total != u32::MAX);
         }
     }
 
@@ -1219,8 +1237,11 @@ impl Resolution {
                     None => dice::roll(strength, rng),
                 };
                 let attack_total = dice::total(&attack);
-                self.notes
-                    .push(format!("Attack rolled {attack_total}; you rolled {total}"));
+                self.attack_faces = Some(attack);
+                self.notes.push(format!(
+                    "The attack rolled {attack_total}; {} rolled {total}",
+                    table.label(member)
+                ));
                 if attack_total > total {
                     self.attack_hurt = true;
                     let kind = kind_of(stat);

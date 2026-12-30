@@ -3039,6 +3039,46 @@ fn the_puppets_spear_holder_gains_might_when_the_attack_hurts() -> TestResult {
 }
 
 #[test]
+fn a_card_attack_shows_the_dice_it_rolled_beside_the_defence() -> TestResult {
+    let mut rig = three_players()?;
+    reveal(&mut rig, "creepy_puppet")?;
+    let mut events = Vec::new();
+    for _ in 0..12 {
+        rig.game.take_events();
+        let Some(card) = &rig.game.card else {
+            break;
+        };
+        match card.resolution.step().clone() {
+            cards::Step::Roll { .. } => rig.game.answer(Answer::Roll, &mut rig.rng),
+            cards::Step::Offer => rig.game.answer(Answer::Accept, &mut rig.rng),
+            cards::Step::Done => rig.game.dismiss(&mut rig.rng),
+            cards::Step::Split { amount, .. } => {
+                rig.game.answer(Answer::Split(amount), &mut rig.rng);
+            }
+            cards::Step::Choose { .. } => rig.game.answer(Answer::Option(0), &mut rig.rng),
+            other => return Err(format!("cannot answer {other:?}").into()),
+        }
+        events.extend(rig.game.take_events());
+    }
+    let attack = events
+        .iter()
+        .position(|event| matches!(event, Event::AttackThrown(faces) if faces.len() == 4))
+        .ok_or("the attack's dice were never shown")?;
+    assert!(
+        matches!(events.get(attack + 1), Some(Event::Thrown(_))),
+        "the defender's dice come right after"
+    );
+    let rolled = rig
+        .game
+        .log
+        .iter()
+        .filter(|entry| matches!(&entry.kind, LogKind::Rolled { .. }))
+        .count();
+    assert!(rolled >= 2, "both sets of dice are in the log");
+    Ok(())
+}
+
+#[test]
 fn an_open_music_box_plays_for_everyone_in_its_room() -> TestResult {
     let mut rig = three_players()?;
     let me = rig.game.active;

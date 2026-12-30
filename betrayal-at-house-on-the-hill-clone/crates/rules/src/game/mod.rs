@@ -88,6 +88,8 @@ pub enum Event {
     TurnStarted(usize),
     /// New dice were thrown for the open card, with these faces.
     Thrown(Vec<u8>),
+    /// The dice an attack rolled against the open card's explorer, just before theirs.
+    AttackThrown(Vec<u8>),
     /// A card was opened.
     CardOpened,
     /// The open card was put away.

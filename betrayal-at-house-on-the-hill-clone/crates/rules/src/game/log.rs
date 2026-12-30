@@ -364,6 +364,19 @@ impl Game {
                     .map_or_else(|| room.clone(), |each| each.name.clone());
                 self.push_log(vec![self.active], LogKind::NothingDrawn { room: title });
             }
+            Event::AttackThrown(faces) => {
+                let what = self.card.as_ref().map_or_else(
+                    || "an attack".to_owned(),
+                    |card| format!("the attack of {}", card.resolution.face().name),
+                );
+                let kind = LogKind::Rolled {
+                    who: None,
+                    what,
+                    faces: faces.clone(),
+                    result: None,
+                };
+                self.push_log(Vec::new(), kind);
+            }
             Event::Thrown(faces) => {
                 let (who, what, result) = match &self.card {
                     Some(card) => {

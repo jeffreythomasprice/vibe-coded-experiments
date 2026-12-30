@@ -162,6 +162,18 @@ impl Map {
                 ),
             );
         }
+
+        let cheats = self.game.cheats();
+        head(&mut lines, "Cheats");
+        let yes_no = |on: bool| if on { "yes" } else { "no" };
+        say(&mut lines, format!("On now: {}", yes_no(cheats.enabled)));
+        say(
+            &mut lines,
+            format!(
+                "Ever turned on in this game: {}",
+                yes_no(cheats.ever_enabled)
+            ),
+        );
         lines
     }
 

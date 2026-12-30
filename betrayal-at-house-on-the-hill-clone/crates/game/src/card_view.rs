@@ -31,6 +31,8 @@ pub(crate) enum Control {
     Continue,
     /// Cheat: rolls the dice so that they come to this total.
     Force(u32),
+    /// Cheat: the same for the dice of the attack that is defended against.
+    ForceAttack(u32),
     /// From a card being read again to the room it came from.
     Back,
 }
@@ -244,6 +246,15 @@ fn controls(resolution: &Resolution, split: u32, cheats: bool) -> Vec<(String, S
                     (0..=2 * *dice)
                         .map(|total| (format!("={total}"), Style::Plain, Control::Force(total))),
                 );
+                if let Some(strength) = resolution.defending_against() {
+                    buttons.extend((0..=2 * strength).map(|total| {
+                        (
+                            format!("Attack ={total}"),
+                            Style::Plain,
+                            Control::ForceAttack(total),
+                        )
+                    }));
+                }
             }
             buttons
         }

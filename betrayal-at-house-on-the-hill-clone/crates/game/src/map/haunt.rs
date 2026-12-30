@@ -272,6 +272,8 @@ impl Map {
             winners: outcome.map(|outcome| outcome.names).unwrap_or_default(),
             words,
             party,
+            cheats_on: self.game.cheats().enabled,
+            cheats_ever: self.game.cheats().ever_enabled,
             skull: self.skull,
             escaped: self.escaped,
         }
