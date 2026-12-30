@@ -12,9 +12,6 @@ when information is being displayed that relates to another seat taking action t
 we don't need to be robust to disconnects yet, if a seat disconnects we can just warn everybody and prevent the game from continuing
 
 
-I want to host this in an s3 bucket, and put a cloudfront distribution in front of it with a new subdomain on a domain I own.
-
-This should look similar to how this gets hosted: ../exalted-battle-wheel/
-I want a similar deployment scripts and README.md instructions to how that project worked. However, that other project included a backend so it's deployment process is more complicated. This project will only involve the frontend parts.
-
-The domain name should be: betrayal.jeffrey.lol
+saved games
+remember local game in local storage
+client-server, remember gqames in dynamo?

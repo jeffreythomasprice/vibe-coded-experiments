@@ -36,6 +36,7 @@ Measured on this machine: an incremental build, `cargo check` or clippy after ed
 
 All tooling is written in Rust, including new and one-off project helpers. Do not add Python or shell scripts. Python one-offs for local scratch work are fine, but only Rust tools are committed to the repo.
 
+- The one exception is `deploy.sh` (with the Terraform in `terraform/`), which publishes the game to https://betrayal.jeffrey.lol as an S3 bucket behind CloudFront, like the other personal projects do; see the README's Deploy section.
 - A tool is a workspace crate under `tools/<name>` (add it to `members` in the root `Cargo.toml`), with its dependencies declared in `[workspace.dependencies]`.
 - Share code through lib crates under `crates/` rather than copying it. `atlas` is the manifest format and `data` is the typed `data.toml`. Logic that the game and a tool, or two tools, both need goes in such a crate.
 - The Rust conventions above apply to tools too: `thiserror` error types, errors returned or wrapped rather than unwrapped, and `tracing` for logging, set up with a `tracing-subscriber` `EnvFilter` writing to stderr (see `tools/atlas-pack/src/main.rs`).
@@ -79,6 +80,7 @@ cargo clippy --workspace --all-targets --target wasm32-unknown-unknown -- -D war
 cargo clippy --workspace --all-targets -- -D warnings   # the host, every crate's tests included
 cargo clippy -p sprites -p scan-crop -p atlas-pack -p data -p rooms -p room-preview -p schema-gen -p camera -p house -p mobs -p stats -p cards -p rules -p protocol -p server -p client -p autoplay -p simulate --all-targets -- -D warnings   # tools, on the host
 cargo fmt --all
+./deploy.sh               # terraform apply, release build, upload to S3, invalidate CloudFront (see README)
 cargo test --workspace
 ```
 
