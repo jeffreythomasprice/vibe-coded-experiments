@@ -14,6 +14,7 @@ mod map_view;
 mod minimap;
 mod options_view;
 mod panel_view;
+mod pointer_arrow;
 mod room_card_view;
 mod room_view;
 mod scene;

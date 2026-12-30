@@ -3,11 +3,6 @@ in flight:
 
 todo:
 
-to check:
-- cheat mode shows up in info screen and end game screen
-- omen bite, revealing this card presents an attack against the card not a player, we should still get both dice rolls shown
-
-
 currently we have a client-server architecture, but we only support one client and the server is local
 we should also support a proper server and multiple clients at once
 each client (or seat) can should be able to support 0 or more characters, as long as the restrictions on number of total characters are met across all clients
@@ -23,10 +18,3 @@ This should look similar to how this gets hosted: ../exalted-battle-wheel/
 I want a similar deployment scripts and README.md instructions to how that project worked. However, that other project included a backend so it's deployment process is more complicated. This project will only involve the frontend parts.
 
 The domain name should be: betrayal.jeffrey.lol
-
-
-movement still feels slow and hard to track when zoomed out
-also it's hard to see who is the active player and where they are
-always highlight the active player?
-in addition to highlighting the player whose portrait you hover over, also put a big arrow on screen pointing to that player
-arrow show be oriented such that as much of the body of the arrow as possible doesn't intersect any board pieces, which means it might be at a weird angle

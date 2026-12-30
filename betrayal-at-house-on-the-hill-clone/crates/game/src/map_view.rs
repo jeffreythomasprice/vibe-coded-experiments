@@ -15,6 +15,7 @@ use crate::layout::{Layout, ROOM};
 use crate::map::{Look, Map, Spot};
 use crate::minimap::MINIMAP_PAD;
 use crate::panel_view::{STAT_NAMES, STAT_ROW, STATS_HEADER, STATS_PAD, TRACK_STEP};
+use crate::pointer_arrow;
 use crate::room_view::{THING_LAYER, XRAY_LAYER};
 use crate::ui::layout::rect;
 use crate::ui::theme::{self, BACKING, DIMMED};
@@ -228,6 +229,7 @@ impl Map {
         // Under the bars, which stay on top of whatever the view is over.
         self.draw_markers(ui, screen);
         self.draw_tags(ui, screen);
+        self.draw_portrait_arrow(ui, screen, &layout);
         let tip = self.tip_at(ui.table(), screen.viewport);
         self.draw_status(ui, screen);
         self.draw_minimap(ui, screen, &layout);
@@ -255,6 +257,72 @@ impl Map {
             self.draw_stats(ui, screen, index);
         }
         self.draw_sheet(ui, screen);
+    }
+
+    /// While a portrait is hovered, a big arrow to that character, turned to keep its body
+    /// off the rooms.
+    fn draw_portrait_arrow(&self, ui: &mut DrawList, screen: &Screen, layout: &Layout) {
+        let Some(index) = self.hovered_portrait(screen.viewport) else {
+            return;
+        };
+        let (Some(member), Some(look)) = (self.game.party.get(index), self.looks.get(index)) else {
+            return;
+        };
+        if member.dead || self.hidden_now(index) {
+            return;
+        }
+        let Some(spot) = Spot::of(layout, &member.mob) else {
+            return;
+        };
+        let viewport = screen.viewport;
+        let target = self.world_to_ui(spot.center(), viewport);
+        let window = viewport / screen.scale;
+        let mut blockers = Vec::new();
+        for board in self.game.house.boards() {
+            let Some(column) = layout.column(board.area()) else {
+                continue;
+            };
+            let (min, max) = board.bounds();
+            for y in min.y..=max.y {
+                for x in min.x..=max.x {
+                    let pos = Pos { x, y };
+                    if board.room(pos).is_some() {
+                        let origin = column.origin(pos);
+                        blockers.push(Rect {
+                            min: self.world_to_ui(origin, viewport),
+                            max: self.world_to_ui(origin + Vec2::splat(ROOM), viewport),
+                        });
+                    }
+                }
+            }
+        }
+        blockers.extend(
+            self.portraits(viewport)
+                .iter()
+                .map(|&(_, min, side)| rect(min, Vec2::splat(side))),
+        );
+        blockers.push(self.minimap(viewport).rect);
+        if let Some(panel) = self.stat_panel(index, viewport) {
+            blockers.push(panel.rect);
+        }
+        let gap = screen.length(TILE) / 2.0 + 6.0;
+        let screen_rect = Rect {
+            min: Vec2::ZERO,
+            max: window,
+        };
+        let arrow = pointer_arrow::place(target, gap, 90.0, screen_rect, &blockers);
+        let along = (arrow.tail - arrow.tip).normalize_or_zero();
+        let head = 20.0;
+        let barb = |degrees: f32| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            arrow.tip + vec2(along.x * cos - along.y * sin, along.x * sin + along.y * cos) * head
+        };
+        let color = lighten(look.color, 0.3);
+        for (extra, color) in [(3.0, MARK_EDGE), (0.0, color)] {
+            ui.line(arrow.tail, arrow.tip, 6.0 + extra, color, UI_LAYER - 2);
+            ui.line(arrow.tip, barb(30.0), 6.0 + extra, color, UI_LAYER - 2);
+            ui.line(arrow.tip, barb(-30.0), 6.0 + extra, color, UI_LAYER - 2);
+        }
     }
 
     /// The rooms that a haunt's question can be answered with.
@@ -652,7 +720,7 @@ impl Map {
                 view.covers(world, column.origin(at.pos), min, max, sprite.layer)
             })
         });
-        if !hidden && !hovered {
+        if !hidden && !hovered && !active {
             return;
         }
         let mut shade = sprite;
