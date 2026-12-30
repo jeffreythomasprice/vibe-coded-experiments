@@ -15,6 +15,8 @@ use crate::ui::widgets::Style;
 pub(crate) struct OptionsMenu {
     /// Asking whether to leave this game, which is not to be done by accident.
     pub confirming: bool,
+    /// Asking whether to turn the cheats on, which is not to be done by accident.
+    pub enabling_cheats: bool,
 }
 
 impl Map {
@@ -32,7 +34,22 @@ impl Map {
         viewport: Vec2,
     ) -> Option<OptionsLayout> {
         let menu = self.options.as_ref()?;
-        Some(if menu.confirming {
+        Some(if menu.enabling_cheats {
+            OptionsLayout::new(
+                "Cheats",
+                Some(
+                    "Turn on cheats? You will be able to force dice and undo play. \
+                     Everything done with them is written in the event log.",
+                ),
+                &[
+                    (OptionsControl::ConfirmCheats, "Turn on", Style::Go),
+                    (OptionsControl::Back, "Cancel", Style::Plain),
+                ],
+                table,
+                self.font,
+                viewport,
+            )
+        } else if menu.confirming {
             OptionsLayout::new(
                 "New game",
                 Some("Leave this game and go back to the title? It cannot be got back."),
@@ -49,8 +66,14 @@ impl Map {
             if self.game.haunt.is_some() {
                 entries.push((OptionsControl::Haunt, "Haunt", Style::Plain));
             }
+            let cheats = if self.game.cheats().enabled {
+                "[x] Cheats"
+            } else {
+                "[ ] Cheats"
+            };
             entries.extend([
                 (OptionsControl::Log, "Event log", Style::Plain),
+                (OptionsControl::Cheats, cheats, Style::Plain),
                 (OptionsControl::NewGame, "New game", Style::Plain),
                 (OptionsControl::Close, "Close", Style::Go),
             ]);
@@ -65,7 +88,10 @@ impl Map {
             return;
         }
         match &mut self.options {
-            Some(menu) if menu.confirming => menu.confirming = false,
+            Some(menu) if menu.confirming || menu.enabling_cheats => {
+                menu.confirming = false;
+                menu.enabling_cheats = false;
+            }
             _ => self.options = None,
         }
     }
@@ -99,6 +125,19 @@ impl Map {
             OptionsControl::NewGame => {
                 if let Some(menu) = &mut self.options {
                     menu.confirming = true;
+                }
+            }
+            OptionsControl::Cheats => {
+                if self.game.cheats().enabled {
+                    self.send(protocol::Command::Cheat(protocol::Cheat::Enable(false)));
+                } else if let Some(menu) = &mut self.options {
+                    menu.enabling_cheats = true;
+                }
+            }
+            OptionsControl::ConfirmCheats => {
+                self.send(protocol::Command::Cheat(protocol::Cheat::Enable(true)));
+                if let Some(menu) = &mut self.options {
+                    menu.enabling_cheats = false;
                 }
             }
             OptionsControl::Close => self.options = None,

@@ -131,6 +131,8 @@ pub enum LogKind {
     },
     /// Anything else a rule told the players, a haunt's own doings among it.
     Said(String),
+    /// Something done with the debug cheats: dice forced, or play taken back.
+    Cheat(String),
 }
 
 impl LogEntry {
@@ -256,6 +258,7 @@ impl LogEntry {
             }
             LogKind::MonsterGone { name, token } => format!("{name} {token} is gone"),
             LogKind::Said(text) => text.clone(),
+            LogKind::Cheat(text) => format!("[cheat] {text}"),
         }
     }
 }
@@ -297,6 +300,11 @@ impl Game {
             members,
             kind,
         });
+    }
+
+    /// Writes down something done with the cheats, so that it is never silent.
+    pub fn note_cheat(&mut self, text: impl Into<String>) {
+        self.push_log(Vec::new(), LogKind::Cheat(text.into()));
     }
 
     /// The members whose names a text mentions.
@@ -383,15 +391,6 @@ impl Game {
                     result,
                 };
                 self.push_log(who.into_iter().collect(), kind);
-            }
-            Event::Shown { label, faces } => {
-                let kind = LogKind::Rolled {
-                    who: None,
-                    what: label.clone(),
-                    faces: faces.clone(),
-                    result: None,
-                };
-                self.push_log(Vec::new(), kind);
             }
             Event::Fought {
                 attacker,

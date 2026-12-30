@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use data::GameData;
-use protocol::{Command, Connection, SeatId, SeatInfo, ServerMessage};
+use protocol::{CheatState, Command, Connection, SeatId, SeatInfo, ServerMessage};
 use rules::game::{Event, Game, GameView, LogEntry, StateSummary};
 use thiserror::Error;
 
@@ -28,6 +28,8 @@ pub struct Client {
     logged: Option<StateSummary>,
     /// Everything the server has logged so far, oldest first.
     log: Vec<LogEntry>,
+    /// Whether the cheats are on, and the timeline they go back along.
+    cheat_state: CheatState,
 }
 
 impl Client {
@@ -52,6 +54,7 @@ impl Client {
             seats: Vec::new(),
             logged: Some(summary),
             log: Vec::new(),
+            cheat_state: CheatState::default(),
         };
         for message in others {
             client.accept(message);
@@ -66,6 +69,11 @@ impl Client {
     }
 
     /// Who this client is, once the server has said.
+    /// Whether the cheats are on, and the points on their timeline.
+    pub fn cheats(&self) -> &CheatState {
+        &self.cheat_state
+    }
+
     pub fn seat(&self) -> Option<SeatId> {
         self.me
     }
@@ -139,6 +147,17 @@ impl Client {
             }
             ServerMessage::Rejected { ref reason } => {
                 tracing::warn!(%reason, "command refused");
+            }
+            ServerMessage::Cheats(state) => {
+                tracing::debug!(enabled = state.enabled, "the cheats changed");
+                self.cheat_state = state;
+                return;
+            }
+            // The log as it stood, in place of the one kept: the screen is told, to put
+            // away what belonged to the present that was taken back.
+            ServerMessage::Rewound { ref log, .. } => {
+                tracing::warn!(entries = log.len(), "play was taken back or forward");
+                self.log.clone_from(log);
             }
         }
         self.pending.push(message);

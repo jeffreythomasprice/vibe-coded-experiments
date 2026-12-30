@@ -88,6 +88,9 @@ impl RollCard {
     }
 }
 
+/// In a cheat's totals, a place that is left to the dice.
+pub const UNFORCED: u32 = u32::MAX;
+
 impl Game {
     /// Puts a roll to the player of `card.member` once what is open is done. The script
     /// hears of the row that came up by [`super::HauntScript::rolled`].
@@ -188,27 +191,18 @@ impl Game {
         self.check_outcome();
     }
 
-    /// Throws dice the game rolls for itself, such as a monster's moves, and shows them on
-    /// screen, labelled, before anything is said of what they came to. Gives the dice.
-    pub(super) fn throw_shown(
+    /// Throws dice for a roll a player pressed Roll on: they come to the total a cheat
+    /// asked for, if one is waiting, and are thrown for real otherwise.
+    pub(crate) fn throw(
         &mut self,
-        label: &str,
-        dice: u32,
+        kind: crate::roll::Kind,
+        pool: crate::roll::Pool,
         rng: &mut fastrand::Rng,
     ) -> crate::roll::Roll {
-        let thrown =
-            crate::roll::Roll::throw(crate::roll::Kind::Fixed, crate::roll::Pool::new(dice), rng);
-        self.emit(super::Event::Shown {
-            label: label.to_owned(),
-            faces: thrown.faces().to_vec(),
-        });
-        thrown
-    }
-
-    /// A monster's moves, thrown for and shown.
-    pub(crate) fn shown_moves(&mut self, label: &str, speed: u32, rng: &mut fastrand::Rng) -> u32 {
-        let thrown = self.throw_shown(&format!("{label} moves"), speed, rng);
-        crate::movement::monster_moves(thrown.total())
+        match self.forced.pop_front() {
+            Some(total) if total != UNFORCED => crate::roll::Roll::forced(kind, pool, total),
+            _ => crate::roll::Roll::throw(kind, pool, rng),
+        }
     }
 
     /// Whose player rolls for the monsters and for what the haunt itself does: the traitor,
@@ -260,6 +254,7 @@ impl Game {
                 }
             }
             "damage" => self.setup_damage_rolled(rest, total),
+            "free" => self.freeing_rolled(rest, row),
             "area" => self.area_rolled(rest, row),
             "moves" | "mesmerize" => self.monster_rolled(kind, rest, row, total),
             "leap" => self.leap_rolled(rest, row, rng),

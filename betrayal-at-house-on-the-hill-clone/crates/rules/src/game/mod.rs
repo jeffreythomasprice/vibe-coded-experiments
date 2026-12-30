@@ -16,6 +16,7 @@ use stats::Stats;
 
 mod actions;
 mod asks;
+mod cheats;
 mod combat;
 mod commands;
 mod errand;
@@ -49,6 +50,7 @@ mod walk;
 mod tests;
 
 pub use asks::{Ask, LEAP, Placing};
+pub use cheats::{MobSet, Progress};
 pub use combat::{Attacking, Choice, ContestSide, Foe, MonsterToken};
 pub use commands::Link;
 pub use haunt::{HauntState, OmenTracker, RevealedOmen};
@@ -120,8 +122,6 @@ pub enum Event {
         attacker_name: String,
         defender_name: String,
     },
-    /// Dice the game rolled for itself (a monster's moves, say) are shown with this label.
-    Shown { label: String, faces: Vec<u8> },
     /// The monsters on the board changed or moved.
     MonstersChanged,
     /// The haunt is over: this side won, and why.
@@ -148,6 +148,7 @@ pub enum Pick {
 }
 
 /// The state of a game, and its rules.
+#[derive(Clone)]
 pub struct Game {
     /// What the rooms and their printed rules are.
     pub data: Arc<GameData>,
@@ -255,6 +256,10 @@ pub struct Game {
     pub(super) part_due: Option<usize>,
     /// The fight that waits for the attacker to use a roll aid or not.
     pub(super) fight: Option<combat::Fight>,
+    /// A fight or strike whose dice wait for the Roll button.
+    pub(super) due: Option<combat::DueRoll>,
+    /// Totals the next throws are to come to instead of being rolled: a cheat's.
+    pub(super) forced: VecDeque<u32>,
     /// A floor with no free doorway left that the active player is to rearrange.
     pub(super) rearrange_due: Option<Area>,
     /// A stack effect to ask about once the card is put away.
@@ -403,6 +408,8 @@ impl Game {
             errand_due: None,
             part_due: None,
             fight: None,
+            due: None,
+            forced: VecDeque::new(),
             rearrange_due: None,
             stack_due: None,
             links: Vec::new(),

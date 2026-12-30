@@ -31,7 +31,7 @@ impl Game {
     }
 
     fn advance_turns(&mut self, rng: &mut fastrand::Rng) {
-        while self.card.is_none() && !self.is_over() {
+        while self.card.is_none() && !self.is_over() && self.due.is_none() {
             // While the monsters are moved, what comes of it is shown, but no turn goes on.
             let waiting = self.phase.is_some();
             if let Some(source) = self.queue.pop_front() {
@@ -124,7 +124,7 @@ impl Game {
         if self.start_monster_phase(seat, rng) {
             return false;
         }
-        self.monsters_take_turns(rng);
+        self.end_monster_turn();
         self.round_ended(rng);
         true
     }

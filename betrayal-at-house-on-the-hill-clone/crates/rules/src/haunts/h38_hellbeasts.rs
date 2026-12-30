@@ -1,6 +1,8 @@
 //! Haunt 38, Hellbeasts.
 
-use data::{DamageKind, Stat};
+use std::cell::Cell;
+
+use data::DamageKind;
 
 use super::Room;
 use crate::game::{Game, HauntScript, RollCard, RollDice, parse_place, place_key};
@@ -8,13 +10,12 @@ use crate::game::{Game, HauntScript, RollCard, RollDice, parse_place, place_key}
 /// As many Firebats as there are tokens for.
 const MOST: usize = 20;
 const BURN: &str = "burn:";
+const BREED: &str = "breed";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Hellbeasts {
-    /// What was rolled for the Firebats' moves this turn.
-    roll: Option<u32>,
-    /// Those that have only just appeared, and stay where they are.
-    born: Vec<u32>,
+    /// What was rolled for the Firebats' moves this turn, noted as the first of them moves.
+    roll: Cell<Option<u32>>,
 }
 
 impl Hellbeasts {
@@ -37,29 +38,32 @@ impl HauntScript for Hellbeasts {
         Self::breed(game, game.party.len().div_ceil(2));
     }
 
-    /// One roll moves the Firebats, and as many are born as it comes to.
-    fn monster_phase(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
-        let speed = game
-            .monsters
-            .iter()
-            .find_map(|each| each.kind.stat(Stat::Speed))
-            .unwrap_or(3);
-        let roll = game.shown_moves("The Firebats", speed, rng);
-        self.roll = Some(roll);
-        self.born = Self::breed(game, usize::try_from(roll).unwrap_or(0));
+    /// One roll moves all the Firebats (they roll as a group, once), and as many are born
+    /// as it comes to once they have moved. With none left to move, the roll is made for
+    /// the births alone.
+    fn monster_phase(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
+        self.roll.set(None);
+        if game.living_monsters("firebat").is_empty() {
+            let roller = game.villain_roller();
+            game.roll_card(
+                RollCard::new(BREED, roller, "Firebats breed", RollDice::Fixed(3))
+                    .text("As many new Firebats appear as the roll comes to.")
+                    .total(),
+            );
+        }
     }
 
-    fn monster_steps(&self, _game: &Game, token: u32, steps: u32) -> u32 {
-        if self.born.contains(&token) {
-            0
-        } else {
-            self.roll.unwrap_or(steps)
-        }
+    fn monster_steps(&self, _game: &Game, _token: u32, steps: u32) -> u32 {
+        self.roll.set(Some(steps));
+        steps
     }
 
     /// Once they have all moved, the bats burn whoever they share a room with: one roll
     /// for each room, taken by everyone in it.
     fn round_end(&mut self, game: &mut Game, _rng: &mut fastrand::Rng) {
+        if let Some(born) = self.roll.take() {
+            Self::breed(game, usize::try_from(born).unwrap_or(0));
+        }
         let mut rooms: Vec<Room> = Vec::new();
         for hero in game.heroes() {
             let Some(at) = game.room_of(hero) else {
@@ -93,7 +97,6 @@ impl HauntScript for Hellbeasts {
                 .total(),
             );
         }
-        self.born.clear();
     }
 
     fn rolled(
@@ -105,6 +108,10 @@ impl HauntScript for Hellbeasts {
         _member: usize,
         _rng: &mut fastrand::Rng,
     ) {
+        if key == BREED {
+            Self::breed(game, usize::try_from(total).unwrap_or(0));
+            return;
+        }
         let Some(rest) = key.strip_prefix(BURN) else {
             return;
         };

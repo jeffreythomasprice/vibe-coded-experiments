@@ -233,11 +233,6 @@ pub(crate) struct Map {
     pub(crate) dice: Option<DiceRoll>,
     /// The dice of the fight just rolled, for a while.
     pub(crate) fight: Option<FightDice>,
-    /// Dice the game threw for monsters, waiting their turn on screen: each is shown until
-    /// it is clicked or Space, Enter or Esc is pressed.
-    pub(crate) shown: std::collections::VecDeque<FightDice>,
-    /// Whether `fight` is one of those, held until it is put away.
-    pub(crate) shown_held: bool,
     /// The first stat's share of damage being split on the open card.
     pub(crate) split: u32,
     /// The view should move to the active character, who just became so.
@@ -345,8 +340,6 @@ impl Map {
             wheel_rest: 0.0,
             dice: None,
             fight: None,
-            shown: std::collections::VecDeque::new(),
-            shown_held: false,
             split: 0,
             pan_to_active: false,
             pinned: None,
@@ -417,16 +410,9 @@ impl Map {
         }
         if let Some(fight) = &mut self.fight {
             fight.update(dt);
-            if fight.stale() && self.game.attacking.is_none() && !self.shown_held {
+            if fight.stale() && self.game.attacking.is_none() {
                 self.fight = None;
             }
-        }
-        if !self.shown_held
-            && self.fight.is_none()
-            && let Some(next) = self.shown.pop_front()
-        {
-            self.fight = Some(next);
-            self.shown_held = true;
         }
         // Once the cards are put away, the view goes to whoever they moved.
         if self.game.card.is_none()
@@ -638,13 +624,6 @@ impl Map {
             }
             return;
         }
-        // Dice shown for the monsters are put away first.
-        if self.shown_held && matches!(key, Key::EndTurn | Key::Cancel) {
-            if !repeat {
-                self.put_away_shown();
-            }
-            return;
-        }
         // A sheet takes the keys that would act on the game under it. A cover is not put
         // away by Space, which is too easily pressed again.
         if let Some(sheet) = self.sheet()
@@ -798,6 +777,7 @@ impl Map {
             picture: picture.and_then(|id| self.item_pictures.get(id).copied()),
             split: self.split,
             settled: self.settled(),
+            cheats: self.game.cheats().enabled,
             review: false,
             waiting: self.card_waits_for().map(|index| {
                 self.looks
@@ -879,6 +859,11 @@ impl Map {
             Some(Control::Answer(answer)) => self.answer(answer),
             Some(Control::Share(share)) => self.split = share,
             Some(Control::Continue) => self.dismiss(),
+            Some(Control::Force(total)) => {
+                self.send(Command::Cheat(protocol::Cheat::RollAs {
+                    totals: vec![total],
+                }));
+            }
             None if !layout.covers(at) => self.dismiss(),
             // Only on a card being read again, which is not this one.
             Some(Control::Back) | None => {}
@@ -896,12 +881,6 @@ impl Map {
         result
     }
 
-    /// Puts away the dice shown for a monster; the next, if any, comes up.
-    fn put_away_shown(&mut self) {
-        self.shown_held = false;
-        self.fight = None;
-    }
-
     fn click_at_cursor(
         &mut self,
         table: &mut SpriteTable,
@@ -910,10 +889,6 @@ impl Map {
         let Some(cursor) = self.cursor else {
             return Ok(());
         };
-        if self.shown_held {
-            self.put_away_shown();
-            return Ok(());
-        }
         if self.sheet().is_some() {
             self.click_sheet(table, cursor, viewport);
             return Ok(());
@@ -2303,7 +2278,10 @@ fixture = { trigger = "use", effects = [
         // Then there is nothing, so the menu opens, without Haunt before the haunt.
         escape(&mut game);
         let layout = game.3.options_layout(&game.1, VIEWPORT).ok_or("no menu")?;
-        assert_eq!(layout.labels(), ["Info", "Event log", "New game", "Close"]);
+        assert_eq!(
+            layout.labels(),
+            ["Info", "Event log", "[ ] Cheats", "New game", "Close"]
+        );
         // Space does not end the turn under it, and Esc puts it away.
         game.3.key(Key::EndTurn, true, false, VIEWPORT);
         assert!(game.3.options.is_some());
@@ -2325,6 +2303,72 @@ fixture = { trigger = "use", effects = [
         assert!(layout.labels().contains(&"Haunt"));
         click_option(&mut game, OptionsControl::Close)?;
         assert!(game.3.options.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cheats_ask_first_then_a_roll_can_be_forced_and_play_taken_back() -> TestResult {
+        use crate::options_view::OptionsControl;
+        let mut game = three_players()?;
+        reveal(&mut game, "something_slimy")?;
+        // Nothing is offered while the cheats are off.
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        assert!(
+            !layout
+                .buttons
+                .iter()
+                .any(|(_, c)| matches!(c, Control::Force(_)))
+        );
+        // The box asks before it turns them on, and Esc goes back without.
+        game.3.open_options();
+        click_option(&mut game, OptionsControl::Cheats)?;
+        assert!(
+            game.3
+                .options
+                .as_ref()
+                .is_some_and(|menu| menu.enabling_cheats)
+        );
+        assert!(!game.3.game.cheats().enabled);
+        game.3.options_key(true);
+        assert!(
+            game.3
+                .options
+                .as_ref()
+                .is_some_and(|menu| !menu.enabling_cheats)
+        );
+        click_option(&mut game, OptionsControl::Cheats)?;
+        click_option(&mut game, OptionsControl::ConfirmCheats)?;
+        game.3.apply_events();
+        frames(&mut game, 2);
+        assert!(game.3.game.cheats().enabled);
+        game.3.options = None;
+
+        // The roll can be forced to a total, and what the chart makes of it shows.
+        let layout = game.3.card_layout(&game.1, VIEWPORT).ok_or("no card")?;
+        assert!(
+            layout
+                .buttons
+                .iter()
+                .any(|(_, c)| matches!(c, Control::Force(_)))
+        );
+        press(&mut game, Control::Force(0))?;
+        let rolled = game
+            .3
+            .game
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.rolled());
+        assert_eq!(
+            rolled.map(|rolled| cards::dice::total(&rolled.faces)),
+            Some(0)
+        );
+        assert!(
+            game.3
+                .game
+                .log()
+                .iter()
+                .any(|entry| entry.text().contains("forced to 0"))
+        );
         Ok(())
     }
 
@@ -2499,36 +2543,6 @@ counters = [{ id = "task", name = "Task" }]
     }
 
     #[test]
-    fn dice_thrown_for_monsters_wait_their_turn_and_stay_until_put_away() -> TestResult {
-        let mut game = three_players()?;
-        for label in ["Ghoul moves", "Zombie moves"] {
-            game.3.shown.push_back(crate::ui::dice::FightDice::new(
-                &[1, 2],
-                &[],
-                label.into(),
-                String::new(),
-            ));
-        }
-        wait(&mut game);
-        assert!(game.3.shown_held && game.3.fight.is_some());
-        // Not even a long wait takes them away.
-        for _ in 0..5 {
-            wait(&mut game);
-        }
-        assert!(game.3.fight.is_some());
-        assert_eq!(game.3.shown.len(), 1, "the second is still waiting");
-        game.3.key(Key::EndTurn, true, false, VIEWPORT);
-        assert!(game.3.fight.is_none());
-        wait(&mut game);
-        assert!(game.3.fight.is_some(), "the second comes up");
-        assert!(game.3.shown.is_empty());
-        game.3.key(Key::Cancel, true, false, VIEWPORT);
-        wait(&mut game);
-        assert!(game.3.fight.is_none() && !game.3.shown_held);
-        Ok(())
-    }
-
-    #[test]
     fn the_dice_of_a_fight_show_with_who_rolled_and_go_after_a_while() -> TestResult {
         let mut game = three_players()?;
         haunt_begins(&mut game, 1);
@@ -2551,6 +2565,11 @@ counters = [{ id = "task", name = "Task" }]
             })
             .ok_or("no ghoul to attack")?;
         click_action(&mut game, actions::Action::Choose(ghoul))?;
+        // The dice wait for the Roll button.
+        let asking = game.3.game.attacking.as_ref().ok_or("no roll prompt")?;
+        assert_eq!(asking.labels, ["Roll"]);
+        assert!(game.3.fight.is_none());
+        click_action(&mut game, actions::Action::Choose(0))?;
         wait(&mut game);
         let fight = game.3.fight.as_ref().ok_or("no dice shown")?;
         let height = fight.height();

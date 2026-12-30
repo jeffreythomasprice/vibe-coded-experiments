@@ -31,7 +31,7 @@ const OFFERINGS: [(&str, &str, Stat); 4] = [
     ("book", "Wizard", Stat::Knowledge),
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Hero {
     statue: Option<Room>,
     /// The hero the traitor's weapon has just caught: if they die of it, their body is

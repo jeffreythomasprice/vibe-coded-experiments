@@ -20,7 +20,7 @@ const THROW: &str = "throw_paint";
 const STORE: &str = "place_store:";
 const OFFER: &str = "sacrifice:";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Stars {
     begun: bool,
 }

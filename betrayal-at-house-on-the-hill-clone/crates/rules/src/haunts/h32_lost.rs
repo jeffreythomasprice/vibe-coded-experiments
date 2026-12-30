@@ -49,7 +49,7 @@ const CONTROLS: [&str; 5] = [
     "pentagram_chamber",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Lost {
     /// The points of poison still to be taken from a trait.
     poison: u32,

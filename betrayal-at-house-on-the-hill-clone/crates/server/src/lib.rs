@@ -5,15 +5,17 @@
 //! [`LocalConnection`]s it hands out pass every message through JSON in debug builds, so
 //! that anything that could not cross a wire is found now.
 
+mod journal;
 mod local;
 
 use std::collections::VecDeque;
 
 use data::GameData;
-use protocol::{Command, DEFAULT_SEAT_NAME, SeatId, SeatInfo, ServerMessage};
+use protocol::{Cheat, Command, DEFAULT_SEAT_NAME, SeatId, SeatInfo, ServerMessage};
 use rules::game::{Game, GameError, GameView, Viewer};
 use thiserror::Error;
 
+use journal::{Entry, Journal, Kind};
 pub use local::{LocalConnection, LocalHost};
 
 /// Why the server would not do what a seat asked.
@@ -46,6 +48,15 @@ pub struct Server {
     game: Game,
     rng: fastrand::Rng,
     seats: Vec<Seat>,
+    /// The debug cheats are on. They never are until a player turns them on.
+    cheats: bool,
+    /// What was done to the game, to go back along: kept from the first turn.
+    journal: Journal,
+    /// The game was changed by something that is not in the journal (the director, a forced
+    /// haunt): the journal begins again from the game as it now stands.
+    rebase: bool,
+    /// The seats are to be told how the cheats and the timeline stand.
+    cheats_changed: bool,
 }
 
 impl Server {
@@ -85,10 +96,15 @@ impl Server {
             you: id,
             seats: vec![seat.info.clone()],
         });
+        let journal = Journal::new(&game);
         let mut server = Self {
             game,
             rng,
             seats: vec![seat],
+            cheats: false,
+            journal,
+            rebase: true,
+            cheats_changed: false,
         };
         server.collect();
         (server, id)
@@ -98,6 +114,7 @@ impl Server {
     pub fn force_haunt(&mut self, number: u32) {
         tracing::warn!(number, "the haunt is forced");
         self.game.force_haunt_number(number, 0, &mut self.rng);
+        self.rebase = true;
         self.collect();
     }
 
@@ -143,7 +160,11 @@ impl Server {
     /// Does what a seat asks, if it may. The result of it comes to the seats as messages.
     pub fn handle(&mut self, seat: SeatId, command: Command) -> Result<(), CommandError> {
         tracing::debug!(%seat, ?command, "received command");
-        let result = self.dispatch(seat, command.clone());
+        self.sync();
+        let result = match &command {
+            Command::Cheat(cheat) => self.cheat(seat, cheat.clone()),
+            _ => self.recorded(seat, command.clone()),
+        };
         match &result {
             Ok(()) => tracing::debug!(%seat, ?command, "command done"),
             Err(error) => {
@@ -161,8 +182,27 @@ impl Server {
 
     /// Lets time pass: figures walk and wander, and what waits on them goes on.
     pub fn tick(&mut self, dt: f32) {
+        self.sync();
         self.game.tick(dt, &mut self.rng);
-        self.game.step(&mut self.rng);
+        // Once play is taken back, what waits on time waits for the next command, so that
+        // there is still something to go forward to.
+        if !self.journal.rewound() {
+            let (rng, mobs, before) = (self.rng.clone(), self.game.mobs(), self.game.progress());
+            self.game.step(&mut self.rng);
+            let after = self.game.progress();
+            if after != before {
+                self.journal.push(
+                    Entry {
+                        kind: Kind::Step,
+                        rng,
+                        mobs,
+                        mark: None,
+                        after,
+                    },
+                    &self.game,
+                );
+            }
+        }
         self.collect();
     }
 
@@ -210,92 +250,350 @@ impl Server {
             };
             seat.outbox
                 .push_back(ServerMessage::State(Box::new(self.game.view_for(&viewer))));
+            if self.cheats_changed {
+                seat.outbox
+                    .retain(|message| !matches!(message, ServerMessage::Cheats(_)));
+                seat.outbox
+                    .push_back(ServerMessage::Cheats(self.journal.state(self.cheats)));
+            }
+        }
+        self.cheats_changed = false;
+    }
+
+    /// Begins the journal again from the game as it stands, if something changed it that
+    /// the journal does not hold.
+    fn sync(&mut self) {
+        if std::mem::take(&mut self.rebase) {
+            self.journal = Journal::new(&self.game);
+            self.cheats_changed = true;
         }
     }
 
-    /// The character whose turn it is to do what a command does.
-    fn actor(&self, command: &Command) -> usize {
-        let asked = || self.game.asking().map(|ask| ask.chooser);
-        match command {
-            // An open card is its owner's, even on someone else's turn.
-            Command::Pick(_) | Command::Answer(_) => self
-                .game
-                .who_picks()
-                .or_else(|| self.game.card_owner())
-                .unwrap_or(self.game.active),
-            Command::Dismiss | Command::DeclineCard => {
-                self.game.card_owner().unwrap_or(self.game.active)
-            }
-            Command::PickHauntRoom { .. } | Command::AttackChoose { .. } => {
-                asked().unwrap_or(self.game.active)
-            }
-            // A room put down where a question says is turned by whoever is asked.
-            Command::Turn { .. } if self.game.asking().is_some_and(|ask| ask.placing.is_some()) => {
-                asked().unwrap_or(self.game.active)
-            }
-            _ => self.game.active,
-        }
-    }
-
-    fn dispatch(&mut self, seat: SeatId, command: Command) -> Result<(), CommandError> {
+    /// Does a command for a seat, if it may, and writes it in the journal.
+    fn recorded(&mut self, seat: SeatId, command: Command) -> Result<(), CommandError> {
+        let actor = actor_of(&self.game, &command);
         let info = &self
             .seats
             .iter()
             .find(|each| each.info.id == seat)
             .ok_or(CommandError::NoSuchSeat)?
             .info;
-        let actor = self.actor(&command);
         if !info.members.contains(&actor) {
-            let name = self
-                .game
-                .party
-                .get(actor)
-                .map_or_else(|| "that".to_owned(), |member| member.name.clone());
-            return Err(CommandError::NotYours(name));
+            return Err(CommandError::NotYours(self.game.name_of(actor)));
         }
-        let rng = &mut self.rng;
-        let game = &mut self.game;
-        let refused = |error: rules::game::Refused| CommandError::Refused(error.to_string());
-        match command {
-            Command::MoveTo { area, pos } => game.move_to(area, pos, rng),
-            Command::BeginReveal(opening) => game.begin_reveal(opening, rng),
-            Command::PlaceDrawn => game.place_drawn(),
-            Command::Turn {
-                quarter_turns,
-                hovered,
-            } => game.turn(quarter_turns, hovered),
-            Command::Pick(pick) => game.pick_by(actor, pick, rng),
-            Command::Answer(answer) => game.answer(answer, rng),
-            Command::Dismiss => game.dismiss(rng),
-            Command::EndTurn => game.end_turn(rng),
-            Command::UseItem { serial } => game.use_item(serial, rng),
-            Command::DropItem { serial } => game.drop_item(serial).map_err(refused)?,
-            Command::GiveItem { serial, to } => game.give_item(serial, to).map_err(refused)?,
-            Command::PickUp { place } => game.pick_up(&[place]).map_err(refused)?,
-            Command::UseFixture { id } => game.use_fixture(id, rng),
-            Command::BeginAttack => game.begin_attack(),
-            Command::AttackChoose { place } => game.attack_choose(place, rng),
-            Command::CancelAttack => game.cancel_attack(),
-            Command::FreeOther { victim, condition } => game.free_other(victim, condition, rng),
-            Command::TakeLink { place } => game.take_link(place, rng),
-            Command::DeclineCard => game.decline_card(rng),
-            Command::PlaceBasementStairs => game.place_basement_stairs(rng),
-            Command::RevealTraitor => game
-                .reveal_traitor(actor)
-                .map_err(|error| CommandError::Refused(error.to_string()))?,
-            Command::ExchangeTokens { with } => game
-                .exchange_tokens(with, rng)
-                .map_err(|error| CommandError::Refused(error.to_string()))?,
-            Command::HauntAction { id } => game.do_haunt_action(&id, rng),
-            Command::PickHauntRoom { area, pos } => game.pick_haunt_room(area, pos, rng),
+        self.run(actor, command)
+    }
+
+    /// Does a command for a character, writing it in the journal first and taking it out
+    /// again if the game refused it.
+    fn run(&mut self, actor: usize, command: Command) -> Result<(), CommandError> {
+        // Turning a room over before it is put down changes nothing worth going back to,
+        // but a later command depends on it, so it is kept without a point of its own.
+        let mark = (!matches!(command, Command::Turn { .. })).then(|| {
+            self.journal.leave(&self.game);
+            Journal::mark(&self.game)
+        });
+        let (rng, mobs) = (self.rng.clone(), self.game.mobs());
+        let result = apply(&mut self.game, &mut self.rng, actor, command.clone());
+        if result.is_ok() {
+            let after = self.game.progress();
+            self.journal.push(
+                Entry {
+                    kind: Kind::Command { actor, command },
+                    rng,
+                    mobs,
+                    mark,
+                    after,
+                },
+                &self.game,
+            );
+            self.cheats_changed = true;
+        }
+        result
+    }
+
+    /// A cheat: turning them on or off, forcing a roll, or going about the journal.
+    fn cheat(&mut self, seat: SeatId, cheat: Cheat) -> Result<(), CommandError> {
+        let info = self
+            .seats
+            .iter()
+            .find(|each| each.info.id == seat)
+            .ok_or(CommandError::NoSuchSeat)?
+            .info
+            .clone();
+        if let Cheat::Enable(on) = cheat {
+            if on != self.cheats {
+                self.cheats = on;
+                let text = if on {
+                    "Cheats turned on"
+                } else {
+                    "Cheats turned off"
+                };
+                let (rng, mobs) = (self.rng.clone(), self.game.mobs());
+                self.journal.leave(&self.game);
+                self.game.note_cheat(text);
+                let after = self.game.progress();
+                self.journal.push(
+                    Entry {
+                        kind: Kind::Note(text.to_owned()),
+                        rng,
+                        mobs,
+                        mark: None,
+                        after,
+                    },
+                    &self.game,
+                );
+                self.cheats_changed = true;
+                tracing::warn!(on, "the cheats were switched");
+            }
+            return Ok(());
+        }
+        if !self.cheats {
+            return Err(CommandError::Refused("the cheats are off".to_owned()));
+        }
+        match cheat {
+            Cheat::Enable(_) => {}
+            Cheat::RollAs { totals } => {
+                let roller = self
+                    .game
+                    .due_roller()
+                    .or_else(|| self.game.card_owner())
+                    .unwrap_or(self.game.active);
+                if !info.members.contains(&roller) {
+                    return Err(CommandError::NotYours(self.game.name_of(roller)));
+                }
+                if !self.game.roll_waits() {
+                    return Err(CommandError::Refused("no roll is waiting".to_owned()));
+                }
+                self.run(roller, Command::Cheat(Cheat::RollAs { totals }))?;
+            }
+            Cheat::Undo => {
+                let to = self
+                    .journal
+                    .previous()
+                    .ok_or_else(|| CommandError::Refused("nothing to undo".to_owned()))?;
+                self.go_to(to);
+            }
+            Cheat::Redo => {
+                let to = self
+                    .journal
+                    .next()
+                    .ok_or_else(|| CommandError::Refused("nothing to redo".to_owned()))?;
+                self.go_to(to);
+            }
+            Cheat::Rewind { to } => {
+                let to = self.journal.point_for(to).ok_or_else(|| {
+                    CommandError::Refused("no such place on the timeline".to_owned())
+                })?;
+                self.go_to(to);
+            }
         }
         Ok(())
     }
+
+    /// Brings the game to a place in the journal, made again from the beginning, and tells
+    /// every seat the whole of the log as it now stands.
+    fn go_to(&mut self, point: usize) {
+        self.journal.leave(&self.game);
+        self.game = self.journal.rebuild(point, false, replay).0;
+        self.journal.go(point);
+        let log = self.game.log.clone();
+        let to = Journal::mark(&self.game).label;
+        for seat in &mut self.seats {
+            // What was on its way belongs to a present that is gone.
+            seat.outbox.retain(|message| {
+                matches!(
+                    message,
+                    ServerMessage::Welcome { .. } | ServerMessage::Rejected { .. }
+                )
+            });
+            seat.outbox.push_back(ServerMessage::Rewound {
+                log: log.clone(),
+                to: to.clone(),
+            });
+        }
+        tracing::warn!(point, %to, "play was taken back or forward");
+        self.cheats_changed = true;
+    }
+}
+
+/// Takes out what a replay does not keep exact: where each figure stands and drifts.
+#[cfg(any(test, feature = "inspect"))]
+fn strip(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("mob");
+            map.remove("hops");
+            map.remove("reach");
+            map.remove("figures");
+            map.remove("known_rooms");
+            map.values_mut().for_each(strip);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+        _ => {}
+    }
+}
+
+/// Where two values first differ, as a path.
+#[cfg(any(test, feature = "inspect"))]
+fn first_difference(a: &serde_json::Value, b: &serde_json::Value, path: String) -> String {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            for (key, value) in x {
+                let at = format!("{path}.{key}");
+                match y.get(key) {
+                    Some(other) if other != value => return first_difference(value, other, at),
+                    None => return at,
+                    _ => {}
+                }
+            }
+            y.keys()
+                .find(|key| !x.contains_key(*key))
+                .map_or(path.clone(), |key| format!("{path}.{key}"))
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            for (place, (left, right)) in x.iter().zip(y).enumerate() {
+                if left != right {
+                    return first_difference(left, right, format!("{path}[{place}]"));
+                }
+            }
+            format!("{path} (length {} against {})", x.len(), y.len())
+        }
+        _ => format!("{path}: {a} against {b}"),
+    }
+}
+
+/// Does an entry of the journal again.
+fn replay(game: &mut Game, rng: &mut fastrand::Rng, kind: &Kind) {
+    // Time passes between entries, and what it comes to is written down; but the game also
+    // takes notice of how things stand (who is where) on every step, with nothing to show.
+    if !matches!(kind, Kind::Step) {
+        game.step(&mut rng.clone());
+    }
+    match kind {
+        Kind::Command { actor, command } => {
+            if let Err(error) = apply(game, rng, *actor, command.clone()) {
+                tracing::warn!(%error, "a command in the journal was refused on replay");
+            }
+        }
+        Kind::Step => game.step(rng),
+        Kind::Note(text) => game.note_cheat(text.clone()),
+    }
+}
+
+/// The character whose turn it is to do what a command does.
+fn actor_of(game: &Game, command: &Command) -> usize {
+    let asked = || game.asking().map(|ask| ask.chooser);
+    match command {
+        // An open card is its owner's, even on someone else's turn.
+        Command::Pick(_) | Command::Answer(_) => game
+            .who_picks()
+            .or_else(|| game.card_owner())
+            .unwrap_or(game.active),
+        Command::Dismiss | Command::DeclineCard => game.card_owner().unwrap_or(game.active),
+        // The dice of a fight wait for the player who rolls them.
+        Command::AttackChoose { .. } if game.due_roller().is_some() => {
+            game.due_roller().unwrap_or(game.active)
+        }
+        Command::PickHauntRoom { .. } | Command::AttackChoose { .. } => {
+            asked().unwrap_or(game.active)
+        }
+        // A room put down where a question says is turned by whoever is asked.
+        Command::Turn { .. } if game.asking().is_some_and(|ask| ask.placing.is_some()) => {
+            asked().unwrap_or(game.active)
+        }
+        _ => game.active,
+    }
+}
+
+/// Does what a command asks to a game, for `actor`: live, and again when the journal is
+/// played over the beginning.
+fn apply(
+    game: &mut Game,
+    rng: &mut fastrand::Rng,
+    actor: usize,
+    command: Command,
+) -> Result<(), CommandError> {
+    let refused = |error: rules::game::Refused| CommandError::Refused(error.to_string());
+    match command {
+        Command::MoveTo { area, pos } => game.move_to(area, pos, rng),
+        Command::BeginReveal(opening) => game.begin_reveal(opening, rng),
+        Command::PlaceDrawn => game.place_drawn(),
+        Command::Turn {
+            quarter_turns,
+            hovered,
+        } => game.turn(quarter_turns, hovered),
+        Command::Pick(pick) => game.pick_by(actor, pick, rng),
+        Command::Answer(answer) => game.answer(answer, rng),
+        Command::Dismiss => game.dismiss(rng),
+        Command::EndTurn => game.end_turn(rng),
+        Command::UseItem { serial } => game.use_item(serial, rng),
+        Command::DropItem { serial } => game.drop_item(serial).map_err(refused)?,
+        Command::GiveItem { serial, to } => game.give_item(serial, to).map_err(refused)?,
+        Command::PickUp { place } => game.pick_up(&[place]).map_err(refused)?,
+        Command::UseFixture { id } => game.use_fixture(id, rng),
+        Command::BeginAttack => game.begin_attack(),
+        Command::AttackChoose { place } => game.attack_choose(place, rng),
+        Command::CancelAttack => game.cancel_attack(),
+        Command::FreeOther { victim, condition } => game.free_other(victim, condition, rng),
+        Command::TakeLink { place } => game.take_link(place, rng),
+        Command::DeclineCard => game.decline_card(rng),
+        Command::PlaceBasementStairs => game.place_basement_stairs(rng),
+        Command::RevealTraitor => game
+            .reveal_traitor(actor)
+            .map_err(|error| CommandError::Refused(error.to_string()))?,
+        Command::ExchangeTokens { with } => game
+            .exchange_tokens(with, rng)
+            .map_err(|error| CommandError::Refused(error.to_string()))?,
+        Command::HauntAction { id } => game.do_haunt_action(&id, rng),
+        Command::PickHauntRoom { area, pos } => game.pick_haunt_room(area, pos, rng),
+        Command::Cheat(Cheat::RollAs { totals }) => {
+            game.roll_forced(&totals, rng);
+        }
+        // The other cheats are done by the server before a command gets here.
+        Command::Cheat(_) => {}
+    }
+    Ok(())
 }
 
 /// For tests and tools that need the whole game, which no client ever may have.
 #[cfg(any(test, feature = "inspect"))]
 impl Server {
+    /// Plays the journal over the game's beginning and says how it differs from the game
+    /// as it is, by what the rules go by (everyone's exact place left out). The number of
+    /// entries when it comes out the same.
+    pub fn verify_journal(&mut self) -> Result<usize, String> {
+        if self.rebase {
+            return Ok(0);
+        }
+        let (game, differed) = self.journal.rebuild(self.journal.len(), true, replay);
+        if !differed.is_empty() {
+            return Err(format!("replay differed after entries {differed:?}"));
+        }
+        let everyone = Viewer {
+            members: (0..self.game.party.len()).collect(),
+        };
+        let json = |game: &Game| {
+            let mut value = serde_json::to_value(game.view_for(&everyone)).unwrap_or_default();
+            strip(&mut value);
+            value
+        };
+        let (live, again) = (json(&self.game), json(&game));
+        if live != again {
+            let at = first_difference(&live, &again, String::new());
+            return Err(format!(
+                "the replayed game differs from the live one at {at}"
+            ));
+        }
+        // Starting from a copy part of the way along must come to the same game.
+        let (quick, _) = self.journal.rebuild(self.journal.len(), false, replay);
+        if json(&quick) != again {
+            return Err("replaying from a copy kept on the way differs".to_owned());
+        }
+        Ok(self.journal.len())
+    }
+
     pub fn game(&self) -> &Game {
         &self.game
     }
@@ -308,11 +606,13 @@ impl Server {
 #[cfg(any(test, feature = "tamper"))]
 impl Server {
     pub fn game_mut(&mut self) -> &mut Game {
+        self.rebase = true;
         &mut self.game
     }
 
     /// The game and the dice it uses, for a scenario to arrange what no player could.
     pub fn director(&mut self) -> (&mut Game, &mut fastrand::Rng) {
+        self.rebase = true;
         (&mut self.game, &mut self.rng)
     }
 }
@@ -551,6 +851,167 @@ mod tests {
         // The one whose turn it is may ask.
         let right = owner(&server);
         server.handle(right, Command::EndTurn)?;
+        Ok(())
+    }
+
+    fn refused(result: Result<(), CommandError>) -> bool {
+        matches!(result, Err(CommandError::Refused(_)))
+    }
+
+    #[test]
+    fn the_cheats_are_off_until_they_are_turned_on_and_refused_meanwhile() -> TestResult {
+        let (mut server, seat) = server()?;
+        server.poll(seat);
+        for cheat in [
+            Cheat::Undo,
+            Cheat::Redo,
+            Cheat::Rewind { to: 0 },
+            Cheat::RollAs { totals: vec![3] },
+        ] {
+            assert!(refused(server.handle(seat, Command::Cheat(cheat))));
+        }
+        // Play is written down from the first turn, cheats or not, and what came before is
+        // there to go back to once they are turned on.
+        server.handle(seat, Command::EndTurn)?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        let told = server.poll(seat);
+        assert!(told.iter().any(
+            |message| matches!(message, ServerMessage::Cheats(state) if state.enabled && state.past.len() == 1)
+        ));
+        assert!(server.game().log.iter().any(
+            |entry| matches!(&entry.kind, rules::game::LogKind::Cheat(text) if text.contains("on"))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn play_can_be_taken_back_and_forward() -> TestResult {
+        let (mut server, seat) = server()?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        let first = server.game().active;
+        server.handle(seat, Command::EndTurn)?;
+        let second = server.game().active;
+        server.handle(seat, Command::EndTurn)?;
+        let third = server.game().active;
+        assert_ne!(first, second);
+        server.poll(seat);
+        let before = server.game().log.len();
+
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        assert_eq!(server.game().active, second);
+        let told = server.poll(seat);
+        let rewound = told.iter().find_map(|message| match message {
+            ServerMessage::Rewound { log, .. } => Some(log),
+            _ => None,
+        });
+        // Every seat is given the log as it was, without what happened after.
+        let log = rewound.ok_or("no rewound message")?;
+        assert_eq!(log.len(), server.game().log.len());
+        assert!(log.len() < before);
+        assert!(!told.iter().any(|message| matches!(
+            message,
+            ServerMessage::Events(events) if events.iter().any(|event| matches!(event, rules::game::Event::TurnStarted(_)))
+        )));
+        let state = server.journal.state(true);
+        assert_eq!((state.past.len(), state.future.len()), (1, 1));
+
+        server.handle(seat, Command::Cheat(Cheat::Redo))?;
+        assert_eq!(server.game().active, third);
+        // A new move cannot be followed by a redo.
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        assert_eq!(server.game().active, first);
+        server.handle(seat, Command::EndTurn)?;
+        assert!(refused(server.handle(seat, Command::Cheat(Cheat::Redo))));
+        Ok(())
+    }
+
+    #[test]
+    fn a_place_on_the_timeline_can_be_gone_to_whether_before_now_or_after() -> TestResult {
+        let (mut server, seat) = server()?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        let mut order = vec![server.game().active];
+        for _ in 0..4 {
+            server.handle(seat, Command::EndTurn)?;
+            order.push(server.game().active);
+        }
+        // Four places were kept, before each of the first four turns ended.
+        assert_eq!(server.journal.state(true).past.len(), 4);
+        server.handle(seat, Command::Cheat(Cheat::Rewind { to: 1 }))?;
+        assert_eq!(server.game().active, order[1]);
+        assert_eq!(server.journal.state(true).future.len(), 3);
+        // Forward again, to the one after the next.
+        let places = server.journal.state(true).past.len();
+        server.handle(seat, Command::Cheat(Cheat::Rewind { to: places + 1 }))?;
+        assert_eq!(server.game().active, order[3]);
+        server
+            .handle(seat, Command::Cheat(Cheat::Rewind { to: 99 }))
+            .ok();
+        assert_eq!(server.game().active, order[3]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_roll_can_be_forced_to_a_total_and_is_written_in_the_log() -> TestResult {
+        let (mut server, seat) = server()?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        {
+            let (game, rng) = server.director();
+            game.roll_card(rules::game::RollCard::new(
+                "test",
+                game.active,
+                "A roll",
+                rules::game::RollDice::Fixed(4),
+            ));
+            game.advance(rng);
+        }
+        server.handle(seat, Command::Cheat(Cheat::RollAs { totals: vec![8] }))?;
+        let rolled = server
+            .game()
+            .card
+            .as_ref()
+            .and_then(|card| card.resolution.rolled())
+            .map(|rolled| cards::dice::total(&rolled.faces));
+        assert_eq!(rolled, Some(8));
+        assert!(server.game().log.iter().any(|entry| matches!(
+            &entry.kind,
+            rules::game::LogKind::Cheat(text) if text.contains("forced to 8")
+        )));
+        // With nothing waiting, there is nothing to force.
+        server.handle(seat, Command::Dismiss)?;
+        assert!(refused(server.handle(
+            seat,
+            Command::Cheat(Cheat::RollAs { totals: vec![1] })
+        )));
+        Ok(())
+    }
+
+    #[test]
+    fn going_back_far_comes_to_the_same_game_with_or_without_the_copies_kept_on_the_way()
+    -> TestResult {
+        let (mut server, seat) = server()?;
+        let mut order = Vec::new();
+        for _ in 0..150 {
+            order.push(server.game().active);
+            server.handle(seat, Command::EndTurn)?;
+            server.tick(0.0);
+        }
+        assert!(server.verify_journal()? >= 150);
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        // Back to before the hundredth turn ended, and the twentieth, and forward again.
+        // (A place after the present is counted from the present: one past it is the next.)
+        for (to, place) in [(99, 99), (19, 19), (119, 120)] {
+            server.handle(seat, Command::Cheat(Cheat::Rewind { to }))?;
+            assert_eq!(server.game().active, order[place], "at {place}");
+        }
+        server.handle(seat, Command::Cheat(Cheat::Redo))?;
+        assert!(server.game().is_over() || server.game().active == order[121]);
+        // Going back does not hold up the others: time goes on and play can branch.
+        server.handle(seat, Command::Cheat(Cheat::Rewind { to: 5 }))?;
+        server.tick(1.0);
+        server.handle(seat, Command::EndTurn)?;
+        assert!(refused(server.handle(seat, Command::Cheat(Cheat::Redo))));
+        assert!(server.verify_journal()? > 0);
         Ok(())
     }
 }

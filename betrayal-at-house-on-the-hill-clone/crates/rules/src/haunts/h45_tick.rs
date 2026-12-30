@@ -14,7 +14,7 @@ const DEFUSED: &str = "tick_defused:";
 /// The turn on which the Big Bomb is finished.
 const FINISHED: i64 = 12;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Tick {
     stopped: bool,
 }

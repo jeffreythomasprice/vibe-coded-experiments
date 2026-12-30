@@ -29,6 +29,8 @@ pub(crate) enum Control {
     /// Gives the first of the two damaged stats this much of the damage.
     Share(u32),
     Continue,
+    /// Cheat: rolls the dice so that they come to this total.
+    Force(u32),
     /// From a card being read again to the room it came from.
     Back,
 }
@@ -79,6 +81,8 @@ pub(crate) struct CardContext<'a> {
     pub review: bool,
     /// The card is another seat's: whose it is, and nothing here can act on it.
     pub waiting: Option<&'a str>,
+    /// The cheats are on: a roll can be forced.
+    pub cheats: bool,
 }
 
 /// What is being laid out: a card in play, or only the face of one that nothing came of.
@@ -217,7 +221,7 @@ fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
 }
 
 /// The buttons for what the card is waiting for.
-fn controls(resolution: &Resolution, split: u32) -> Vec<(String, Style, Control)> {
+fn controls(resolution: &Resolution, split: u32, cheats: bool) -> Vec<(String, Style, Control)> {
     let go = |text: String, answer| (text, Style::Go, Control::Answer(answer));
     let plain = |text: String, answer| (text, Style::Plain, Control::Answer(answer));
     let stats = |options: &[Stat]| {
@@ -232,7 +236,17 @@ fn controls(resolution: &Resolution, split: u32) -> Vec<(String, Style, Control)
             plain("Leave it".to_owned(), Answer::Decline),
         ],
         Step::ChooseStat(options) | Step::PickStat { options, .. } => stats(options),
-        Step::Roll { dice, .. } => vec![go(format!("Roll {dice} dice"), Answer::Roll)],
+        Step::Roll { dice, .. } => {
+            let mut buttons = vec![go(format!("Roll {dice} dice"), Answer::Roll)];
+            if cheats {
+                // Every total the dice can come to, to force.
+                buttons.extend(
+                    (0..=2 * *dice)
+                        .map(|total| (format!("={total}"), Style::Plain, Control::Force(total))),
+                );
+            }
+            buttons
+        }
         Step::Choose { options, .. } => options
             .iter()
             .enumerate()
@@ -393,12 +407,17 @@ impl CardLayout {
         // The buttons go under the card.
         let controls = match resolution {
             Some(_) if context.waiting.is_some() => Vec::new(),
-            Some(resolution) if !context.review => controls(resolution, context.split),
+            Some(resolution) if !context.review => {
+                controls(resolution, context.split, context.cheats)
+            }
             _ => vec![("Back".to_owned(), Style::Go, Control::Back)],
         };
         let widths: Vec<f32> = controls
             .iter()
-            .map(|(text, ..)| (table.text_width(font, text, 1.0) + 20.0).max(70.0))
+            .map(|(text, ..)| {
+                let least = if text.starts_with('=') { 30.0 } else { 70.0 };
+                (table.text_width(font, text, 1.0) + 20.0).max(least)
+            })
             .collect();
         // Buttons that do not fit across go on lines of their own.
         let room = window.x - 40.0;

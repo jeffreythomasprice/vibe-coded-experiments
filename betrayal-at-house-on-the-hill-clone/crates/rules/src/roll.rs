@@ -56,6 +56,16 @@ impl Roll {
         }
     }
 
+    /// A roll that came to this total, as dice that make it, because a cheat said so.
+    pub fn forced(kind: Kind, pool: Pool, total: u32) -> Self {
+        Self {
+            kind,
+            faces: cards::dice::forced(pool.dice(), total),
+            added: 0,
+            replaced: None,
+        }
+    }
+
     /// A roll made earlier on a card, used as this one: cut short or made up with new
     /// throws if the pool is not the size it was.
     pub fn from_faces(kind: Kind, mut faces: Vec<u8>, pool: Pool, rng: &mut fastrand::Rng) -> Self {

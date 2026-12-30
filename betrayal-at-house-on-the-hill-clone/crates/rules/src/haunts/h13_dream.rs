@@ -28,7 +28,7 @@ const ASLEEP: &str = "asleep";
 const WAKE_SANITY: &str = "wake_sanity";
 const WAKE_MIGHT: &str = "wake_might";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Dream {
     bed: Option<Room>,
     dreamer: Option<usize>,

@@ -25,7 +25,7 @@ const GAZE: &str = "portrait:gaze";
 const HARM: &str = "portrait:harm";
 const FRESH: &str = "portrait:repaint";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Portrait {
     /// Cans not yet put down.
     spare: usize,

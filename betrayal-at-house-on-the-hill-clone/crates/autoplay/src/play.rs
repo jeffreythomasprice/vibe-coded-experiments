@@ -56,6 +56,12 @@ impl Play {
         self.refresh();
     }
 
+    /// Checks that playing the server's journal over the beginning of the game comes to
+    /// the game as it stands.
+    pub fn verify_journal(&self) -> Result<usize, String> {
+        self.host.verify_journal()
+    }
+
     /// Arranges the game as no player could, with the dice that everyone shares.
     pub fn director<T>(&mut self, change: impl FnOnce(&mut Game, &mut fastrand::Rng) -> T) -> T {
         let rng = &mut self.rng;
@@ -70,7 +76,10 @@ impl Play {
             match message {
                 protocol::ServerMessage::Events(more) => self.events.extend(more),
                 protocol::ServerMessage::Rejected { reason } => self.refused = Some(reason),
-                protocol::ServerMessage::Welcome { .. } | protocol::ServerMessage::State(_) => {}
+                protocol::ServerMessage::Welcome { .. }
+                | protocol::ServerMessage::State(_)
+                | protocol::ServerMessage::Cheats(_)
+                | protocol::ServerMessage::Rewound { .. } => {}
             }
         }
     }

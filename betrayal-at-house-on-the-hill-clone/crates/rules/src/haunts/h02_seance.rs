@@ -13,7 +13,7 @@ const COLLAPSE: &str = "collapse";
 /// The turn by which the bones must be buried.
 const TOO_LATE: i64 = 5;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Seance {
     /// The explorer whose roll completed the heroes' séance.
     completer: Option<usize>,

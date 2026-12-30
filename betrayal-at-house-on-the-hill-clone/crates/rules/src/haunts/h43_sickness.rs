@@ -33,6 +33,7 @@ const ALIEN_MINE: &str = "alien_mine:";
 const ALIEN_THEIRS: &str = "alien_theirs:";
 
 /// A dead traitor on the way to being an Alien.
+#[derive(Clone)]
 struct Changing {
     member: usize,
     at: (Area, Pos),
@@ -40,7 +41,7 @@ struct Changing {
     turns: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Sickness {
     begun: bool,
     /// Those whose death was the Serum's doing.

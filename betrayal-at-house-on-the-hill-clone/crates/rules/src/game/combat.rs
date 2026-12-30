@@ -1,7 +1,5 @@
 //! Attacks between explorers and monsters, stunning, and the monsters' turn.
 
-use std::collections::HashMap;
-
 use cards::Item;
 use data::{Area, DamageKind, Effect, RollKind, Stat};
 use house::Pos;
@@ -9,7 +7,7 @@ use house::Pos;
 use super::script::{AttackInfo, FightReport};
 use super::{Event, Game, Origin, Source};
 use crate::combat::{self, Attack, Fighter, Side};
-use crate::monsters::{Kind, Monster, Mover};
+use crate::monsters::{Kind, Monster};
 use crate::movement::{self, Camp, Present};
 use crate::piles::Act;
 use crate::roll::{self, Pool};
@@ -76,6 +74,8 @@ pub enum Choice {
     AidNumber(u32, usize, u32),
     /// An answer to a haunt's question.
     Haunt(usize),
+    /// Roll the dice of the fight or strike that waits for them.
+    Roll,
     Cancel,
 }
 
@@ -102,6 +102,44 @@ pub(crate) struct Contest {
     /// Who may use roll aids on each side: monsters and the game's own have none.
     sides: [Option<usize>; 2],
     names: [String; 2],
+}
+
+/// What waits for the Roll button: the dice of a fight are never thrown unseen.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub(crate) enum Due {
+    /// An attack by the active character, or a contest a haunt asks for.
+    Fight {
+        foe: Foe,
+        stat: Stat,
+        /// The stat the defending side rolls: another in a contest.
+        defend_stat: Stat,
+        weapon_id: Option<String>,
+        attack: Attack,
+        attacker_total: i32,
+        defender_total: i32,
+        /// Faces already rolled on a card that are the attacker's.
+        prerolled: Option<Vec<u8>>,
+        contest: Option<Contest>,
+    },
+    /// A monster's strike at an explorer.
+    Strike {
+        token: u32,
+        victim: usize,
+        stat: Stat,
+        attack: Attack,
+        attacker_total: i32,
+        defender_total: i32,
+    },
+}
+
+/// Dice that wait for a player to press Roll: how many each side throws, and whose player
+/// presses it.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub(crate) struct DueRoll {
+    pub roller: usize,
+    pub attack_dice: u32,
+    pub defence_dice: u32,
+    what: Due,
 }
 
 /// One side of a [`Game::start_contest`].
@@ -383,6 +421,7 @@ impl Game {
     /// Gives up on the attack being made, if it is not yet rolled.
     pub fn cancel_attack(&mut self) {
         if self.fight.is_none()
+            && self.due.is_none()
             && self.asking.is_none()
             && self
                 .attacking
@@ -518,6 +557,7 @@ impl Game {
             | Choice::ErrandLeave(_)
             | Choice::ErrandFetch(_)
             | Choice::ErrandNothing => self.errand_choose(next, choice),
+            Choice::Roll => self.roll_due(rng),
             Choice::Part(part) => self.choose_part(part, rng),
             Choice::Aid(..) | Choice::AidNumber(..) | Choice::AidDone => {
                 self.aid_choose(choice, rng);
@@ -670,26 +710,114 @@ impl Game {
         });
         let attack_pool = attack_pool.with(mods.attacker_dice);
         let defence_pool = defence_pool.with(mods.defender_dice);
-        let mut attack_roll = match self.prerolled.take() {
-            Some(faces) => {
-                roll::Roll::from_faces(roll::Kind::Attack(stat), faces, attack_pool, rng)
+        let attacker_name = self.foe_name(Foe::Explorer(attacker));
+        let foe_name = self.foe_name(foe);
+        let prompt = format!(
+            "{attacker_name} attacks {foe_name} with {}: {} dice against {}",
+            stat.name(),
+            attack_pool.dice(),
+            defence_pool.dice()
+        );
+        let prerolled = self.prerolled.take();
+        self.await_roll(
+            DueRoll {
+                roller: attacker,
+                attack_dice: attack_pool.dice(),
+                defence_dice: defence_pool.dice(),
+                what: Due::Fight {
+                    foe,
+                    stat,
+                    defend_stat: stat,
+                    weapon_id,
+                    attack,
+                    attacker_total: mods.attacker_total,
+                    defender_total: mods.defender_total,
+                    prerolled,
+                    contest: None,
+                },
+            },
+            &prompt,
+        );
+    }
+
+    /// Puts dice to a player to roll: the prompt has one button, and nothing else goes on
+    /// until it is pressed.
+    fn await_roll(&mut self, due: DueRoll, prompt: &str) {
+        let mut asking = Attacking::blank();
+        asking.ask(prompt, vec![(Choice::Roll, "Roll".to_owned())]);
+        self.attacking = Some(asking);
+        self.due = Some(due);
+    }
+
+    /// Whose player rolls the dice that wait for it, if any do.
+    pub fn due_roller(&self) -> Option<usize> {
+        self.due.as_ref().map(|due| due.roller)
+    }
+
+    /// How many dice each side of the roll that waits will throw.
+    pub fn due_dice(&self) -> Option<(u32, u32)> {
+        self.due
+            .as_ref()
+            .map(|due| (due.attack_dice, due.defence_dice))
+    }
+
+    /// The dice that waited are thrown, both sides at once.
+    pub(super) fn roll_due(&mut self, rng: &mut fastrand::Rng) {
+        let Some(due) = self.due.take() else {
+            return;
+        };
+        self.attacking = None;
+        let (attack_pool, defence_pool) = (Pool::new(due.attack_dice), Pool::new(due.defence_dice));
+        match due.what {
+            Due::Fight {
+                foe,
+                stat,
+                defend_stat,
+                weapon_id,
+                attack,
+                attacker_total,
+                defender_total,
+                prerolled,
+                contest,
+            } => {
+                let mut attack_roll = match prerolled {
+                    Some(faces) => {
+                        roll::Roll::from_faces(roll::Kind::Attack(stat), faces, attack_pool, rng)
+                    }
+                    None => self.throw(roll::Kind::Attack(stat), attack_pool, rng),
+                };
+                let mut defence_roll =
+                    self.throw(roll::Kind::Defend(defend_stat), defence_pool, rng);
+                attack_roll.add(attacker_total);
+                defence_roll.add(defender_total);
+                let fight = Fight {
+                    foe,
+                    stat,
+                    weapon_id,
+                    attack,
+                    attack_roll,
+                    defence_roll,
+                    defending: false,
+                    contest,
+                };
+                self.offer_aids(fight, rng);
             }
-            None => roll::Roll::throw(roll::Kind::Attack(stat), attack_pool, rng),
-        };
-        let mut defence_roll = roll::Roll::throw(roll::Kind::Defend(stat), defence_pool, rng);
-        attack_roll.add(mods.attacker_total);
-        defence_roll.add(mods.defender_total);
-        let fight = Fight {
-            foe,
-            stat,
-            weapon_id,
-            attack,
-            attack_roll,
-            defence_roll,
-            defending: false,
-            contest: None,
-        };
-        self.offer_aids(fight, rng);
+            Due::Strike {
+                token,
+                victim,
+                stat,
+                attack,
+                attacker_total,
+                defender_total,
+            } => {
+                let mut attacker_roll = self.throw(roll::Kind::Attack(stat), attack_pool, rng);
+                let mut defence_roll = self.throw(roll::Kind::Defend(stat), defence_pool, rng);
+                attacker_roll.add(attacker_total);
+                defence_roll.add(defender_total);
+                self.strike_rolled(token, victim, attack, attacker_roll, defence_roll, rng);
+                self.advance(rng);
+            }
+        }
     }
 
     /// One side of a contest for a hero: their trait's dice and what adds to them.
@@ -721,27 +849,45 @@ impl Game {
         args: Vec<u32>,
         first: ContestSide,
         second: ContestSide,
-        rng: &mut fastrand::Rng,
+        _rng: &mut fastrand::Rng,
     ) {
-        let fight = Fight {
-            foe: Foe::Explorer(first.member.unwrap_or(self.active)),
-            stat: first.stat,
-            weapon_id: None,
-            attack: Attack {
+        let roller = first
+            .member
+            .or(second.member)
+            .filter(|&member| self.party.get(member).is_some_and(|each| !each.dead))
+            .unwrap_or_else(|| self.villain_roller());
+        let prompt = format!(
+            "{} and {} roll: {} dice against {}",
+            first.name,
+            second.name,
+            first.pool.dice(),
+            second.pool.dice()
+        );
+        let due = DueRoll {
+            roller,
+            attack_dice: first.pool.dice(),
+            defence_dice: second.pool.dice(),
+            what: Due::Fight {
+                foe: Foe::Explorer(first.member.unwrap_or(self.active)),
                 stat: first.stat,
-                distance: false,
+                defend_stat: second.stat,
+                weapon_id: None,
+                attack: Attack {
+                    stat: first.stat,
+                    distance: false,
+                },
+                attacker_total: 0,
+                defender_total: 0,
+                prerolled: None,
+                contest: Some(Contest {
+                    key: key.to_owned(),
+                    args,
+                    sides: [first.member, second.member],
+                    names: [first.name, second.name],
+                }),
             },
-            attack_roll: roll::Roll::throw(roll::Kind::Attack(first.stat), first.pool, rng),
-            defence_roll: roll::Roll::throw(roll::Kind::Defend(second.stat), second.pool, rng),
-            defending: false,
-            contest: Some(Contest {
-                key: key.to_owned(),
-                args,
-                sides: [first.member, second.member],
-                names: [first.name, second.name],
-            }),
         };
-        self.offer_aids(fight, rng);
+        self.await_roll(due, &prompt);
     }
 
     /// The roll aids the attacker could use on their roll in the fight.
@@ -1169,7 +1315,7 @@ impl Game {
     }
 
     /// An anonymous or scripted attack by a monster, with its stat.
-    pub(super) fn monster_attacks(&mut self, token: u32, victim: usize, rng: &mut fastrand::Rng) {
+    pub(super) fn monster_attacks(&mut self, token: u32, victim: usize, _rng: &mut fastrand::Rng) {
         let Some(each) = self.monster(token).cloned() else {
             return;
         };
@@ -1197,21 +1343,50 @@ impl Game {
             stat,
             weapon: None,
         });
-        let mut attacker_roll = roll::Roll::throw(
-            roll::Kind::Attack(stat),
-            Pool::new(strength).with(mods.attacker_dice),
-            rng,
-        );
         let defence = self.explorer_pool(victim, stat, 0, RollKind::Combat);
-        let mut defence_roll = roll::Roll::throw(
-            roll::Kind::Defend(stat),
-            combat::defence_pool(defence.base)
-                .with(defence.change)
-                .with(mods.defender_dice),
-            rng,
+        let attack_dice = Pool::new(strength).with(mods.attacker_dice).dice();
+        let defence_dice = combat::defence_pool(defence.base)
+            .with(defence.change)
+            .with(mods.defender_dice)
+            .dice();
+        let name = self.foe_name(Foe::Monster(token));
+        let victim_name = self.foe_name(Foe::Explorer(victim));
+        let roller = self
+            .monster_player(token)
+            .unwrap_or_else(|| self.villain_roller());
+        let prompt = format!(
+            "{name} attacks {victim_name} with {}: {attack_dice} dice against {defence_dice}",
+            stat.name()
         );
-        attacker_roll.add(mods.attacker_total);
-        defence_roll.add(mods.defender_total);
+        self.await_roll(
+            DueRoll {
+                roller,
+                attack_dice,
+                defence_dice,
+                what: Due::Strike {
+                    token,
+                    victim,
+                    stat,
+                    attack,
+                    attacker_total: mods.attacker_total,
+                    defender_total: mods.defender_total,
+                },
+            },
+            &prompt,
+        );
+    }
+
+    /// A monster's strike has been rolled for: who wins, and what comes of it.
+    fn strike_rolled(
+        &mut self,
+        token: u32,
+        victim: usize,
+        attack: Attack,
+        attacker_roll: roll::Roll,
+        defence_roll: roll::Roll,
+        rng: &mut fastrand::Rng,
+    ) {
+        let stat = attack.stat;
         self.emit(Event::Fought {
             attacker: attacker_roll.faces().to_vec(),
             defender: defence_roll.faces().to_vec(),
@@ -1308,133 +1483,6 @@ impl Game {
         rooms
     }
 
-    /// The game moves one monster: it rolls, goes for the nearest of its opponents and
-    /// attacks one in its room.
-    pub(super) fn auto_monster(
-        &mut self,
-        token: u32,
-        moves: &mut HashMap<String, u32>,
-        rng: &mut fastrand::Rng,
-    ) {
-        let Some(index) = self.monster_index(token) else {
-            return;
-        };
-        if !self.monsters[index].monster.begin_turn() {
-            self.monsters[index].monster.end_turn();
-            return;
-        }
-        self.haunt_monster_turn(token, rng);
-        if self.monsters[index].monster.dead {
-            return;
-        }
-        // Held by an open Music Box where it starts, it does nothing this turn.
-        if self.monster_mesmerized(index, rng) {
-            self.monsters[index].monster.end_turn();
-            return;
-        }
-        let kind = self.monsters[index].kind.clone();
-        let speed = kind.stat(Stat::Speed).unwrap_or(0);
-        let steps = match kind.fixed_moves {
-            _ if kind.mover == Mover::Nobody => 0,
-            Some(steps) => steps,
-            None if kind.group_moves => {
-                let group = kind.def.clone().unwrap_or_else(|| kind.name.clone());
-                match moves.get(&group).copied() {
-                    Some(steps) => steps,
-                    None => {
-                        let label = self.foe_name(Foe::Monster(token));
-                        let steps = self.shown_moves(&label, speed, rng);
-                        moves.insert(group, steps);
-                        steps
-                    }
-                }
-            }
-            None => {
-                let label = self.foe_name(Foe::Monster(token));
-                self.shown_moves(&label, speed, rng)
-            }
-        };
-        let steps = self.haunt_monster_steps(token, steps);
-        let mut held = false;
-        let mut left = steps;
-        let mut moved = false;
-        if steps > 0 && self.haunt_passage(token, steps) {
-            let mut targets = self
-                .haunt_monster_targets(token)
-                .unwrap_or_else(|| self.explorer_rooms());
-            targets.retain(|&to| self.may_enter(None, to));
-            if let Some(to) = rng.choice(targets) {
-                self.monsters[index].at = to;
-                left = 0;
-                self.haunt_monster_moved(token, rng);
-                held = self.monster_mesmerized(index, rng);
-            }
-        }
-        while left > 0 {
-            // What happened on the way may have stopped it for good.
-            if self.monsters[index].kind.mover == Mover::Nobody {
-                break;
-            }
-            let at = self.monsters[index].at;
-            // Heroes slow a monster leaving a room as it slows them, but it can always
-            // move one.
-            let cost = self.monster_step_cost(index);
-            if moved && cost > left {
-                break;
-            }
-            let targets = self
-                .haunt_monster_targets(token)
-                .unwrap_or_else(|| self.explorer_rooms());
-            // One that explores opens a new room when nothing beside it is wanted.
-            let found = (kind.explores
-                && !self
-                    .rooms_beside(at, false)
-                    .iter()
-                    .any(|room| targets.contains(room)))
-            .then(|| rng.choice(self.monster_openings(at)))
-            .flatten()
-            .and_then(|pos| self.monster_discovers(at, pos, rng));
-            // There is nowhere closer to go from a room it is after.
-            let Some(to) = found.or_else(|| self.monster_step(at, &targets, kind.passes_walls))
-            else {
-                break;
-            };
-            if (self.is_closed(to) && !kind.passes_walls)
-                || !self.may_enter(None, to)
-                || self.haunt_monster_blocked(token, at, to)
-            {
-                break;
-            }
-            self.monsters[index].at = to;
-            left = left.saturating_sub(cost);
-            moved = true;
-            self.haunt_monster_moved(token, rng);
-            // Or held by one where it comes in, so that it goes no further.
-            if self.monsters[index].monster.dead || self.monster_mesmerized(index, rng) {
-                held = true;
-                break;
-            }
-        }
-        let at = self.monsters[index].at;
-        // With more than one to go for, it takes one at random.
-        let mut victims = self.victims_in(at);
-        victims.retain(|&victim| self.may_be_attacked_by_monster(token, victim));
-        let victim = rng.choice(victims);
-        if !held
-            && self.monsters[index].kind.attacks
-            && !self.haunt_monster_strike(token, rng)
-            && let Some(victim) = victim
-        {
-            self.monster_attacks(token, victim, rng);
-        }
-        // The fight may have been the end of it, or of others before it in the list.
-        let Some(index) = self.monster_index(token) else {
-            return;
-        };
-        self.monster_picks_up(index);
-        self.monsters[index].monster.end_turn();
-    }
-
     /// The empty places a door of the room opens onto.
     pub(super) fn monster_openings(&self, (area, pos): (Area, Pos)) -> Vec<Pos> {
         let Some(board) = self.house.board(area) else {
@@ -1506,20 +1554,6 @@ impl Game {
         self.villains.new_round();
         self.emit(Event::MonstersChanged);
         self.bury();
-    }
-
-    /// The monsters' turn, when the game moves them all.
-    pub(super) fn monsters_take_turns(&mut self, rng: &mut fastrand::Rng) {
-        let mut moves: HashMap<String, u32> = HashMap::new();
-        let tokens: Vec<u32> = self
-            .monsters
-            .iter()
-            .map(|each| each.monster.token)
-            .collect();
-        for token in tokens {
-            self.auto_monster(token, &mut moves, rng);
-        }
-        self.end_monster_turn();
     }
 
     /// Whether the monsters are against this explorer: the traitor controls them, so
@@ -1612,7 +1646,7 @@ impl Game {
     }
 
     /// Where the living explorers are.
-    fn explorer_rooms(&self) -> Vec<(Area, Pos)> {
+    pub(super) fn explorer_rooms(&self) -> Vec<(Area, Pos)> {
         (0..self.party.len())
             .filter(|&index| self.is_monsters_opponent(index))
             .filter_map(|index| self.room_of(index))

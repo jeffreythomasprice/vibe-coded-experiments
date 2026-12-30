@@ -336,6 +336,8 @@ enum Purpose {
     },
     /// A total to write down.
     Store,
+    /// Dice of damage, which are what is dealt.
+    Damage { kind: DamageKind },
 }
 
 /// The state of `roll_each_trait`.
@@ -424,6 +426,9 @@ pub struct Resolution {
     result_bonus: u32,
     /// The number the dice are to show, written down or called.
     forced: Option<u32>,
+    /// The number the attacker's dice are to show, when a defence is rolled.
+    #[serde(default)]
+    forced_attack: Option<u32>,
     /// The dice last thrown, and how many throws there have been.
     thrown: (u32, Vec<u8>),
     /// The held item being used.
@@ -481,6 +486,7 @@ impl Resolution {
             dice_bonus: 0,
             result_bonus: 0,
             forced: None,
+            forced_attack: None,
             thrown: (0, Vec::new()),
             using: None,
             notes: Vec::new(),
@@ -749,6 +755,9 @@ impl Resolution {
     /// What kinds of roll the present one is.
     fn kinds(&self) -> Vec<RollKind> {
         let mut kinds = Vec::new();
+        if matches!(self.purpose, Purpose::Damage { .. }) {
+            return kinds;
+        }
         if self.stat.is_some() {
             kinds.push(RollKind::Trait);
         }
@@ -809,6 +818,7 @@ impl Resolution {
         self.dice_bonus = 0;
         self.result_bonus = 0;
         self.forced = None;
+        self.forced_attack = None;
         self.base_dice = base;
         self.reoffer(table);
     }
@@ -849,10 +859,20 @@ impl Resolution {
 
     fn throw(&mut self, count: u32, rng: &mut fastrand::Rng) {
         let faces = match self.forced.take() {
-            Some(total) => faces_for(total.min(2 * count)),
+            Some(total) => dice::forced(count, total),
             None => dice::roll(count, rng),
         };
         self.set_faces(faces);
+    }
+
+    /// Makes the roll that is waited for come to these totals instead of being thrown: the
+    /// first is the number the dice show, and the second, for a defence, the attacker's.
+    /// Nothing happens unless a roll is waited for.
+    pub fn force(&mut self, totals: &[u32]) {
+        if matches!(self.step, Step::Roll { .. }) {
+            self.forced = totals.first().copied();
+            self.forced_attack = totals.get(1).copied();
+        }
     }
 
     fn set_faces(&mut self, faces: Vec<u8>) {
@@ -1194,7 +1214,10 @@ impl Resolution {
                 }
             }
             Purpose::Defend { strength, stat } => {
-                let attack = dice::roll(strength, rng);
+                let attack = match self.forced_attack.take() {
+                    Some(total) => dice::forced(strength, total),
+                    None => dice::roll(strength, rng),
+                };
                 let attack_total = dice::total(&attack);
                 self.notes
                     .push(format!("Attack rolled {attack_total}; you rolled {total}"));
@@ -1215,6 +1238,15 @@ impl Resolution {
                 self.notes
                     .push(format!("Rolled {total} against {omens} omens"));
                 self.push_effects(member, effects);
+            }
+            Purpose::Damage { kind } => {
+                self.notes.push(format!("Rolled {total} of damage"));
+                let effect = Effect::Damage {
+                    kind,
+                    amount: Some(total),
+                    dice: None,
+                };
+                self.push_effects(member, vec![effect]);
             }
             Purpose::Store => {
                 if let Some(holder) = table.holder(member) {
@@ -1479,10 +1511,24 @@ impl Resolution {
                 }
             }
             Effect::Damage { kind, amount, dice } => {
-                let amount = amount.unwrap_or_else(|| {
-                    self.thrown = (self.thrown.0 + 1, dice::roll(dice.unwrap_or(0), rng));
-                    dice::total(&self.thrown.1)
-                });
+                let amount = match amount {
+                    Some(amount) => amount,
+                    // Dice of damage are rolled, on a roll of their own.
+                    None if dice.unwrap_or(0) > 0 => {
+                        self.stat = None;
+                        self.purpose = Purpose::Damage { kind };
+                        self.dice_bonus = 0;
+                        self.result_bonus = 0;
+                        self.forced = None;
+                        self.forced_attack = None;
+                        self.step = Step::Roll {
+                            stat: None,
+                            dice: dice.unwrap_or(0),
+                        };
+                        return true;
+                    }
+                    None => 0,
+                };
                 if amount > 0 {
                     return self.deal(kind, amount, table, true);
                 }

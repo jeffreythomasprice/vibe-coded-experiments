@@ -31,7 +31,7 @@ enum After {
     Offer(usize, Room),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Dracula {
     /// Where each Vampire monster was last, to turn it back to.
     last: HashMap<u32, Room>,

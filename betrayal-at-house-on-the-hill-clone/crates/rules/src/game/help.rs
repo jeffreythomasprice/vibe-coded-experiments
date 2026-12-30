@@ -1,10 +1,9 @@
 //! Explorers helping or hindering each other's acts: freeing someone from what holds them,
 //! and what a condition stops its holder doing.
 
-use data::{Prevents, RollKind};
+use data::Prevents;
 
-use super::{Event, Game};
-use crate::roll::{Kind, Pool, Roll};
+use super::Game;
 
 /// The key under which a task roll is written down for the turn: "you may only attempt
 /// one task roll a turn, even when different traits could do it".
@@ -65,29 +64,35 @@ impl Game {
             return;
         };
         self.attempts.attempt(TASK);
-        let pool = self.explorer_pool(self.active, freeing.check, 0, RollKind::Trait);
-        let roll = Roll::throw(
-            Kind::Trait(freeing.check),
-            Pool::new(pool.base).with(pool.change),
-            rng,
-        );
         let helper = self.party[self.active].name.clone();
         let held = self.party[victim].name.clone();
-        self.emit(Event::Fought {
-            attacker: roll.faces().to_vec(),
-            defender: Vec::new(),
-            attacker_name: helper.clone(),
-            defender_name: held.clone(),
-        });
-        let freed = roll.total() >= freeing.at_least;
-        self.emit(Event::Notice(format!(
-            "{helper} tries to free {held} with {}: {} against {}. {}",
+        let card = super::RollCard::new(
+            format!("{}free:{victim}:{condition}", super::ENGINE),
+            self.active,
+            format!("Free {held}"),
+            super::RollDice::Trait(freeing.check, 0),
+        )
+        .text(format!(
+            "{helper} tries to free {held} with {}. {}+ frees them.",
             freeing.check.name(),
-            roll.total(),
-            freeing.at_least,
-            if freed { "Freed!" } else { "Still held." }
-        )));
-        if freed && let Some(member) = self.party.get_mut(victim) {
+            freeing.at_least
+        ))
+        .pass(freeing.at_least, "Freed!", "Still held.");
+        self.roll_card(card);
+        self.advance(rng);
+    }
+
+    /// The roll to free someone has come out: a success lets them go.
+    pub(super) fn freeing_rolled(&mut self, rest: &str, row: usize) {
+        let mut parts = rest.splitn(2, ':');
+        let victim = parts.next().and_then(|part| part.parse::<usize>().ok());
+        let condition = parts.next().and_then(|part| part.parse::<u32>().ok());
+        let (Some(victim), Some(condition)) = (victim, condition) else {
+            return;
+        };
+        if row == 0
+            && let Some(member) = self.party.get_mut(victim)
+        {
             member.conditions.retain(|each| each.id != condition);
             self.refresh_reach();
         }

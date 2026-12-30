@@ -41,6 +41,8 @@ pub(crate) enum Action {
     Haunt(usize),
     /// Look at one's own secret tokens.
     Tokens,
+    /// Cheat: a fight's roll comes to this total for the attacker (`true`) or the defender.
+    Force(bool, u32),
 }
 
 const ROW: f32 = 22.0;
@@ -84,6 +86,19 @@ impl Map {
                     .enumerate()
                     .map(|(i, label)| (Action::Choose(i), label.clone())),
             );
+            if let (true, Some((attack, defence))) =
+                (self.game.cheats().enabled, self.game.due_dice())
+            {
+                for (attacker, dice) in [(true, attack), (false, defence)] {
+                    let side = if attacker { "Attacker" } else { "Defender" };
+                    // Every total the dice can come to; a roll is forced one side at a time.
+                    wanted.extend(
+                        (0..=2 * dice).map(|total| {
+                            (Action::Force(attacker, total), format!("{side} {total}"))
+                        }),
+                    );
+                }
+            }
         } else if self.giving.is_some() {
             wanted.extend(
                 self.game
@@ -186,6 +201,15 @@ impl Map {
                 }
             }
             Action::Tokens => self.look_at_tokens(),
+            Action::Force(attacker, total) => {
+                let left = protocol::UNFORCED;
+                let totals = if attacker {
+                    vec![total, left]
+                } else {
+                    vec![left, total]
+                };
+                self.send(Command::Cheat(protocol::Cheat::RollAs { totals }));
+            }
         }
         self.apply_events();
     }

@@ -8,6 +8,19 @@ pub fn roll(count: u32, rng: &mut fastrand::Rng) -> Vec<u8> {
     (0..count).map(|_| rng.u8(0..=MOST)).collect()
 }
 
+/// `count` dice that add up to `total`, or to the most they can make if that is less: as
+/// many 2s as fit, then a 1 if there is one over, then 0s.
+pub fn forced(count: u32, total: u32) -> Vec<u8> {
+    let mut left = total.min(u32::from(MOST) * count);
+    (0..count)
+        .map(|_| {
+            let face = left.min(u32::from(MOST));
+            left -= face;
+            face as u8
+        })
+        .collect()
+}
+
 pub fn total(faces: &[u8]) -> u32 {
     faces.iter().map(|&face| u32::from(face)).sum()
 }

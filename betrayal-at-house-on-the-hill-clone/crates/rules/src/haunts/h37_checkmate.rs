@@ -25,7 +25,7 @@ const REDO: &str = "checkmate:redo:";
 const HERO: &str = "checkmate:hero:";
 const SEAL_ROLL: &str = "checkmate:seal";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Checkmate {
     /// The heroes the traitor may put Death with.
     seats: Vec<usize>,

@@ -17,7 +17,7 @@ const FLING: &str = "frankenstein:throw";
 const DODGE: &str = "frankenstein:dodge";
 const SHOVE: &str = "frankenstein:push";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Frankenstein {
     /// The laboratory being put in the house.
     lab: &'static str,

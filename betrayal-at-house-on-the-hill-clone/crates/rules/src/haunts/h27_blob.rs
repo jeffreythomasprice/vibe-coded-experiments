@@ -31,7 +31,7 @@ const SOURCES: [&str; 12] = [
     "wine_cellar",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Blob {
     start: Option<Room>,
     grown: bool,

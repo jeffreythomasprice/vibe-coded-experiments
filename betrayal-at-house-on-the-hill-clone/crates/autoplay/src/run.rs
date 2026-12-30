@@ -536,6 +536,14 @@ fn add_to_haunt(
     Ok(())
 }
 
+/// How the game ends if what the server wrote down of it, played again, does not make the
+/// same game.
+fn journal_ending(play: &Play) -> Option<Ending> {
+    play.verify_journal()
+        .err()
+        .map(|reason| Ending::Panicked(format!("the journal does not replay: {reason}")))
+}
+
 fn run(
     data: &GameData,
     scenario: &Scenario,
@@ -560,7 +568,7 @@ fn run(
             continue;
         }
         if moves >= limit {
-            return Ok(Ending::MoveLimit);
+            return Ok(journal_ending(&play).unwrap_or(Ending::MoveLimit));
         }
         moves += 1;
         let line = act(&mut play);
@@ -576,6 +584,9 @@ fn run(
     }
     if !begun {
         record.take_start(&play.client);
+    }
+    if let Some(ending) = journal_ending(&play) {
+        return Ok(ending);
     }
     Ok(match play.client.outcome() {
         Some(outcome) => Ending::Won {

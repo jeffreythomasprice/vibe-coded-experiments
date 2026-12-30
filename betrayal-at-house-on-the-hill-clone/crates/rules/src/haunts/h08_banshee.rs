@@ -20,6 +20,7 @@ const BELOW: &str = "below_collapsed_room_token";
 const SIDES: [Side; 4] = [Side::North, Side::East, Side::South, Side::West];
 
 /// The Banshee part of the way through its move.
+#[derive(Clone)]
 struct Walk {
     token: u32,
     left: u32,
@@ -31,7 +32,7 @@ struct Walk {
     wailed: Vec<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Banshee {
     walk: Option<Walk>,
 }

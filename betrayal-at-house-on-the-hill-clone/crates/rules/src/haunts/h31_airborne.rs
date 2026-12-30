@@ -27,7 +27,7 @@ const EXITS: [&str; 5] = [
     "collapsed_room",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Airborne {
     /// Parachutes not yet found.
     hidden: usize,

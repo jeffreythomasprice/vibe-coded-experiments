@@ -40,12 +40,14 @@ impl Map {
             lines.push(LogLine {
                 header: true,
                 text: text.to_owned(),
+                ..LogLine::default()
             });
         };
         let say = |lines: &mut Vec<LogLine>, text: String| {
             lines.push(LogLine {
                 header: false,
                 text,
+                ..LogLine::default()
             });
         };
         let game = &self.game;
@@ -189,7 +191,7 @@ impl Map {
         };
         match layout.control_at(at) {
             Some(LogControl::Close) => self.info = None,
-            Some(LogControl::Filter) => {}
+            Some(_) => {}
             None if !layout.covers(at) => self.info = None,
             None => {}
         }

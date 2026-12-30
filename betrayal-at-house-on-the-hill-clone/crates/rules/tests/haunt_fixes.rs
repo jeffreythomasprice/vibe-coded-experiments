@@ -11,6 +11,11 @@ fn put_cards_away(t: &mut Table) {
     for _ in 0..60 {
         let (game, rng) = (&mut t.game, &mut t.rng);
         let Some(card) = &game.card else {
+            // The dice of a fight or strike wait for their Roll button.
+            if game.due_roller().is_some() {
+                game.attack_choose(0, rng);
+                continue;
+            }
             return;
         };
         match card.resolution.step().clone() {
@@ -26,6 +31,24 @@ fn put_cards_away(t: &mut Table) {
 fn pass(t: &mut Table, member: usize) {
     t.game.active = member;
     t.game.end_turn(&mut t.rng);
+}
+
+/// Plays on until the monsters are being moved, and the game's own have rolled and moved,
+/// so that a player's are the next thing asked about.
+fn to_monsters_asked(t: &mut Table) {
+    to_monsters(t);
+    for _ in 0..60 {
+        if t.game.asking().is_some() || !t.game.moving_monsters() {
+            return;
+        }
+        if t.game.due_roller().is_some() {
+            t.game.attack_choose(0, &mut t.rng);
+        } else if t.game.card.is_some() {
+            put_cards_away(t);
+        } else {
+            t.game.advance(&mut t.rng);
+        }
+    }
 }
 
 /// Plays on until the monsters are being moved.
@@ -222,7 +245,7 @@ fn a_dead_player_moves_their_twin() -> TestResult {
     t.game.manual_monsters = true;
     t.game.kill(2);
     t.clear();
-    to_monsters(&mut t);
+    to_monsters_asked(&mut t);
     assert_eq!(t.game.asking().map(|ask| ask.chooser), Some(2));
     Ok(())
 }

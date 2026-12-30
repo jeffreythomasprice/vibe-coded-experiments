@@ -18,7 +18,7 @@ const WEB_SPIDER: &str = "web_spider:";
 /// The turn on which the eggs hatch.
 const HATCH: i64 = 9;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Web {
     trapped: usize,
 }

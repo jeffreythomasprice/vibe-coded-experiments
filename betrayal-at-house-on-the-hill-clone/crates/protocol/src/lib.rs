@@ -115,6 +115,50 @@ pub enum Command {
         area: Area,
         pos: Pos,
     },
+    /// The debug cheats: refused unless they are turned on, which `Cheat::Enable` does.
+    Cheat(Cheat),
+}
+
+/// In a cheat's totals, a place left to the dice.
+pub const UNFORCED: u32 = u32::MAX;
+
+/// What the debug cheats let a player do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cheat {
+    /// Turns the cheats on or off.
+    Enable(bool),
+    /// Rolls the dice that wait so that they come to these totals: the first is the number
+    /// shown by the dice (the attacker's, in a fight), the second the defender's;
+    /// `u32::MAX` leaves one to the dice.
+    RollAs { totals: Vec<u32> },
+    /// Takes play back to the last point on the timeline.
+    Undo,
+    /// Goes forward again, if play was taken back.
+    Redo,
+    /// Goes to a point on the timeline: the places count from the oldest, those taken back
+    /// from coming after the ones before now.
+    Rewind { to: usize },
+}
+
+/// One point play can be taken back, or forward, to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    /// How many entries the event log had at that point.
+    pub log_len: usize,
+    /// The turn it was in, counting from 1.
+    pub turn: u32,
+    /// What was about to happen, as anyone at the table may be told.
+    pub label: String,
+}
+
+/// Whether the cheats are on, and where play can be taken back to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheatState {
+    pub enabled: bool,
+    /// Points before now, oldest first.
+    pub past: Vec<Mark>,
+    /// Points play was taken back from, the next to go forward to first.
+    pub future: Vec<Mark>,
 }
 
 /// What the server tells a client.
@@ -128,6 +172,14 @@ pub enum ServerMessage {
     Events(Vec<rules::game::Event>),
     /// A command was refused, and why.
     Rejected { reason: String },
+    /// The cheats were turned on or off, or the timeline changed.
+    Cheats(CheatState),
+    /// Play was taken back or forward: this is the whole event log as it now stands.
+    Rewound {
+        log: Vec<rules::game::LogEntry>,
+        /// Where play now stands, in words.
+        to: String,
+    },
 }
 
 /// A client's way to a server. Sending never fails on the spot: whatever the server makes of

@@ -222,6 +222,7 @@ impl Map {
             dice: Vec::new(),
             review: true,
             waiting: None,
+            cheats: false,
         };
         let layout = match resolution {
             Some(resolution) => {

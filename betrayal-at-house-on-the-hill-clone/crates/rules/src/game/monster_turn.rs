@@ -43,6 +43,20 @@ pub struct MonsterPhase {
     found: Option<FoundRoom>,
     /// What to go on with once the roll card that was up is put away.
     resume: Option<Resume>,
+    /// The game moves the rest: its player pressed "Move the rest for me".
+    #[serde(default)]
+    automatic: bool,
+}
+
+impl MonsterPhase {
+    /// The phase as text, the same for the same phase: what is kept in a map is sorted.
+    pub(super) fn describe(&self) -> String {
+        let mut rolls: Vec<_> = self.rolls.iter().collect();
+        rolls.sort();
+        let mut plain = self.clone();
+        plain.rolls.clear();
+        format!("{plain:?} {rolls:?}")
+    }
 }
 
 /// Where a monster's turn goes on once a roll made for it has been put away.
@@ -57,6 +71,8 @@ enum Resume {
         held: bool,
         arrived: bool,
     },
+    /// The strike that was rolled for is dealt with: the monster's turn is over.
+    Finish,
 }
 
 /// A room drawn for a monster whose player has yet to turn it.
@@ -105,7 +121,7 @@ impl Game {
     }
 
     /// Who moves this monster by hand, if anyone does.
-    fn monster_player(&self, token: u32) -> Option<usize> {
+    pub(super) fn monster_player(&self, token: u32) -> Option<usize> {
         if !self.manual_monsters {
             return None;
         }
@@ -120,39 +136,36 @@ impl Game {
         haunt.traitor.filter(|_| by_traitor && !haunt.hidden)
     }
 
-    /// Starts the monsters' turn by hand, if someone is to move them: those the game moves go
-    /// first. `seat` takes the next turn once all are done. `false` if the game should move
-    /// them all.
+    /// Starts the monsters' turn: those the game moves go first, and then those a player
+    /// moves, each rolling for itself on a card. `seat` takes the next turn once all are
+    /// done. `false` if there are no monsters to move.
     pub(super) fn start_monster_phase(&mut self, seat: usize, rng: &mut fastrand::Rng) -> bool {
-        let by_hand: VecDeque<u32> = self
+        let living: Vec<u32> = self
             .monsters
             .iter()
             .filter(|each| !each.monster.dead)
             .map(|each| each.monster.token)
-            .filter(|&token| self.monster_player(token).is_some())
             .collect();
-        if by_hand.is_empty() {
+        if living.is_empty() {
             return false;
         }
-        let tokens: Vec<u32> = self
-            .monsters
-            .iter()
-            .map(|each| each.monster.token)
-            .collect();
-        let mut rolls = HashMap::new();
-        for token in tokens {
-            if !by_hand.contains(&token) {
-                self.auto_monster(token, &mut rolls, rng);
-            }
-        }
+        let (by_hand, by_game): (Vec<u32>, Vec<u32>) = living
+            .into_iter()
+            .partition(|&token| self.monster_player(token).is_some());
         self.phase = Some(MonsterPhase {
-            queue: by_hand,
-            rolls,
+            queue: by_game.into_iter().chain(by_hand).collect(),
             seat,
             ..MonsterPhase::default()
         });
         self.next_monster(rng);
         true
+    }
+
+    /// Whether the game moves this monster: nobody is to move it, or its player has asked
+    /// for the rest to be moved for them.
+    fn monster_is_auto(&self, token: u32) -> bool {
+        self.phase.as_ref().is_some_and(|phase| phase.automatic)
+            || self.monster_player(token).is_none()
     }
 
     /// Takes up the next monster that can move, or ends the monsters' turn.
@@ -181,7 +194,7 @@ impl Game {
             if self.mesmerize_card(index, token, false) {
                 return;
             }
-            self.monster_sets_off(token);
+            self.monster_sets_off(token, rng);
             return;
         }
         let seat = self.phase.take().map_or(self.active, |phase| phase.seat);
@@ -218,11 +231,15 @@ impl Game {
 
     /// The monster is to move: it rolls its Speed, or has the moves it was given, or those
     /// its kind rolled already.
-    fn monster_sets_off(&mut self, token: u32) {
+    fn monster_sets_off(&mut self, token: u32, rng: &mut fastrand::Rng) {
         let Some(index) = self.monster_index(token) else {
             return;
         };
         let kind = self.monsters[index].kind.clone();
+        if kind.mover == Mover::Nobody {
+            self.monster_ready(token, 0, rng);
+            return;
+        }
         let group = kind.def.clone().unwrap_or_else(|| kind.name.clone());
         let cached = self
             .phase
@@ -234,7 +251,7 @@ impl Game {
             None => None,
         };
         if let Some(steps) = known {
-            self.monster_ready(token, steps);
+            self.monster_ready(token, steps, rng);
             return;
         }
         let roller = self
@@ -259,7 +276,7 @@ impl Game {
 
     /// The monster has its moves: the haunt may change them, and its player is asked what
     /// it does.
-    fn monster_ready(&mut self, token: u32, left: u32) {
+    fn monster_ready(&mut self, token: u32, left: u32, rng: &mut fastrand::Rng) {
         let left = self.haunt_monster_steps(token, left);
         let Some(phase) = &mut self.phase else {
             return;
@@ -273,7 +290,7 @@ impl Game {
         if let Some(phase) = &mut self.phase {
             phase.passage = passage;
         }
-        self.ask_monster();
+        self.ask_monster(rng);
     }
 
     /// A roll for a monster's turn came out: what comes of it waits until its card is put
@@ -318,7 +335,7 @@ impl Game {
                 if let (Some(group), Some(phase)) = (group, &mut self.phase) {
                     phase.rolls.insert(group, moves);
                 }
-                self.monster_ready(token, moves);
+                self.monster_ready(token, moves, rng);
             }
             Resume::Held {
                 token,
@@ -326,23 +343,28 @@ impl Game {
                 arrived,
             } => match (held, arrived) {
                 (true, true) => self.finish_monster(rng),
-                (false, true) => self.ask_monster(),
+                (false, true) => self.ask_monster(rng),
                 (true, false) => {
                     if let Some(index) = self.monster_index(token) {
                         self.monsters[index].monster.end_turn();
                     }
                     self.next_monster(rng);
                 }
-                (false, false) => self.monster_sets_off(token),
+                (false, false) => self.monster_sets_off(token, rng),
             },
+            Resume::Finish => self.finish_monster(rng),
         }
     }
 
     /// Asks what the current monster does next.
-    fn ask_monster(&mut self) {
+    fn ask_monster(&mut self, rng: &mut fastrand::Rng) {
         let Some((token, left)) = self.current_monster() else {
             return;
         };
+        if self.monster_is_auto(token) {
+            self.auto_walk(token, rng);
+            return;
+        }
         let Some(chooser) = self.monster_player(token) else {
             return;
         };
@@ -518,8 +540,7 @@ impl Game {
         let current = self.phase.as_ref().and_then(|phase| phase.current);
         match (button, current) {
             (Some(Button::Attack(victim)), Some(token)) => {
-                self.monster_attacks(token, victim, rng);
-                self.finish_monster(rng);
+                self.strike_then_finish(token, victim, rng);
             }
             (Some(Button::Done), _) => self.finish_monster(rng),
             (Some(Button::Haunt(place)), Some(token)) => {
@@ -530,26 +551,19 @@ impl Game {
                 if let Some(id) = id {
                     self.haunt_monster_option(token, &id, rng);
                 }
-                self.finish_monster(rng);
+                self.finish_or_wait(rng);
             }
             (Some(Button::Ride), Some(token)) => {
                 self.monster_rolls_elevator(token, ask.chooser);
-                self.ask_monster();
+                self.ask_monster(rng);
             }
             (Some(Button::Auto), Some(token)) => {
-                let Some(phase) = &mut self.phase else {
-                    return true;
-                };
-                let mut rest = std::mem::take(&mut phase.queue);
-                let mut rolls = std::mem::take(&mut phase.rolls);
-                rest.push_front(token);
-                phase.current = None;
-                for token in rest {
-                    self.auto_monster(token, &mut rolls, rng);
+                if let Some(phase) = &mut self.phase {
+                    phase.automatic = true;
                 }
-                self.next_monster(rng);
+                self.auto_walk(token, rng);
             }
-            _ => self.ask_monster(),
+            _ => self.ask_monster(rng),
         }
         true
     }
@@ -589,7 +603,7 @@ impl Game {
             .is_some_and(|phase| !phase.riding.is_empty())
         {
             self.monster_moves_elevator(index, to, rng);
-            self.ask_monster();
+            self.ask_monster(rng);
             return true;
         }
         let cost = self.monster_step_cost(index);
@@ -750,10 +764,127 @@ impl Game {
         }
         self.emit(super::Event::MonstersChanged);
         self.haunt_monster_moved(token, rng);
-        if self.monsters[index].kind.mover == Mover::Nobody {
+        if self.monsters[index].monster.dead {
             self.finish_monster(rng);
+        } else if self.monsters[index].kind.mover == Mover::Nobody {
+            if self.monster_is_auto(token) {
+                self.auto_strike(token, rng);
+            } else {
+                self.finish_monster(rng);
+            }
         } else if !self.mesmerize_card(index, token, true) {
-            self.ask_monster();
+            self.ask_monster(rng);
+        }
+    }
+
+    /// The game moves the monster on, a room at a time, towards its opponents, and then it
+    /// strikes one in its room. A roll on the way (the Music Box) is put to the player, and
+    /// the walk goes on once it is rolled.
+    fn auto_walk(&mut self, token: u32, rng: &mut fastrand::Rng) {
+        let Some(index) = self.monster_index(token) else {
+            self.finish_monster(rng);
+            return;
+        };
+        let Some((left, moved, passage)) = self
+            .phase
+            .as_ref()
+            .map(|phase| (phase.left, phase.moved, phase.passage))
+        else {
+            return;
+        };
+        let kind = self.monsters[index].kind.clone();
+        // A passage takes it to the room of an opponent at once.
+        if passage {
+            let mut targets = self
+                .haunt_monster_targets(token)
+                .unwrap_or_else(|| self.explorer_rooms());
+            targets.retain(|&to| self.may_enter(None, to));
+            if let Some(to) = rng.choice(targets) {
+                self.monsters[index].at = to;
+                self.monster_arrived(index, token, 0, rng);
+                return;
+            }
+            if let Some(phase) = &mut self.phase {
+                phase.passage = false;
+            }
+        }
+        // What happened on the way may have stopped it for good.
+        if left == 0 || kind.mover == Mover::Nobody {
+            self.auto_strike(token, rng);
+            return;
+        }
+        let at = self.monsters[index].at;
+        // Heroes slow a monster leaving a room as it slows them, but it can always move one.
+        let cost = self.monster_step_cost(index);
+        if moved && cost > left {
+            self.auto_strike(token, rng);
+            return;
+        }
+        let targets = self
+            .haunt_monster_targets(token)
+            .unwrap_or_else(|| self.explorer_rooms());
+        // One that explores opens a new room when nothing beside it is wanted.
+        let found = (kind.explores
+            && !self
+                .rooms_beside(at, false)
+                .iter()
+                .any(|room| targets.contains(room)))
+        .then(|| rng.choice(self.monster_openings(at)))
+        .flatten()
+        .and_then(|pos| self.monster_discovers(at, pos, rng));
+        // There is nowhere closer to go from a room it is after.
+        let Some(to) = found.or_else(|| self.monster_step(at, &targets, kind.passes_walls)) else {
+            self.auto_strike(token, rng);
+            return;
+        };
+        if (self.is_closed(to) && !kind.passes_walls)
+            || !self.may_enter(None, to)
+            || self.haunt_monster_blocked(token, at, to)
+        {
+            self.auto_strike(token, rng);
+            return;
+        }
+        self.monsters[index].at = to;
+        self.monster_arrived(index, token, cost, rng);
+    }
+
+    /// The game's monster is done moving: it strikes one of those in its room, if it can.
+    fn auto_strike(&mut self, token: u32, rng: &mut fastrand::Rng) {
+        let Some(index) = self.monster_index(token) else {
+            self.finish_monster(rng);
+            return;
+        };
+        let at = self.monsters[index].at;
+        // With more than one to go for, it takes one at random.
+        let mut victims = self.victims_in(at);
+        victims.retain(|&victim| self.may_be_attacked_by_monster(token, victim));
+        let victim = rng.choice(victims);
+        if self.monsters[index].kind.attacks
+            && !self.haunt_monster_strike(token, rng)
+            && let Some(victim) = victim
+        {
+            self.strike_then_finish(token, victim, rng);
+        } else {
+            self.finish_or_wait(rng);
+        }
+    }
+
+    /// The monster strikes: its dice are put to the player, and its turn is over once they
+    /// are rolled and what came of them is dealt with.
+    fn strike_then_finish(&mut self, token: u32, victim: usize, rng: &mut fastrand::Rng) {
+        self.monster_attacks(token, victim, rng);
+        self.finish_or_wait(rng);
+    }
+
+    /// The monster's turn is over, once any dice it has put to the player are rolled and
+    /// what came of them is dealt with.
+    fn finish_or_wait(&mut self, rng: &mut fastrand::Rng) {
+        if self.due.is_some() {
+            if let Some(phase) = &mut self.phase {
+                phase.resume = Some(Resume::Finish);
+            }
+        } else {
+            self.finish_monster(rng);
         }
     }
 

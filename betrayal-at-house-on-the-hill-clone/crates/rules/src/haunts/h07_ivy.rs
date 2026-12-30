@@ -29,7 +29,7 @@ const SPRAY: &str = "plant_spray";
 const ROOT: &str = "place_root";
 const USE: &str = "spray_creeper";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Ivy {
     creepers: Pairs,
     /// Creepers yet to take root.

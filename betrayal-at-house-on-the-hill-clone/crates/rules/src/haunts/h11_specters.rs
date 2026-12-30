@@ -10,7 +10,7 @@ use crate::haunt::Role;
 const WAITING: &str = "specter_token";
 const OPEN: &str = "open_window";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Specters {
     released: bool,
 }

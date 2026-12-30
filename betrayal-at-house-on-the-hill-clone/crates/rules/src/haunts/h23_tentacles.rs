@@ -37,7 +37,7 @@ const PLACE: &str = "arm_place";
 const HEAD: &str = "head_place";
 const ELEVATOR: &str = "mystic_elevator";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Tentacles {
     tentacles: Pairs,
     seen_head: bool,

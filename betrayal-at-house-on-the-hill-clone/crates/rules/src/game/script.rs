@@ -130,12 +130,30 @@ pub enum DefeatResult {
     Damage(u32),
 }
 
+/// Copying a script behind a `Box<dyn HauntScript>`: every script that is `Clone` has it,
+/// so that a game, with the state its haunt's code keeps, can be saved and brought back.
+pub trait ScriptClone {
+    fn clone_script(&self) -> Box<dyn HauntScript>;
+}
+
+impl<T: HauntScript + Clone + 'static> ScriptClone for T {
+    fn clone_script(&self) -> Box<dyn HauntScript> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn HauntScript> {
+    fn clone(&self) -> Self {
+        self.clone_script()
+    }
+}
+
 /// The hooks of a haunt. Each does nothing unless a haunt fills it in. They are called with
 /// the whole game, so that a haunt can change anything the rules can.
 ///
 /// While a hook runs the script is out of the game: what the hook does to the game does
 /// not call the hooks again.
-pub trait HauntScript {
+pub trait HauntScript: ScriptClone {
     /// The haunt begins, after roles are settled.
     fn setup(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
     /// A turn begins for the member, who has this role.

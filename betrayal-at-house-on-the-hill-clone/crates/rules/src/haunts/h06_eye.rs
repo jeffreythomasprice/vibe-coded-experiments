@@ -12,7 +12,7 @@ const IMMUNE: &str = "immune";
 const MIND: &str = "eye_mind:";
 const ALIEN: &str = "eye_alien:";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Eye {
     ship: Option<Room>,
 }

@@ -13,6 +13,7 @@ const WEAKENED: &str = "worm:weaken:";
 /// The lengths of body at which the house gives way.
 const GROWN: i64 = 16;
 
+#[derive(Clone)]
 struct Head {
     token: u32,
     at: Room,
@@ -20,7 +21,7 @@ struct Head {
     counter: &'static str,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Worm {
     heads: Vec<Head>,
 }

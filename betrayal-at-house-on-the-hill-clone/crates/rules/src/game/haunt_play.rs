@@ -45,6 +45,7 @@ pub struct Waiting {
 
 /// What a haunt in play keeps besides the roles in [`super::HauntState`] and the tokens in
 /// rooms (`Game::tokens`).
+#[derive(Clone)]
 pub struct HauntRuntime {
     /// What the haunt does, if it is written.
     pub def: Option<HauntDef>,
@@ -864,6 +865,7 @@ impl Game {
         self.moves_left = 0;
         self.walk = None;
         self.attacking = None;
+        self.due = None;
         self.asking = None;
         self.asks.clear();
         self.phase = None;

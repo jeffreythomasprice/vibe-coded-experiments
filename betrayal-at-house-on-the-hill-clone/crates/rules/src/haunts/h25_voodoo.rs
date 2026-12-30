@@ -68,7 +68,7 @@ impl Doll {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Voodoo {
     /// Each hero's doll, and the room it is hidden in.
     dolls: Vec<(usize, Doll, &'static str)>,

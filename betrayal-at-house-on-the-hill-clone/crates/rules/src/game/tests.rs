@@ -255,6 +255,43 @@ fn resolve_noting(rig: &mut Rig) -> Result<bool, Box<dyn std::error::Error>> {
     Err("the card never went away".into())
 }
 
+/// Presses Roll on the dice of a fight or strike that wait for it.
+fn press_roll(rig: &mut Rig) {
+    if rig.game.due.is_some() {
+        rig.game.attack_choose(0, &mut rig.rng);
+    }
+}
+
+/// The monsters' turn, with every roll that comes up pressed for and what comes of it put
+/// away, until their turn is over.
+fn monsters_move(rig: &mut Rig) -> TestResult {
+    let seat = rig.game.active;
+    if !rig.game.start_monster_phase(seat, &mut rig.rng) {
+        rig.game.end_monster_turn();
+        return Ok(());
+    }
+    rig.game.advance(&mut rig.rng);
+    play_monsters(rig)
+}
+
+/// Goes on with the monsters' turn that is under way, as `monsters_move`.
+fn play_monsters(rig: &mut Rig) -> TestResult {
+    for _ in 0..400 {
+        if let Some(attacking) = &rig.game.attacking {
+            // The roll, or "keep the roll" when an aid is offered.
+            let last = attacking.choices.len().saturating_sub(1);
+            rig.game.attack_choose(last, &mut rig.rng);
+        } else if rig.game.card.is_some() {
+            resolve(rig)?;
+        } else if rig.game.phase.is_none() {
+            return Ok(());
+        } else {
+            rig.game.advance(&mut rig.rng);
+        }
+    }
+    Err("the monsters' turn never ended".into())
+}
+
 /// Ends the turn of whoever has it.
 fn end_turn(rig: &mut Rig) {
     rig.game.end_turn(&mut rig.rng);
@@ -1874,7 +1911,9 @@ fn an_attack_rolls_both_sides_once_a_turn_and_stuns_a_monster() -> TestResult {
         .position(|label| label.starts_with("Ghoul"))
         .ok_or("no ghoul")?;
     rig.game.attack_choose(place, &mut rig.rng);
-    // No weapon to choose and one stat the monster has: the attack is made.
+    // No weapon to choose and one stat the monster has: the dice wait to be rolled.
+    assert!(rig.game.due.is_some());
+    press_roll(&mut rig);
     let events = rig.game.take_events();
     let (attack, _) = events
         .iter()
@@ -1929,6 +1968,7 @@ fn a_strong_attacker_deals_damage_as_a_card_that_asks_how_to_split_it() -> TestR
                 .ok_or("no might")?;
             rig.game.attack_choose(might, &mut rig.rng);
         }
+        press_roll(&mut rig);
         // A steal prompt may come up for a physical win of 2+.
         if let Some(attacking) = rig.game.attacking.clone() {
             let damage = attacking
@@ -1975,6 +2015,7 @@ fn a_winner_of_2_or_more_physical_may_steal_a_tradable_item_instead() -> TestRes
                 .ok_or("no might")?;
             rig.game.attack_choose(might, &mut rig.rng);
         }
+        press_roll(&mut rig);
         if let Some(attacking) = rig.game.attacking.clone()
             && let Some(take) = attacking.labels.iter().position(|l| l.starts_with("Take"))
         {
@@ -2001,7 +2042,7 @@ fn a_monster_takes_its_turn_attacks_once_and_a_stunned_one_misses_it() -> TestRe
         &[(data::Stat::Might, 6), (data::Stat::Speed, 0)],
     )?;
     rig.game.take_events();
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     let fights = rig
         .game
         .take_events()
@@ -2011,7 +2052,7 @@ fn a_monster_takes_its_turn_attacks_once_and_a_stunned_one_misses_it() -> TestRe
     assert_eq!(fights, 1, "one attack");
     // Stunned, it loses its next turn and recovers.
     rig.game.monsters[0].monster.stun();
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     let fights = rig
         .game
         .take_events()
@@ -2038,10 +2079,12 @@ fn the_monsters_take_their_turn_after_the_traitor_in_each_round() -> TestResult 
     rig.game.take_events();
     // After the traitor (member 1) the monsters go, and then the heroes again.
     end_turn(&mut rig);
+    play_monsters(&mut rig)?;
     assert_eq!(rig.game.active, 2);
     let events = rig.game.take_events();
     assert!(events.contains(&Event::MonstersChanged), "{events:?}");
     end_turn(&mut rig);
+    play_monsters(&mut rig)?;
     let events = rig.game.take_events();
     assert!(
         !events.contains(&Event::MonstersChanged),
@@ -2293,6 +2336,8 @@ fn others_can_try_to_free_you_from_debris_or_webs() -> TestResult {
     assert!(rig.game.can_free());
     let id = rig.game.party[held].conditions[0].id;
     rig.game.free_other(held, id, &mut rig.rng);
+    // The roll is put to the helper on a card.
+    resolve(&mut rig)?;
     assert!(
         rig.game.party[held].conditions.is_empty(),
         "needing 0, it always works"
@@ -2342,7 +2387,7 @@ fn the_elevator_moves_once_between_the_traitors_turns() -> TestResult {
     assert!(rig.game.villains.move_elevator_allowed());
     rig.game.villains.move_elevator();
     assert!(!rig.game.villains.move_elevator_allowed());
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     assert!(rig.game.villains.move_elevator_allowed(), "a new round");
     Ok(())
 }
@@ -2791,7 +2836,7 @@ fn monsters_do_not_attack_the_traitor_who_controls_them() -> TestResult {
     kind.fixed_moves = Some(0);
     rig.game.spawn_monster(kind, area, pos);
     rig.game.take_events();
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     let events = fights(&mut rig);
     assert!(
         !events
@@ -2814,7 +2859,7 @@ fn monsters_go_after_the_heroes_and_not_the_traitor() -> TestResult {
     let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
     kind.fixed_moves = Some(1);
     rig.game.spawn_monster(kind, area, hall);
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     let at = rig.game.monsters[0].at;
     assert_ne!(at, (area, hall), "it left the traitor's room");
     assert_eq!(at, foyer, "and went towards the heroes");
@@ -2835,7 +2880,7 @@ fn a_monster_follows_the_heroes_up_and_down_the_stairs() -> TestResult {
     let mut kind = crate::monsters::Kind::new("Ghoul", vec![(data::Stat::Might, 0)]);
     kind.fixed_moves = Some(1);
     rig.game.spawn_monster(kind, landing.0, landing.1);
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     assert_eq!(
         rig.game.monsters[0].at, hall,
         "it came down the grand staircase"
@@ -2864,6 +2909,7 @@ fn a_monster_attacks_with_the_trait_its_victim_is_weakest_in() -> TestResult {
     )?;
     rig.game.take_events();
     rig.game.monster_attacks(token, 1, &mut rig.rng);
+    press_roll(&mut rig);
     let said = rig
         .game
         .take_events()
@@ -3204,6 +3250,8 @@ fn a_weapon_with_a_cost_charges_it_when_used_and_is_spent_for_the_turn() -> Test
         false,
         &mut rig.rng,
     );
+    press_roll(&mut rig);
+    rig.game.advance(&mut rig.rng);
     let charged = rig
         .game
         .card
@@ -3662,6 +3710,7 @@ fn an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled() -> TestResu
         .position(|label| label.starts_with("Ghoul"))
         .ok_or("no ghoul")?;
     rig.game.attack_choose(place, &mut rig.rng);
+    press_roll(&mut rig);
     // The roll is thrown, but the result waits on whether the aid is used.
     let asked = rig.game.attacking.clone().ok_or("no aid question")?;
     assert!(asked.labels.iter().any(|label| label.contains("Rabbit")));
@@ -3692,6 +3741,7 @@ fn an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled() -> TestResu
 fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestResult {
     use std::sync::{Arc, Mutex};
 
+    #[derive(Clone)]
     struct Listener(Arc<Mutex<Vec<(u32, u32)>>>);
     impl HauntScript for Listener {
         fn contested(
@@ -3727,6 +3777,7 @@ fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestRes
     let second = rig.game.hero_side(1, data::Stat::Sanity);
     rig.game
         .start_contest("test", Vec::new(), first, second, &mut rig.rng);
+    press_roll(&mut rig);
     // The second side holds an aid, so the roll waits on whether it is used.
     let asked = rig.game.attacking.clone().ok_or("no aid question")?;
     assert!(asked.labels.iter().any(|label| label.contains("Rabbit")));
@@ -3825,12 +3876,12 @@ fn a_monster_that_carries_things_takes_the_pile_in_its_room() -> TestResult {
     // One that fought a hero and lost would be stunned, and pick nothing up.
     kind.attacks = false;
     let plain = rig.game.spawn_monster(kind.clone(), room.0, room.1);
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     assert_eq!(rig.game.pile_at(room.0, room.1).len(), 1, "it cannot carry");
     kind.carries_items = true;
     let token = rig.game.spawn_monster(kind, room.0, room.1);
     assert_ne!(plain, token);
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     assert!(rig.game.pile_at(room.0, room.1).is_empty());
     let each = rig.game.monster(token).ok_or("gone")?;
     assert_eq!(each.carried.len(), 1);
@@ -3853,7 +3904,7 @@ fn what_a_monster_carries_gives_it_nothing_and_drops_when_it_is_stunned() -> Tes
         .game
         .monster(token)
         .and_then(|m| m.kind.stat(data::Stat::Might));
-    rig.game.monsters_take_turns(&mut rig.rng);
+    monsters_move(&mut rig)?;
     let each = rig.game.monster(token).ok_or("gone")?;
     assert_eq!(each.carried.len(), 1);
     assert_eq!(each.kind.stat(data::Stat::Might), might, "no bonus from it");
@@ -4068,6 +4119,7 @@ fn a_defender_may_call_a_number_with_the_angel_feather() -> TestResult {
     assert!(choose(&mut rig, &|c| *c == Choice::Foe(Foe::Explorer(1))));
     choose(&mut rig, &|c| *c == Choice::Weapon(None));
     choose(&mut rig, &|c| *c == Choice::Stat(data::Stat::Might));
+    assert!(choose(&mut rig, &|c| *c == Choice::Roll));
     assert!(choose(&mut rig, &|c| matches!(c, Choice::Aid(..))));
     assert!(choose(&mut rig, &|c| matches!(
         c,
@@ -4322,5 +4374,132 @@ fn taking_the_log_hands_over_each_entry_once() -> TestResult {
             .any(|entry| entry.text() == "Something happened")
     );
     assert!(rig.game.take_log().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_monsters_strike_waits_for_its_roll_and_nothing_is_thrown_unseen() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    let token = monster_beside(&mut rig, 1, &[(data::Stat::Might, 6)])?;
+    rig.game.take_events();
+    rig.game.monster_attacks(token, 1, &mut rig.rng);
+    // The dice are put to the monster's roller, and nobody has seen them thrown.
+    assert_eq!(rig.game.due_roller(), Some(rig.game.villain_roller()));
+    assert!(rig.game.due_dice().is_some_and(|(attack, _)| attack == 6));
+    assert!(
+        !rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. }))
+    );
+    // Nothing else goes on, and the prompt cannot be walked away from.
+    rig.game.cancel_attack();
+    assert!(rig.game.due_roller().is_some());
+    rig.game.attack_choose(0, &mut rig.rng);
+    assert!(rig.game.due_roller().is_none());
+    assert!(
+        rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn the_games_own_monsters_roll_for_their_moves_on_a_card_too() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    monster_beside(
+        &mut rig,
+        1,
+        &[(data::Stat::Might, 1), (data::Stat::Speed, 3)],
+    )?;
+    rig.game.take_events();
+    let seat = rig.game.active;
+    assert!(rig.game.start_monster_phase(seat, &mut rig.rng));
+    rig.game.advance(&mut rig.rng);
+    // Nobody moves it by hand, yet its dice are a card with a Roll button.
+    let card = rig.game.card.as_ref().ok_or("no roll card")?;
+    assert!(matches!(card.resolution.step(), cards::Step::Roll { .. }));
+    assert!(
+        !rig.game
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Fought { .. }))
+    );
+    play_monsters(&mut rig)?;
+    assert!(rig.game.phase.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_forced_total_comes_out_as_the_dice_of_a_fight() -> TestResult {
+    let mut rig = three_players()?;
+    rig.game.force_haunt(0);
+    let token = monster_beside(&mut rig, 1, &[(data::Stat::Might, 6)])?;
+    rig.game.monster_attacks(token, 1, &mut rig.rng);
+    rig.game.forced.extend([12, 0]);
+    rig.game.attack_choose(0, &mut rig.rng);
+    let fought = rig
+        .game
+        .take_events()
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Fought {
+                attacker, defender, ..
+            } => Some((cards::dice::total(&attacker), cards::dice::total(&defender))),
+            _ => None,
+        })
+        .ok_or("no fight")?;
+    assert_eq!(fought, (12, 0));
+    Ok(())
+}
+
+/// Plays on a little, the same way every time: whatever waits is pressed, else the turn ends.
+fn play_on(rig: &mut Rig, steps: usize) {
+    for _ in 0..steps {
+        if rig.game.is_over() {
+            return;
+        }
+        if rig.game.due.is_some() {
+            rig.game.attack_choose(0, &mut rig.rng);
+        } else if rig.game.card.is_some() {
+            let _ = resolve(rig);
+        } else if let Some(ask) = rig.game.asking().cloned() {
+            match ask.rooms.first() {
+                Some(&(area, pos)) => rig.game.pick_haunt_room(area, pos, &mut rig.rng),
+                None => rig.game.attack_choose(0, &mut rig.rng),
+            }
+        } else if let Some(attacking) = &rig.game.attacking {
+            let last = attacking.choices.len().saturating_sub(1);
+            rig.game.attack_choose(last, &mut rig.rng);
+        } else {
+            rig.game.end_turn(&mut rig.rng);
+        }
+        frames(rig, 2);
+    }
+}
+
+#[test]
+fn a_cloned_game_plays_on_exactly_as_the_original_does() -> TestResult {
+    // The haunts keep state in their code, which the copy has to carry too.
+    for haunt in [8, 24, 35, 43] {
+        let mut rig = three_players()?;
+        rig.game.force_haunt(haunt);
+        play_on(&mut rig, 20);
+        let mut copy = Rig {
+            data: rig.data.clone(),
+            game: rig.game.clone(),
+            rng: rig.rng.clone(),
+        };
+        play_on(&mut rig, 60);
+        play_on(&mut copy, 60);
+        let text =
+            |game: &Game| -> Vec<String> { game.log.iter().map(|entry| entry.text()).collect() };
+        assert_eq!(text(&rig.game), text(&copy.game), "haunt {haunt}");
+        assert_eq!(rig.game.active, copy.game.active);
+    }
     Ok(())
 }

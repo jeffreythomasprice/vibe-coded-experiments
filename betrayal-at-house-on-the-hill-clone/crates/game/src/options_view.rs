@@ -26,6 +26,10 @@ pub(crate) enum OptionsControl {
     Close,
     /// Leaves the game, for the title.
     ConfirmNewGame,
+    /// The cheats' checkbox: ticking asks first, unticking turns them off.
+    Cheats,
+    /// Turns the cheats on, once asked.
+    ConfirmCheats,
     /// Goes back from the question to the menu.
     Back,
 }

@@ -36,7 +36,7 @@ const HIDING: [(&str, Option<(Stat, u32)>); 12] = [
     ("vault", None),
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collars {
     /// Each explorer's number, by seat.
     numbers: Vec<i64>,

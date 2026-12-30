@@ -22,7 +22,7 @@ const GRAVES: [&str; 8] = [
     "pentagram_chamber",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct LivingDead {
     begun: bool,
     /// Whose Zombie each of the risen is.

@@ -18,7 +18,7 @@ const PASSAGES: [(&str, &str); 2] = [
     ("secret_passage", "Secret Passage"),
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Abyss {
     start: Option<Room>,
     begun: bool,

@@ -16,7 +16,7 @@ const STRIKE: &str = "assassin:";
 const BLADE: &str = "assassin_blow:";
 const THRONE: &str = "statuary_corridor";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Heir {
     heir: Option<usize>,
     candidates: Vec<usize>,

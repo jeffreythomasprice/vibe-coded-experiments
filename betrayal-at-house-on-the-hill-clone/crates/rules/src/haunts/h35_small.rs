@@ -56,6 +56,7 @@ const SWAT_ROLL: &str = "swat_plane_roll:";
 const GRAB: &str = "grab:";
 
 /// A hero's struggle against the Cat that holds them.
+#[derive(Clone)]
 struct Struggle {
     member: usize,
     /// The dice the Cat rolls; none if it has none.
@@ -64,7 +65,7 @@ struct Struggle {
     mine: Option<u32>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Small {
     /// Which Cat has whom, and whether they have had their chance.
     caught: Vec<(u32, usize, bool)>,

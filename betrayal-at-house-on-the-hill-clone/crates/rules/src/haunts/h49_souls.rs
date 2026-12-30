@@ -22,6 +22,7 @@ const SHAFTS: [(&str, &str); 3] = [
     ("gallery", "ballroom"),
 ];
 
+#[derive(Clone)]
 struct Body {
     owner: usize,
     at: Room,
@@ -30,7 +31,7 @@ struct Body {
     marks: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Souls {
     bodies: Vec<Body>,
     /// Whose body is being struck, until the harm has landed.

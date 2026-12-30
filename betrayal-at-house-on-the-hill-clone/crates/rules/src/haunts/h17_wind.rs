@@ -25,7 +25,7 @@ const HIT: &str = "wind_hit:";
 const FOUND: &str = "wind_find";
 const LIT_KEY: &str = "wind_light";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Wind {
     /// How many things it carried when last counted.
     carried: usize,

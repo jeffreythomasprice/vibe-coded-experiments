@@ -276,6 +276,11 @@ fn the_hero_scared_by_jack_picks_which_traits_lose_a_point() -> TestResult {
                     break;
                 }
                 let Some(card) = &t.game.card else {
+                    // The dice of Jack's strike wait for their Roll button.
+                    if t.game.due_roller().is_some() {
+                        t.game.attack_choose(0, &mut t.rng);
+                        continue;
+                    }
                     break;
                 };
                 match card.resolution.step() {

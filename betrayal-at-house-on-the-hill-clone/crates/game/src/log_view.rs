@@ -18,11 +18,15 @@ const BUTTON_HEIGHT: f32 = 22.0;
 const MARGIN: f32 = 8.0;
 
 /// One line of the log, as it is shown.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct LogLine {
     /// Opens the entries of a turn.
     pub header: bool,
     pub text: String,
+    /// A place on the cheats' timeline, which clicking the line goes to.
+    pub rewind: Option<usize>,
+    /// Shown dimmed: play that was taken back.
+    pub dim: bool,
 }
 
 /// What a click on the dialog does.
@@ -31,12 +35,20 @@ pub(crate) enum LogControl {
     /// Shows the next explorer's entries, or everyone's.
     Filter,
     Close,
+    /// Cheat: takes play back one step.
+    Undo,
+    /// Cheat: goes forward one step.
+    Redo,
+    /// Cheat: goes to a place on the timeline.
+    Rewind(usize),
 }
 
 struct Row {
     rect: Rect,
     header: bool,
     lines: Vec<String>,
+    rewind: Option<usize>,
+    dim: bool,
 }
 
 pub(crate) struct LogLayout {
@@ -95,6 +107,8 @@ impl LogLayout {
                 rect: layout::rect(vec2(left + PAD, y), vec2(inner, tall)),
                 header: lines[place].header,
                 lines: wrapped[place].clone(),
+                rewind: lines[place].rewind,
+                dim: lines[place].dim,
             });
             y += heights[place];
         }
@@ -130,12 +144,39 @@ impl LogLayout {
         }
     }
 
-    /// The button at `at`, in UI units.
+    /// Adds the cheats' Undo and Redo buttons at the sides of the buttons under the dialog,
+    /// greyed out where there is nothing to go to.
+    pub fn with_timeline(mut self, undo: bool, redo: bool) -> Self {
+        let under = self.panel.max.y + GAP;
+        let style = |on| if on { Style::Plain } else { Style::Disabled };
+        let left = layout::rect(
+            vec2(self.panel.min.x + PAD, under),
+            vec2(70.0, BUTTON_HEIGHT),
+        );
+        let right = layout::rect(
+            vec2(self.panel.max.x - PAD - 70.0, under),
+            vec2(70.0, BUTTON_HEIGHT),
+        );
+        self.buttons
+            .push((Button::new(left, "Undo", style(undo)), LogControl::Undo));
+        self.buttons
+            .push((Button::new(right, "Redo", style(redo)), LogControl::Redo));
+        self
+    }
+
+    /// The button or timeline line at `at`, in UI units.
     pub fn control_at(&self, at: Vec2) -> Option<LogControl> {
         self.buttons
             .iter()
             .find(|(button, _)| button.hit(at))
             .map(|&(_, control)| control)
+            .or_else(|| {
+                self.rows
+                    .iter()
+                    .find(|row| ui::contains(row.rect, at))
+                    .and_then(|row| row.rewind)
+                    .map(LogControl::Rewind)
+            })
     }
 
     /// Whether `at` is on the dialog or one of its buttons.
@@ -165,12 +206,20 @@ impl LogLayout {
             CARD_LAYER,
         );
         for row in &self.rows {
-            if row.header {
+            let hovered =
+                row.rewind.is_some() && pointer.is_some_and(|at| ui::contains(row.rect, at));
+            if row.header || hovered {
                 widgets::fill(list, row.rect, theme::BUTTON, CARD_LAYER);
             } else {
                 widgets::fill(list, row.rect, theme::BACKING, CARD_LAYER);
             }
-            let color = if row.header { theme::ACCENT } else { WHITE };
+            let color = if row.header {
+                theme::ACCENT
+            } else if row.dim {
+                theme::DIMMED
+            } else {
+                WHITE
+            };
             let at = row.rect.min + vec2(4.0, 2.0);
             ui::lines(list, font, &row.lines, at, color, CARD_LAYER);
         }

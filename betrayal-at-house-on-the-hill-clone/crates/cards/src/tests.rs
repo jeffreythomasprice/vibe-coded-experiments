@@ -396,12 +396,19 @@ fn what_a_room_prints_that_moves_people_is_left_to_the_caller() -> TestResult {
     let new_room = Target::NewRoom(data::Area::Basement);
     assert_eq!(*resolution.step(), Step::Target(new_room));
     resolution.answer(Answer::Targeted, &mut party, &mut rng);
+    // The damage is dice, rolled on a roll of their own.
+    assert!(matches!(resolution.step(), Step::Roll { stat: None, .. }));
+    resolution.force(&[2]);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));
 
     let face = rule_face(&data, "gallery")?;
     let (resolution, commands) = Resolution::new(face, [0], &mut party, &mut rng);
     let to = CommandKind::MoveToRoom("ballroom".to_owned());
     assert_eq!(commands.first().map(|c| c.kind.clone()), Some(to));
+    let mut resolution = resolution;
+    resolution.force(&[2]);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));
     Ok(())
 }
@@ -420,6 +427,10 @@ fn moving_a_room_asks_where_and_then_goes_on() -> TestResult {
     let basement = Target::Spot(vec![data::Area::Basement]);
     assert_eq!(*resolution.step(), Step::Target(basement));
     resolution.answer(Answer::Targeted, &mut party, &mut rng);
+    // The damage is dice, rolled on a roll of their own.
+    assert!(matches!(resolution.step(), Step::Roll { stat: None, .. }));
+    resolution.force(&[2]);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));
     Ok(())
 }
@@ -440,6 +451,10 @@ fn with_no_room_left_to_draw_one_in_play_is_picked() -> TestResult {
     };
     assert_eq!(*resolution.step(), Step::Target(basement));
     resolution.answer(Answer::Targeted, &mut party, &mut rng);
+    // The damage is dice, rolled on a roll of their own.
+    assert!(matches!(resolution.step(), Step::Roll { stat: None, .. }));
+    resolution.force(&[2]);
+    resolution.answer(Answer::Roll, &mut party, &mut rng);
     assert!(matches!(resolution.step(), Step::Split { .. }));
     Ok(())
 }
@@ -771,6 +786,16 @@ fn disquieting_sounds_roll_six_dice_against_the_omens() -> TestResult {
     let face = Face::drawn(card(&data, "disquieting_sounds")?);
     let (mut resolution, _) = Resolution::new(face, [0], &mut scene, &mut rng);
     resolution.answer(Answer::Roll, &mut scene, &mut rng);
+    // The damage is dice, rolled on a roll of their own.
+    assert!(matches!(
+        resolution.step(),
+        Step::Roll {
+            stat: None,
+            dice: 1
+        }
+    ));
+    resolution.force(&[2]);
+    resolution.answer(Answer::Roll, &mut scene, &mut rng);
     assert!(
         matches!(
             resolution.step(),
@@ -1041,4 +1066,15 @@ fn the_haunt_roll_says_how_many_omens_and_what_holds_it_off() {
     assert_eq!(crate::outcome_range(&three.outcomes, 0), "3+");
     assert_eq!(crate::outcome_range(&three.outcomes, 1), "0-2");
     assert_eq!(three.roll, Some(6));
+}
+
+#[test]
+fn a_roll_can_be_forced_to_any_total_the_dice_can_make() {
+    for count in 0..=8u32 {
+        for total in 0..=20u32 {
+            let faces = dice::forced(count, total);
+            assert_eq!(faces.len() as u32, count);
+            assert_eq!(dice::total(&faces), total.min(2 * count));
+        }
+    }
 }

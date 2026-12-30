@@ -246,17 +246,6 @@ impl Game {
         self.music_box_playing(at).then_some(dice)
     }
 
-    /// Whether a monster with Sanity is held by an open Music Box where it stands: the
-    /// game rolls for it, shows the dice, and a failure ends its turn.
-    pub(super) fn monster_mesmerized(&mut self, index: usize, rng: &mut fastrand::Rng) -> bool {
-        let Some(dice) = self.mesmerize_dice(index) else {
-            return false;
-        };
-        let name = self.foe_name(super::Foe::Monster(self.monsters[index].monster.token));
-        let label = format!("{name} resists the music");
-        self.throw_shown(&label, dice, rng).total() < 4
-    }
-
     /// The Dog's errand: once the card is put away, the player is asked where it runs.
     fn begin_dog_errand(&mut self, member: usize, _rng: &mut fastrand::Rng) {
         self.errand_due = Some(member);

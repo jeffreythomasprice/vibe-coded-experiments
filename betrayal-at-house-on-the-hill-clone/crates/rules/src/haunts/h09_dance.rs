@@ -16,6 +16,7 @@ const DEFIED: &str = "dance_defy";
 const HOLD: &str = "dance_hold:";
 const FIDDLE: &str = "dance_fiddle:";
 
+#[derive(Clone)]
 pub(super) struct Dance;
 
 impl Dance {

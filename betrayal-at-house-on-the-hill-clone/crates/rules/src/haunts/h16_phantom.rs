@@ -13,7 +13,7 @@ const DEFUSE: &str = "defuse";
 const HIDE: &str = "hide_phantom";
 const BLAST: &str = "bomb_blast";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Phantom {
     /// Rooms it has been found in.
     haunted: Vec<Room>,

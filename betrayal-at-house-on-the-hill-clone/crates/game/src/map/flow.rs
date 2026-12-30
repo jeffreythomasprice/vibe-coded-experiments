@@ -40,11 +40,39 @@ impl Map {
                 ServerMessage::Rejected { reason } => {
                     self.notice = Some((reason, super::reveal::NOTICE_TIME));
                 }
+                // Play was taken back or forward: what belonged to the old present goes.
+                ServerMessage::Rewound { to, .. } => {
+                    self.rewound();
+                    self.notice =
+                        Some((format!("Play is now at: {to}"), super::reveal::NOTICE_TIME));
+                }
                 // The link has put the state into its copy of the game already.
-                ServerMessage::Welcome { .. } | ServerMessage::State(_) => {}
+                ServerMessage::Welcome { .. }
+                | ServerMessage::State(_)
+                | ServerMessage::Cheats(_) => {}
             }
         }
         events
+    }
+
+    /// Puts away everything on the screen that belongs to a present that was taken back or
+    /// forward from: cards being read, dice, covers, pictures of rooms. The view then goes to
+    /// whoever is to play.
+    fn rewound(&mut self) {
+        self.reading = None;
+        self.items = None;
+        self.giving = None;
+        self.dice = None;
+        self.fight = None;
+        self.split = 0;
+        self.sheets.clear();
+        self.passed = None;
+        self.unread = None;
+        self.look = None;
+        self.pinned = None;
+        self.peek = None;
+        self.views.clear();
+        self.pan_to_active = true;
     }
 
     /// Takes what the rules report and shows it: where the view goes, the dice, what is
@@ -95,10 +123,6 @@ impl Map {
                         attacker_name,
                         defender_name,
                     ));
-                }
-                Event::Shown { label, faces } => {
-                    self.shown
-                        .push_back(FightDice::new(&faces, &[], label, String::new()));
                 }
                 Event::Thrown(faces) => self.dice = Some(DiceRoll::new(&faces)),
                 Event::CardOpened => {

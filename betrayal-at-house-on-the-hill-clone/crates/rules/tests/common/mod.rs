@@ -78,6 +78,9 @@ impl Table {
                     Step::Choose { .. } => game.answer(Answer::Option(0), rng),
                     _ => game.answer(Answer::Nowhere, rng),
                 }
+            } else if game.due_roller().is_some() {
+                // The dice of a fight or strike wait for their Roll button.
+                game.attack_choose(0, rng);
             } else if let Some(ask) = game.asking().cloned() {
                 match ask.rooms.first() {
                     Some(&(area, pos)) => game.pick_haunt_room(area, pos, rng),

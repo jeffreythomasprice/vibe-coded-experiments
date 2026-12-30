@@ -17,7 +17,7 @@ const SKULL: &str = "track_skull";
 const BOARD: &str = "track_board";
 const NEVER_MIND: &str = "Never mind";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Invisible {
     /// Those a sneak attack has hit this turn, and where.
     hit: Vec<(usize, (Area, Pos))>,

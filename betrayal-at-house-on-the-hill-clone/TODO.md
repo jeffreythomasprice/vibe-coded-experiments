@@ -1,21 +1,11 @@
 in flight:
 
 
-
 todo:
 
-to test:
-- placing a room as part of a haunt or when a monster discovers a room should show the placeholder and use Q and E to rotate instead of buttons by the end turn button
-- heroes that have escaped should have a special escaped status and icon instead of looking dead
-
-
-debug/cheat mode
-togglable via a checkbox in the options menu, defaults to off, turning it on presents a confirmation modal asking are you sure
-if enabled lets you:
-- force any option on a dice roll instead of rolling
-- undo/redo from the event log, or go directly back to a particular event
-	- this could be the beginning of a turn
-	- it could also be a particular decision made in a modal, or right before some dice roll looking at the modal that presented the options
+once you enable cheat mode we remember that cheat mode was enabled
+even if you later turn it off the game remembers that cheat mode was enabled
+whether cheat mode is enabled now, and whether it was ever enabled are shown on the info screen, and at the end of the game in the victory screen
 
 
 currently we have a client-server architecture, but we only support one client and the server is local
@@ -33,3 +23,17 @@ This should look similar to how this gets hosted: ../exalted-battle-wheel/
 I want a similar deployment scripts and README.md instructions to how that project worked. However, that other project included a backend so it's deployment process is more complicated. This project will only involve the frontend parts.
 
 The domain name should be: betrayal.jeffrey.lol
+
+
+movement still feels slow and hard to track when zoomed out
+
+
+omen bite
+"Attack rolled 5; You rolled 4"
+except I only rolled once, and I only saw one set of dice
+all dice rolls should be public and have a button, there should hav been two dice roll buttons involved here, and two visible sets of dice here
+
+
+it's hard to see who is the active player and where they are
+maybe highlight all players all the time?
+maybe big arrow pointing at active player?

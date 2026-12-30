@@ -9,7 +9,7 @@ use crate::game::{Game, HauntScript, Outcome, RollCard, RollDice};
 const RITE: i64 = 5;
 const GROWTH: &str = "dark_growth:";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Darkness {
     /// The traitor died before finishing.
     stopped: bool,

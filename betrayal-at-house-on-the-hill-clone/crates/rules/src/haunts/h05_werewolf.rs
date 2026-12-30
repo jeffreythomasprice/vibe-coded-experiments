@@ -11,7 +11,7 @@ const POINT: &str = "point";
 const CURSE: &str = "werewolf";
 const TURNING: &str = "curse_roll";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Werewolf {
     /// Heroes who carry the curse and may yet turn.
     bitten: Vec<usize>,

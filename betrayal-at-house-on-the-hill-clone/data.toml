@@ -9676,7 +9676,7 @@ script = true
 counters = [{ id = "exorcism", name = "Exorcism", min = 0 }]
 goals = { heroes = { kind = "counter_at_least", counter = "exorcism", target = { kind = "players" } } }
 monsters = [
-    { id = "firebat", appearance = "A bat made of fire, wings spread, bright orange and yellow flames for a body, glowing white eyes.", name = "Firebat", attacks = false, attackable = false, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }] },
+    { id = "firebat", appearance = "A bat made of fire, wings spread, bright orange and yellow flames for a body, glowing white eyes.", name = "Firebat", attacks = false, group_moves = true, attackable = false, slows = false, stats = [{ stat = "speed", value = { kind = "fixed", value = 3 } }] },
 ]
 
 [[haunt_defs.actions]]

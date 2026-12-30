@@ -2,6 +2,8 @@
 
 use glam::Vec2;
 
+use protocol::{Cheat, Command};
+
 use super::Map;
 use crate::gfx::SpriteTable;
 use crate::log_view::{LogControl, LogLayout, LogLine};
@@ -33,7 +35,24 @@ impl Map {
     pub(crate) fn log_lines(&self, filter: Option<usize>) -> Vec<LogLine> {
         let mut lines = Vec::new();
         let mut turn = None;
-        for entry in self.game.log() {
+        // The points play can be taken back to, shown among the entries only while the
+        // cheats are on and nothing narrows them.
+        let cheats = self.game.cheats();
+        let marks: &[protocol::Mark] = if cheats.enabled && filter.is_none() {
+            &cheats.past
+        } else {
+            &[]
+        };
+        let mut next_mark = 0;
+        for (place, entry) in self.game.log().iter().enumerate() {
+            while let Some(mark) = marks.get(next_mark).filter(|mark| mark.log_len <= place) {
+                lines.push(LogLine {
+                    text: format!("> Go back to: {}", mark.label),
+                    rewind: Some(next_mark),
+                    ..LogLine::default()
+                });
+                next_mark += 1;
+            }
             if filter.is_some_and(|member| !entry.members.contains(&member)) {
                 continue;
             }
@@ -45,17 +64,44 @@ impl Map {
                     }
                     _ => "Before play".to_owned(),
                 };
-                lines.push(LogLine { header: true, text });
+                lines.push(LogLine {
+                    header: true,
+                    text,
+                    ..LogLine::default()
+                });
             }
             lines.push(LogLine {
-                header: false,
                 text: entry.text(),
+                ..LogLine::default()
             });
+        }
+        for (place, mark) in marks.iter().enumerate().skip(next_mark) {
+            lines.push(LogLine {
+                text: format!("> Go back to: {}", mark.label),
+                rewind: Some(place),
+                ..LogLine::default()
+            });
+        }
+        if cheats.enabled && filter.is_none() && !cheats.future.is_empty() {
+            lines.push(LogLine {
+                header: true,
+                text: "Undone".to_owned(),
+                ..LogLine::default()
+            });
+            let back = cheats.past.len();
+            for (place, mark) in cheats.future.iter().enumerate() {
+                lines.push(LogLine {
+                    text: format!("> Go forward to: {}", mark.label),
+                    rewind: Some(back + place),
+                    dim: true,
+                    ..LogLine::default()
+                });
+            }
         }
         if lines.is_empty() {
             lines.push(LogLine {
-                header: false,
                 text: "Nothing has happened yet.".to_owned(),
+                ..LogLine::default()
             });
         }
         lines
@@ -68,7 +114,7 @@ impl Map {
             Some(member) => format!("Showing: {}", member.name),
             None => "Showing: everyone".to_owned(),
         };
-        Some(LogLayout::new(
+        let layout = LogLayout::new(
             "Event log",
             &self.log_lines(dialog.filter),
             Some(&shown),
@@ -76,7 +122,13 @@ impl Map {
             table,
             self.font,
             viewport,
-        ))
+        );
+        let cheats = self.game.cheats();
+        Some(if cheats.enabled {
+            layout.with_timeline(!cheats.past.is_empty(), !cheats.future.is_empty())
+        } else {
+            layout
+        })
     }
 
     /// Shows the next explorer's entries, and after the last, everyone's.
@@ -105,6 +157,9 @@ impl Map {
         match layout.control_at(at) {
             Some(LogControl::Filter) => self.next_log_filter(),
             Some(LogControl::Close) => self.log_dialog = None,
+            Some(LogControl::Undo) => self.send(Command::Cheat(Cheat::Undo)),
+            Some(LogControl::Redo) => self.send(Command::Cheat(Cheat::Redo)),
+            Some(LogControl::Rewind(to)) => self.send(Command::Cheat(Cheat::Rewind { to })),
             None if !layout.covers(at) => self.log_dialog = None,
             None => {}
         }

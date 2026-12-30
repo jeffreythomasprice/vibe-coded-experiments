@@ -18,7 +18,7 @@ const DEAR: [&str; 6] = [
     "attic",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Family {
     /// Rooms that already hold a Zombie.
     taken: Vec<Room>,

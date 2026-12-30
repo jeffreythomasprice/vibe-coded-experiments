@@ -51,6 +51,11 @@ fn begin(game: &mut Game, number: u32, revealer: usize, rng: &mut fastrand::Rng)
 fn clear_cards(game: &mut Game, rng: &mut fastrand::Rng) {
     for _ in 0..40 {
         let Some(card) = &game.card else {
+            // The dice of a fight or strike wait for their Roll button.
+            if game.due_roller().is_some() {
+                game.attack_choose(0, rng);
+                continue;
+            }
             return;
         };
         match card.resolution.step().clone() {
@@ -853,6 +858,7 @@ icon = "a chalk mark"
 #[derive(Default)]
 struct Log(RefCell<Vec<String>>);
 
+#[derive(Clone)]
 struct Spy {
     log: Rc<Log>,
 }
@@ -1052,6 +1058,7 @@ fn a_registered_script_takes_the_place_of_the_data_and_its_hooks_are_called() ->
 
 #[test]
 fn a_script_can_hold_the_data_script_and_pass_hooks_on() -> TestResult {
+    #[derive(Clone)]
     struct Wrapper(rules::game::DataScript);
     impl HauntScript for Wrapper {
         fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
@@ -1151,6 +1158,7 @@ fn a_monster_that_attacks_and_loses_is_stunned_and_uses_only_its_traits() -> Tes
 }
 
 /// Sends every monster to one room.
+#[derive(Clone)]
 struct SendTo(&'static str);
 
 impl HauntScript for SendTo {
