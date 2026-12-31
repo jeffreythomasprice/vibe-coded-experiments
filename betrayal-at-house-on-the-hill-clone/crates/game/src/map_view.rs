@@ -8,7 +8,7 @@ use house::{Board, Link, Pos, Tile};
 use rooms::Side;
 use stats::{Stat, Track};
 
-use crate::card_view::{target_context, target_prompt};
+use crate::card_view::{self, target_context, target_prompt};
 use crate::colors::lighten;
 use crate::gfx::{Color, DrawList, FontId, Paint, Sprite, SpriteId, SpriteTable, TILE, WHITE};
 use crate::layout::{Layout, ROOM};
@@ -248,6 +248,10 @@ impl Map {
         self.draw_info(ui, screen);
         self.draw_options(ui, screen);
         self.draw_fight(ui, screen);
+        if let Some((text, anchor)) = self.items_tip(ui.table(), screen.viewport) {
+            let window = screen.viewport / screen.scale;
+            widgets::tooltip_sized(ui, self.font, &text, anchor, window, card_view::WIDTH);
+        }
         if let Some((text, anchor)) = tip {
             let window = screen.viewport / screen.scale;
             widgets::tooltip(ui, self.font, &text, anchor, window);
@@ -444,7 +448,7 @@ impl Map {
     /// The open card with its dice, or what it wants picked.
     fn draw_card(&self, ui: &mut DrawList, screen: &Screen) {
         let size = screen.viewport / screen.scale;
-        if let Some(target) = self.game.targeting() {
+        if let Some(target) = self.picking() {
             let room = self
                 .game
                 .falling
@@ -530,7 +534,7 @@ impl Map {
 
     /// Highlights what can be picked for the open card.
     fn draw_targets(&self, world: &mut DrawList, screen: &Screen, layout: &Layout) {
-        let Some(target) = self.game.targeting() else {
+        let Some(target) = self.picking() else {
             return;
         };
         let member = self

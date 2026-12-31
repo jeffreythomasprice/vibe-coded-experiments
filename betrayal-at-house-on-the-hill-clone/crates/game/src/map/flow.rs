@@ -67,6 +67,7 @@ impl Map {
         self.attack_dice = None;
         self.fight = None;
         self.split = 0;
+        self.pick_ready = None;
         self.sheets.clear();
         self.passed = None;
         self.unread = None;
@@ -148,6 +149,7 @@ impl Map {
                 }
                 Event::CardOpened => {
                     self.split = 0;
+                    self.pick_ready = None;
                     self.reading = None;
                 }
                 Event::NothingDrawn { room } => self.unread = Some(room),
@@ -202,7 +204,7 @@ impl Map {
     /// Turns the room just drawn, or the one that is to be fallen into.
     pub(super) fn turn_either(&mut self, quarter_turns: u8, viewport: Vec2) {
         let placing = self.game.asking().is_some_and(|ask| ask.placing.is_some());
-        let hovered = if self.game.falling.is_some() || placing {
+        let hovered = if self.picking().is_some() && self.game.falling.is_some() || placing {
             let layout = Layout::new(&self.game.house);
             self.pointer_on_map(viewport)
                 .map(|at| self.camera().screen_to_world(at, viewport))
@@ -275,7 +277,7 @@ impl Map {
             return;
         };
         let picked = Layout::new(&self.game.house).pick(world);
-        let pick = match self.game.targeting() {
+        let pick = match self.picking() {
             Some(
                 Target::Room { .. }
                 | Target::AnyRoom
@@ -294,6 +296,8 @@ impl Map {
             None => None,
         };
         if let Some(pick) = pick {
+            // Whatever the card asks for next is read first too.
+            self.pick_ready = None;
             self.send(Command::Pick(pick));
             self.apply_events();
             self.add_views(table);

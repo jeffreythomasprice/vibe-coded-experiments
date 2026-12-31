@@ -12,13 +12,4 @@ when information is being displayed that relates to another seat taking action t
 we don't need to be robust to disconnects yet, if a seat disconnects we can just warn everybody and prevent the game from continuing
 
 
-I have the omen card "mask"
-I open up my items menu
-the mask shows up with only the text "Once a turn: a sanity check."
-when I click on "use" I now get the full item card, with a description of the full item
-however, now that I can see the full text of the item, I can't change my mind and not use it, I must roll
-there needs to be some way to see the item (or omen in this case) card without using it
-I want hovering over the "mask" entry in the item list to produce hover text identical to the item card text
-this hover should appear anywhere on that line, the item sprite, or the text, or over the buttons like "use" or "drop"
-
-
+actual multiplayer over network

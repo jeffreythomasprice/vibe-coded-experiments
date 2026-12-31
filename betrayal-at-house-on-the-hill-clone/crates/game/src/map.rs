@@ -237,6 +237,9 @@ pub(crate) struct Map {
     pub(crate) fight: Option<FightDice>,
     /// The first stat's share of damage being split on the open card.
     pub(crate) split: u32,
+    /// The pick the player has said they are ready to make: the open card is read first,
+    /// and its button starts the pick on the map.
+    pick_ready: Option<Target>,
     /// The view should move to the active character, who just became so.
     pan_to_active: bool,
     /// Whose stats are held open by a click, as a place in `party`.
@@ -344,6 +347,7 @@ impl Map {
             attack_dice: None,
             fight: None,
             split: 0,
+            pick_ready: None,
             pan_to_active: false,
             pinned: None,
             peek: None,
@@ -458,7 +462,7 @@ impl Map {
     /// than the map, or a card is in the way.
     pub(crate) fn pointer_on_map(&self, viewport: Vec2) -> Option<Vec2> {
         let minimap = self.minimap(viewport);
-        let carded = self.game.card.is_some() && self.game.targeting().is_none();
+        let carded = self.game.card.is_some() && self.picking().is_none();
         self.cursor.filter(|&cursor| {
             !self.dialog_open()
                 && !self.scrubbing
@@ -672,6 +676,8 @@ impl Map {
                 self.reading = None;
                 self.items = None;
             }
+            // The card has been read: on to what it asks for.
+            Key::EndTurn if !repeat && self.pick_waits_to_start() => self.begin_pick(),
             Key::EndTurn if !repeat => self.end_turn(),
             Key::EndTurn => {}
             Key::Cancel if !repeat => {
@@ -748,6 +754,26 @@ impl Map {
         self.scroll_drag = None;
     }
 
+    /// What the open card wants picked on the map, once its card has been read and the
+    /// player has pressed the button that starts the pick.
+    pub(crate) fn picking(&self) -> Option<Target> {
+        let target = self.game.targeting()?;
+        (self.pick_ready.as_ref() == Some(&target)).then_some(target)
+    }
+
+    /// Whether the open card is waiting to be read before it asks for a pick.
+    fn pick_waits_to_start(&self) -> bool {
+        self.game.targeting().is_some() && self.picking().is_none()
+    }
+
+    /// Starts the pick the open card asked for, if it is one this seat makes.
+    pub(super) fn begin_pick(&mut self) {
+        if self.card_waits_for().is_some() || !self.settled() {
+            return;
+        }
+        self.pick_ready = self.game.targeting();
+    }
+
     /// Whose the open card is, when it is not one of this seat's characters to act on.
     pub(crate) fn card_waits_for(&self) -> Option<usize> {
         let owner = self.game.card_owner()?;
@@ -757,7 +783,7 @@ impl Map {
     /// The layout of the open card, if it is one that shows.
     pub(crate) fn card_layout(&self, table: &SpriteTable, viewport: Vec2) -> Option<CardLayout> {
         let card = self.game.card.as_ref()?;
-        if self.game.targeting().is_some() {
+        if self.picking().is_some() {
             return None;
         }
         let resolution = &card.resolution;
@@ -862,6 +888,7 @@ impl Map {
             Some(Control::Answer(answer)) => self.answer(answer),
             Some(Control::Share(share)) => self.split = share,
             Some(Control::Continue) => self.dismiss(),
+            Some(Control::BeginPick) => self.begin_pick(),
             Some(Control::Force(total)) => {
                 self.send(Command::Cheat(protocol::Cheat::RollAs {
                     totals: vec![total],
@@ -934,7 +961,7 @@ impl Map {
             }
             return Ok(());
         }
-        if self.game.targeting().is_none()
+        if self.picking().is_none()
             && let Some(action) = self.action_at(cursor, viewport)
         {
             self.do_action(action);
@@ -950,7 +977,7 @@ impl Map {
             return Ok(());
         }
         let under = self.camera().screen_to_world(cursor, viewport);
-        if self.game.targeting().is_some() {
+        if self.picking().is_some() {
             self.pick_target(table, under);
             return Ok(());
         }
@@ -1432,6 +1459,30 @@ fixture = { trigger = "use", effects = [
     }
 
     #[test]
+    fn a_card_that_moves_a_room_is_read_before_the_place_is_picked() -> TestResult {
+        let mut game = three_players()?;
+        elevator_to(&mut game, vec![Area::SecondFloor])?;
+        let (_, table, _, map) = &mut game;
+        map.answer(Answer::Roll);
+        assert!(matches!(map.game.targeting(), Some(cards::Target::Spot(_))));
+        // The card is still on screen, with a button, and the map is not picking yet.
+        let layout = map.card_layout(table, VIEWPORT).ok_or("card hidden")?;
+        assert!(
+            layout
+                .buttons
+                .iter()
+                .any(|(_, control)| *control == Control::BeginPick)
+        );
+        assert_eq!(map.picking(), None);
+        // Space does what the button does, once the dice have come to rest.
+        map.update(1.0, VIEWPORT);
+        map.key(Key::EndTurn, true, false, VIEWPORT);
+        assert!(matches!(map.picking(), Some(cards::Target::Spot(_))));
+        assert!(map.card_layout(table, VIEWPORT).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn a_rolled_elevator_cannot_be_cancelled_and_shows_its_roll_meanwhile() -> TestResult {
         let mut game = three_players()?;
         elevator_to(&mut game, vec![Area::SecondFloor])?;
@@ -1521,7 +1572,7 @@ fixture = { trigger = "use", effects = [
                 area: Area::Basement,
             },
         )?;
-        let (_, table, _, map) = game;
+        let (_, _, _, map) = game;
         map.answer(Answer::Roll);
         assert_eq!(
             map.game.targeting(),
@@ -1530,6 +1581,8 @@ fixture = { trigger = "use", effects = [
         let tile = map.game.falling.clone().ok_or("nothing drawn")?.tile;
         let spots = map.game.house.spots_in(&tile, Area::Basement);
         let &(spot, _) = spots.first().ok_or("nowhere to put it")?;
+        press(game, Control::BeginPick)?;
+        let (_, table, _, map) = game;
         point_at(map, Area::Basement, spot)?;
         map.click(table, VIEWPORT)?;
         let card = map.game.card.as_ref().ok_or("no card")?;
@@ -1612,6 +1665,15 @@ fixture = { trigger = "use", effects = [
             map.game.targeting(),
             Some(cards::Target::NewRoom(Area::Basement))
         );
+        // Esc opened the menu; put it away again.
+        map.key(Key::Cancel, true, false, VIEWPORT);
+        // The card is read first: the map takes no pick until its button is pressed.
+        assert!(map.card_layout(table, VIEWPORT).is_some());
+        assert_eq!(map.picking(), None);
+        press(&mut game, Control::BeginPick)?;
+        let (_, table, _, map) = &mut game;
+        assert!(map.picking().is_some());
+        assert!(map.card_layout(table, VIEWPORT).is_none());
         // Not a place it fits: nothing happens.
         let rooms = map
             .game
@@ -1660,7 +1722,7 @@ fixture = { trigger = "use", effects = [
                 area: Area::Basement,
             },
         )?;
-        let (_, table, _, map) = &mut game;
+        let (_, _, _, map) = &mut game;
         map.answer(Answer::Roll);
         let basement = cards::Target::Room {
             area: Some(Area::Basement),
@@ -1674,6 +1736,8 @@ fixture = { trigger = "use", effects = [
         map.key(Key::Cancel, true, false, VIEWPORT);
         assert!(map.options.is_none());
         assert!(map.game.targeting().is_some());
+        press(&mut game, Control::BeginPick)?;
+        let (_, table, _, map) = &mut game;
         let landing = (Area::Basement, Pos::ORIGIN);
         point_at(map, landing.0, landing.1)?;
         map.click(table, VIEWPORT)?;
@@ -1960,6 +2024,29 @@ fixture = { trigger = "use", effects = [
         assert!(game.3.game.card.is_some(), "what it did is shown");
         escape(&mut game);
         assert_eq!((game.3.game.card.is_none(), game.3.game.active), (true, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn an_item_is_read_by_hovering_over_its_row_without_using_it() -> TestResult {
+        let mut game = three_players()?;
+        let mask = give(&mut game, 0, "mask")?;
+        click_action(&mut game, actions::Action::Items)?;
+        let layout = game.3.items_layout(&game.1, VIEWPORT).ok_or("no dialog")?;
+        let button = layout
+            .button_rect(ItemControl::Use(mask))
+            .ok_or("no use button")?;
+        let row = vec2(button.min.x - 20.0, button.min.y);
+        let scale = ui_scale(VIEWPORT);
+        for at in [(button.min + button.max) / 2.0, row] {
+            game.3.cursor_moved(Some(at * scale), VIEWPORT);
+            let (text, _) = game.3.items_tip(&game.1, VIEWPORT).ok_or("nothing said")?;
+            let text = text.join("\n");
+            assert!(text.contains("Mask"), "{text}");
+            assert!(text.contains("Make a haunt roll now."), "{text}");
+        }
+        assert!(game.3.game.card.is_none(), "nothing was used");
+        assert!(game.3.items.is_some(), "the dialog stays open");
         Ok(())
     }
 

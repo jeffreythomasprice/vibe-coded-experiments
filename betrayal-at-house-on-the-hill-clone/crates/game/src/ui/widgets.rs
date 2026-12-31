@@ -174,13 +174,24 @@ pub(crate) fn tooltip(
     anchor: Rect,
     window: Vec2,
 ) {
-    const WIDTH: f32 = 220.0;
+    tooltip_sized(list, font, text, anchor, window, 220.0);
+}
+
+/// A tooltip `width` wide.
+pub(crate) fn tooltip_sized(
+    list: &mut DrawList,
+    font: FontId,
+    text: &[String],
+    anchor: Rect,
+    window: Vec2,
+    width: f32,
+) {
     const PAD: f32 = 6.0;
     let text: Vec<String> = text
         .iter()
-        .flat_map(|line| wrap(list.table(), font, line, 1.0, WIDTH - 2.0 * PAD))
+        .flat_map(|line| wrap(list.table(), font, line, 1.0, width - 2.0 * PAD))
         .collect();
-    let size = vec2(WIDTH, 10.0 * text.len() as f32 + 2.0 * PAD);
+    let size = vec2(width, 10.0 * text.len() as f32 + 2.0 * PAD);
     let below = anchor.max.y + PAD;
     let y = if below + size.y + 4.0 <= window.y {
         below

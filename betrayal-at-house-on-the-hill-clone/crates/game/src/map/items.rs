@@ -1,10 +1,13 @@
 //! The screen's side of the item dialog: what it lists, opening it, and its buttons.
 
+use camera::Rect;
+use cards::Face;
 use data::ItemUse;
 use glam::Vec2;
 use protocol::Command;
 
 use super::Map;
+use crate::card_view::face_lines;
 use crate::gfx::{DrawList, SpriteTable};
 use crate::items_view::{ItemControl, ItemInfo, ItemsLayout};
 use crate::map_view::Screen;
@@ -89,6 +92,7 @@ impl Map {
                 passive: item.use_ == ItemUse::Passive,
                 giveable: item.tradable && someone,
                 droppable: item.droppable,
+                card: face_lines(&Face::using(item)),
             })
             .collect()
     }
@@ -106,6 +110,19 @@ impl Map {
             self.font,
             viewport,
         ))
+    }
+
+    /// The card of the item the pointer is over in the dialog, and where it goes, in UI
+    /// units.
+    pub(crate) fn items_tip(
+        &self,
+        table: &SpriteTable,
+        viewport: Vec2,
+    ) -> Option<(Vec<String>, Rect)> {
+        let layout = self.items_layout(table, viewport)?;
+        let at = self.cursor? / ui_scale(viewport);
+        let (text, anchor) = layout.tip_at(at)?;
+        Some((text.to_vec(), anchor))
     }
 
     /// A click while the dialog is open: on one of its buttons, or off it to put it away.

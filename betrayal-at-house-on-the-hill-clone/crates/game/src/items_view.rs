@@ -31,6 +31,8 @@ pub(crate) struct ItemInfo {
     pub passive: bool,
     pub giveable: bool,
     pub droppable: bool,
+    /// The card as it is shown when used, to read without using it.
+    pub card: Vec<String>,
 }
 
 /// What a click on the dialog does.
@@ -49,6 +51,7 @@ struct Row {
     lines: Vec<String>,
     focused: bool,
     buttons: Vec<(Button, ItemControl)>,
+    card: Vec<String>,
 }
 
 /// An item with its text broken to the width there is.
@@ -224,6 +227,7 @@ impl ItemsLayout {
             lines: item.lines.clone(),
             focused: focus == Some(info.serial),
             buttons,
+            card: info.card.clone(),
         }
     }
 
@@ -249,6 +253,18 @@ impl ItemsLayout {
         all.chain(self.buttons.iter())
             .find(|(button, _)| button.hit(at))
             .map(|&(_, control)| control)
+    }
+
+    /// The card of the item whose row `at` is on, anywhere on it, and where to put it: just
+    /// beside the dialog, level with the row.
+    pub fn tip_at(&self, at: Vec2) -> Option<(&[String], Rect)> {
+        let row = self.rows.iter().find(|row| ui::contains(row.rect, at))?;
+        let x = self.panel.max.x + 4.0;
+        let anchor = Rect {
+            min: vec2(x, row.rect.min.y),
+            max: vec2(x, row.rect.min.y),
+        };
+        Some((&row.card, anchor))
     }
 
     /// Whether `at` is on the dialog or one of its buttons.

@@ -15,7 +15,7 @@ use crate::ui::layout::{self, Column};
 use crate::ui::widgets::{self, Button, Style};
 use crate::ui::{self, CARD_LAYER, theme, ui_scale, wrap};
 
-const WIDTH: f32 = 320.0;
+pub(crate) const WIDTH: f32 = 320.0;
 const PAD: f32 = 10.0;
 /// The column of a chart that holds the totals.
 const RANGE: f32 = 36.0;
@@ -29,6 +29,8 @@ pub(crate) enum Control {
     /// Gives the first of the two damaged stats this much of the damage.
     Share(u32),
     Continue,
+    /// From reading the card to the pick on the map that it asks for.
+    BeginPick,
     /// Cheat: rolls the dice so that they come to this total.
     Force(u32),
     /// Cheat: the same for the dice of the attack that is defended against.
@@ -160,6 +162,30 @@ fn rules(subject: Subject, settled: bool) -> Vec<(String, String, bool)> {
     }
 }
 
+/// What a card says, as lines of text: its name, story, printed text and chart or rules.
+/// This is the card as it is shown when used, for reading it without using it.
+pub(crate) fn face_lines(face: &Face) -> Vec<String> {
+    let mut lines = vec![face.name.clone()];
+    if !face.flavor.is_empty() {
+        lines.push(face.flavor.clone());
+    }
+    if !face.text.is_empty() {
+        lines.push(face.text.clone());
+    }
+    let subject = Subject {
+        face,
+        resolution: None,
+    };
+    for (range, text, _) in rules(subject, false) {
+        lines.push(if range.is_empty() {
+            text
+        } else {
+            format!("{range}  {text}")
+        });
+    }
+    lines
+}
+
 /// What the card is waiting for, in words.
 fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
     // What a card for several came to for those it is done with.
@@ -217,9 +243,38 @@ fn status(resolution: &Resolution, context: &CardContext) -> Vec<String> {
             };
             status.push(format!("{who}: split {amount} {kind} damage"));
         }
-        Step::Target(_) | Step::Done => {}
+        Step::Target(target) => status.push(format!("{who}: {}", pick_next(target))),
+        Step::Done => {}
     }
     status
+}
+
+/// The button that goes from a card to the pick it asks for.
+fn pick_label(target: &Target) -> &'static str {
+    match target {
+        Target::Spot(_) => "Move the room",
+        Target::NewRoom(_) => "Place the room",
+        Target::Link { .. } => "Choose the other end",
+        Target::Doorway => "Choose a doorway",
+        Target::Explorer => "Choose an explorer",
+        Target::Room { .. } | Target::AnyRoom | Target::OneOf(_) | Target::Adjacent { .. } => {
+            "Choose a room"
+        }
+    }
+}
+
+/// What the card says is coming, once it is read.
+fn pick_next(target: &Target) -> &'static str {
+    match target {
+        Target::Spot(_) => "you will pick where the room goes",
+        Target::NewRoom(_) => "you will pick where the room goes",
+        Target::Link { .. } => "you will pick the other end",
+        Target::Doorway => "you will pick a doorway",
+        Target::Explorer => "you will pick a room with an explorer",
+        Target::Room { .. } | Target::AnyRoom | Target::OneOf(_) | Target::Adjacent { .. } => {
+            "you will pick a room"
+        }
+    }
 }
 
 /// The buttons for what the card is waiting for.
@@ -264,7 +319,9 @@ fn controls(resolution: &Resolution, split: u32, cheats: bool) -> Vec<(String, S
             .map(|(place, label)| plain(label.clone(), Answer::Option(place)))
             .collect(),
         Step::Split { .. } => vec![go("Confirm".to_owned(), Answer::Split(split))],
-        Step::Target(_) => Vec::new(),
+        Step::Target(target) => {
+            vec![(pick_label(target).to_owned(), Style::Go, Control::BeginPick)]
+        }
         Step::Done => vec![("Continue".to_owned(), Style::Go, Control::Continue)],
     }
 }
