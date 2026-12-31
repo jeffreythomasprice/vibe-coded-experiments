@@ -542,6 +542,11 @@ fn journal_ending(play: &Play) -> Option<Ending> {
     play.verify_journal()
         .err()
         .map(|reason| Ending::Panicked(format!("the journal does not replay: {reason}")))
+        .or_else(|| {
+            play.verify_save().err().map(|reason| {
+                Ending::Panicked(format!("the saved game does not come back: {reason}"))
+            })
+        })
 }
 
 fn run(

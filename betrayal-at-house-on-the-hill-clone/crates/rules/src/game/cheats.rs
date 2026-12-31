@@ -117,7 +117,7 @@ impl Game {
 
 /// Where everyone stands, walks and drifts, and nothing else: what a replay of the game's
 /// journal puts back before each entry, since time is not replayed.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct MobSet {
     party: Vec<mobs::Mob>,
     monsters: Vec<Option<mobs::Mob>>,
@@ -126,7 +126,7 @@ pub struct MobSet {
 
 /// A small account of how far the game has got, to tell whether a step of time changed
 /// anything the rules care about, and whether a replay came to the same place.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
     counts: [usize; 9],
     active: usize,

@@ -49,7 +49,8 @@ impl Map {
                 // The link has put the state into its copy of the game already.
                 ServerMessage::Welcome { .. }
                 | ServerMessage::State(_)
-                | ServerMessage::Cheats(_) => {}
+                | ServerMessage::Cheats(_)
+                | ServerMessage::Resumed { .. } => {}
             }
         }
         events

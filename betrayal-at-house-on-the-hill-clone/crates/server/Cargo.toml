@@ -14,6 +14,7 @@ tamper = ["inspect"]
 cards.workspace = true
 data.workspace = true
 fastrand.workspace = true
+miniz_oxide.workspace = true
 protocol.workspace = true
 rules.workspace = true
 serde.workspace = true

@@ -47,6 +47,13 @@ impl LocalHost {
         self.server.borrow_mut().verify_journal()
     }
 
+    /// Checks that the journal, written out as a save and read back, comes to the game as
+    /// it is.
+    #[cfg(feature = "inspect")]
+    pub fn verify_save(&self) -> Result<usize, String> {
+        self.server.borrow_mut().verify_save()
+    }
+
     /// Looks at the whole game, which no client may.
     #[cfg(feature = "inspect")]
     pub fn inspect<T>(&self, look: impl FnOnce(&rules::game::Game) -> T) -> T {

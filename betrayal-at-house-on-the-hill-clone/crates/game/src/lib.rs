@@ -17,6 +17,7 @@ mod panel_view;
 mod pointer_arrow;
 mod room_card_view;
 mod room_view;
+mod saves;
 mod scene;
 mod scenes;
 mod select;

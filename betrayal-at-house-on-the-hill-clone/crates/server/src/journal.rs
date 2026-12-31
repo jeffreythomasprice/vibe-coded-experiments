@@ -11,9 +11,12 @@
 
 use protocol::{CheatState, Command, Mark};
 use rules::game::{Game, MobSet, Progress};
+use serde::{Deserialize, Serialize};
+
+use crate::save::SaveError;
 
 /// What an entry did.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum Kind {
     /// A command, by the character it was done for.
     Command { actor: usize, command: Command },
@@ -23,10 +26,11 @@ pub enum Kind {
     Note(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
     pub kind: Kind,
     /// The dice, as they were when it began.
+    #[serde(with = "dice")]
     pub rng: fastrand::Rng,
     /// Everyone's place, as it was when it began.
     pub mobs: MobSet,
@@ -34,6 +38,19 @@ pub struct Entry {
     pub mark: Option<Mark>,
     /// How far the game had got once it was done, to check a replay against.
     pub after: Progress,
+}
+
+/// The dice are written as their seed, which is all there is to them.
+mod dice {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(rng: &fastrand::Rng, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_u64(rng.get_seed())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<fastrand::Rng, D::Error> {
+        Ok(fastrand::Rng::with_seed(u64::deserialize(from)?))
+    }
 }
 
 /// How many entries are between the copies of the game that make going back quick.
@@ -49,6 +66,8 @@ pub struct Journal {
     at: usize,
     /// The newest point, which stands in for the present once it is left.
     end: Mark,
+    /// The first entry that is not as it was when last taken by [`Journal::take_dirty`].
+    dirty: Option<usize>,
 }
 
 impl Journal {
@@ -59,7 +78,67 @@ impl Journal {
             entries: Vec::new(),
             at: 0,
             end: Self::mark(game),
+            dirty: None,
         }
+    }
+
+    /// Plays saved entries over `base`, the game as it began, strictly: an entry that is
+    /// refused or comes to another place than it did is an error. The journal as it was,
+    /// with the game at its end.
+    pub fn restored(
+        base: Game,
+        entries: Vec<Entry>,
+        end: Mark,
+        replay: impl Fn(&mut Game, &mut fastrand::Rng, &Kind) -> Result<(), String>,
+    ) -> Result<(Self, Game), SaveError> {
+        let mut journal = Self::new(&base);
+        let mut game = base;
+        let total = entries.len();
+        for (place, entry) in entries.into_iter().enumerate() {
+            game.put_mobs(&entry.mobs);
+            let mut rng = entry.rng.clone();
+            replay(&mut game, &mut rng, &entry.kind).map_err(|reason| SaveError::Refused {
+                entry: place,
+                reason,
+            })?;
+            if !game.progress().same_as(&entry.after) {
+                return Err(SaveError::Diverged {
+                    entry: place,
+                    total,
+                });
+            }
+            drop(game.take_events());
+            drop(game.take_log());
+            journal.push(entry, &game);
+        }
+        journal.end = end;
+        journal.dirty = None;
+        Ok((journal, game))
+    }
+
+    /// The entries so far.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// How many entries the game has had done to it.
+    pub fn at(&self) -> usize {
+        self.at
+    }
+
+    pub fn end(&self) -> &Mark {
+        &self.end
+    }
+
+    /// The game as it began.
+    #[cfg(any(test, feature = "inspect"))]
+    pub fn base(&self) -> &Game {
+        &self.base
+    }
+
+    /// The first entry changed since last asked, if any was.
+    pub fn take_dirty(&mut self) -> Option<usize> {
+        self.dirty.take()
     }
 
     /// What a game is marked with now.
@@ -82,6 +161,8 @@ impl Journal {
         self.keyframes.retain(|(count, _)| *count <= self.at);
         self.entries.push(entry);
         self.at = self.entries.len();
+        let changed = self.at - 1;
+        self.dirty = Some(self.dirty.map_or(changed, |first| first.min(changed)));
         if self.at.is_multiple_of(KEYFRAME_EVERY) {
             let mut copy = game.clone();
             // As the server leaves a game once it has said what happened.

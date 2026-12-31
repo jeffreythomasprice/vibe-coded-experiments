@@ -10,11 +10,40 @@ use crate::ui::{UI_LAYER, ui_scale};
 
 pub(crate) struct Loading {
     font: FontId,
+    /// Once loaded, the game that was kept is brought back, if it can be.
+    resuming: bool,
 }
 
 impl Loading {
     pub fn new(font: FontId) -> Self {
-        Self { font }
+        Self {
+            font,
+            resuming: false,
+        }
+    }
+
+    /// Waiting for the sprites to bring back the game that was kept.
+    pub fn resuming(font: FontId) -> Self {
+        Self {
+            font,
+            resuming: true,
+        }
+    }
+
+    /// The game that was kept, or, if it cannot be brought back, the title with the reason.
+    fn resume(ctx: &mut Ctx) -> Transition {
+        match super::game::resume(ctx) {
+            Ok(Some(map)) => Transition::Replace(Box::new(map)),
+            Ok(None) => Transition::Replace(super::select(ctx)),
+            Err(error) => {
+                tracing::warn!(%error, "the saved game was dropped");
+                crate::saves::forget();
+                Transition::Replace(Box::new(super::title::Title::with_notice(
+                    ctx,
+                    error.to_string(),
+                )))
+            }
+        }
     }
 }
 
@@ -24,7 +53,9 @@ impl Scene for Loading {
     }
 
     fn update(&mut self, ctx: &mut Ctx, _dt: f32, _viewport: Vec2) -> Transition {
-        if ctx.main_ready {
+        if ctx.main_ready && self.resuming {
+            Self::resume(ctx)
+        } else if ctx.main_ready {
             Transition::Replace(super::select(ctx))
         } else {
             Transition::None

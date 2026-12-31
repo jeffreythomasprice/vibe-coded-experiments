@@ -5,7 +5,9 @@ use glam::Vec2;
 
 use crate::gfx::{Camera, DrawList, FontId, SpriteTable};
 use crate::map::Key;
+use crate::saves::Saves;
 use crate::scene::{Ctx, Scene, Transition};
+use crate::scenes::loading::Loading;
 use crate::scenes::title::Title;
 use crate::ui::ui_scale;
 
@@ -26,18 +28,23 @@ impl Stage {
         let font = table.resolve_font("gameboy");
         let mut rng = fastrand::Rng::with_seed(seed);
         let data: GameData = GAME_DATA.parse()?;
-        let title = Title::new(&mut Ctx {
-            table,
-            data: &data,
-            rng: &mut rng,
-            font,
-            main_ready: false,
-        });
+        // A game that was kept comes back without the title in between.
+        let first: Box<dyn Scene> = if Saves::default().present() {
+            Box::new(Loading::resuming(font))
+        } else {
+            Box::new(Title::new(&mut Ctx {
+                table,
+                data: &data,
+                rng: &mut rng,
+                font,
+                main_ready: false,
+            }))
+        };
         Ok(Self {
             font,
             rng,
             data,
-            stack: vec![Box::new(title)],
+            stack: vec![first],
             main_ready: false,
         })
     }

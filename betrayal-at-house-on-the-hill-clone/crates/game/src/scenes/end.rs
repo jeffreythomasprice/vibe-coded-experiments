@@ -338,6 +338,7 @@ impl Scene for EndScreen {
         match self.mode {
             Mode::Result => {
                 if contains(layout.back, at) {
+                    crate::saves::forget();
                     return Transition::Root(Box::new(Title::new(ctx)));
                 }
                 if contains(layout.look, at) {

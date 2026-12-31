@@ -7,6 +7,7 @@
 
 mod journal;
 mod local;
+pub mod save;
 
 use std::collections::VecDeque;
 
@@ -17,6 +18,7 @@ use thiserror::Error;
 
 use journal::{Entry, Journal, Kind};
 pub use local::{LocalConnection, LocalHost};
+use save::{SaveError, SaveHeader, SaveStamp, SaveStore, Setup};
 
 /// Why the server would not do what a seat asked.
 #[derive(Debug, Error)]
@@ -60,6 +62,19 @@ pub struct Server {
     rebase: bool,
     /// The seats are to be told how the cheats and the timeline stand.
     cheats_changed: bool,
+    /// What the game was made from, if it can be made again: a game arranged by hand cannot
+    /// be saved.
+    origin: Option<Setup>,
+    /// Where the game is kept as it goes on, if anywhere.
+    saves: Option<Saver>,
+}
+
+/// A place the game is kept, and what the keeping is stamped with.
+struct Saver {
+    store: Box<dyn SaveStore>,
+    stamp: SaveStamp,
+    /// The game is to be written out, from this entry on.
+    from: Option<usize>,
 }
 
 impl Server {
@@ -71,10 +86,18 @@ impl Server {
         today: u32,
         mut rng: fastrand::Rng,
     ) -> Result<(Self, SeatId), ServerError> {
+        let seed = rng.get_seed();
         let mut game = Game::new(data, chosen, today, &mut rng)?;
         // The traitor's player moves the monsters.
         game.manual_monsters = true;
-        Ok(Self::around(game, rng))
+        let (mut server, seat) = Self::around(game, rng);
+        server.origin = Some(Setup {
+            chosen: chosen.to_vec(),
+            today,
+            seed,
+            forced_haunt: None,
+        });
+        Ok((server, seat))
     }
 
     /// A server for a game that is already set up, such as a scenario's.
@@ -109,6 +132,8 @@ impl Server {
             journal,
             rebase: true,
             cheats_changed: false,
+            origin: None,
+            saves: None,
         };
         server.collect();
         (server, id)
@@ -119,6 +144,13 @@ impl Server {
         tracing::warn!(number, "the haunt is forced");
         self.game.force_haunt_number(number, 0, &mut self.rng);
         self.rebase = true;
+        // Only a haunt forced right at the start can be made again from the setup.
+        match &mut self.origin {
+            Some(setup) if self.journal.len() == 0 && setup.forced_haunt.is_none() => {
+                setup.forced_haunt = Some(number);
+            }
+            _ => self.origin = None,
+        }
         self.collect();
     }
 
@@ -153,6 +185,8 @@ impl Server {
                 }]),
             })
             .collect();
+        // The seats are not part of a save.
+        self.origin = None;
         self.collect();
         ids
     }
@@ -180,6 +214,7 @@ impl Server {
                 }
             }
         }
+        self.persist();
         self.collect();
         result
     }
@@ -207,6 +242,7 @@ impl Server {
                 );
             }
         }
+        self.persist();
         self.collect();
     }
 
@@ -397,6 +433,131 @@ impl Server {
         Ok(())
     }
 
+    /// Keeps the game in `store` from now on: whenever anything is done to it, what
+    /// changed is written. Does nothing, with a warning, for a game that cannot be made
+    /// again from how it was set up.
+    pub fn keep_saves(&mut self, store: Box<dyn SaveStore>, stamp: SaveStamp) {
+        self.keep(store, stamp, Some(0));
+    }
+
+    /// Keeps the game in `store` as [`Server::keep_saves`] does, for a game that was
+    /// brought back from it: what is there is already as the game stands.
+    pub fn resume_saves(&mut self, store: Box<dyn SaveStore>, stamp: SaveStamp) {
+        self.keep(store, stamp, None);
+    }
+
+    fn keep(&mut self, store: Box<dyn SaveStore>, stamp: SaveStamp, from: Option<usize>) {
+        if self.origin.is_none() {
+            tracing::warn!("this game was arranged by hand, so it cannot be saved");
+            return;
+        }
+        self.sync();
+        self.saves = Some(Saver { store, stamp, from });
+        self.persist();
+    }
+
+    /// Writes out what has changed since the game was last written, if it is being kept.
+    fn persist(&mut self) {
+        let from = self.journal.take_dirty();
+        let Some(saver) = &mut self.saves else {
+            return;
+        };
+        let Some(setup) = &self.origin else {
+            return;
+        };
+        // The header holds the cheats and where play stands, so they count as a change.
+        let header_only = self.cheats_changed.then(|| self.journal.len());
+        saver.from = match (saver.from, from.or(header_only)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let Some(from) = saver.from else {
+            return;
+        };
+        let header = SaveHeader {
+            stamp: saver.stamp,
+            setup: setup.clone(),
+            entries: self.journal.len(),
+            at: self.journal.at(),
+            end: self.journal.end().clone(),
+            rng: self.rng.get_seed(),
+            mobs: self.game.mobs(),
+            cheats: self.cheats,
+            cheats_used: self.cheats_used,
+        };
+        match saver.store.write(&header, self.journal.entries(), from) {
+            Ok(()) => {
+                saver.from = None;
+                tracing::debug!(from, entries = header.entries, "game saved");
+            }
+            // Play goes on, and the next change tries again from the same place.
+            Err(error) => tracing::warn!(%error, "the game could not be saved"),
+        }
+    }
+
+    /// The game a save was made from, as it stood, with a seat to play it. `stamp` is what
+    /// is running now: a save made with anything else is refused.
+    pub fn restore(
+        data: &GameData,
+        stamp: SaveStamp,
+        header: SaveHeader,
+        entries: Vec<Entry>,
+    ) -> Result<(Self, SeatId), SaveError> {
+        if header.stamp.format != stamp.format {
+            return Err(SaveError::Format);
+        }
+        if header.stamp.data != stamp.data {
+            return Err(SaveError::DataChanged);
+        }
+        if entries.len() != header.entries || header.at > entries.len() {
+            return Err(SaveError::Corrupt(format!(
+                "it says {} moves but holds {}",
+                header.entries,
+                entries.len()
+            )));
+        }
+        let setup = header.setup.clone();
+        let (mut server, seat) = Self::new(
+            data,
+            &setup.chosen,
+            setup.today,
+            fastrand::Rng::with_seed(setup.seed),
+        )
+        .map_err(|error| SaveError::Setup(error.to_string()))?;
+        if let Some(number) = setup.forced_haunt {
+            server.force_haunt(number);
+        }
+        server.sync();
+        let count = entries.len();
+        let (journal, game) =
+            Journal::restored(server.game.clone(), entries, header.end.clone(), try_replay)?;
+        server.journal = journal;
+        server.game = game;
+        if header.at < count {
+            server.game = server.journal.rebuild(header.at, false, replay).0;
+            server.journal.go(header.at);
+        } else {
+            server.game.put_mobs(&header.mobs);
+        }
+        server.rng = fastrand::Rng::with_seed(header.rng);
+        server.cheats = header.cheats;
+        server.cheats_used = header.cheats_used;
+        server.rebase = false;
+        server.game.brought_back();
+        tracing::info!(entries = count, "saved game restored");
+        // The seat is told the log as it stands now, as after going back.
+        let log = server.game.log.clone();
+        for each in &mut server.seats {
+            each.outbox
+                .retain(|message| matches!(message, ServerMessage::Welcome { .. }));
+            each.outbox
+                .push_back(ServerMessage::Resumed { log: log.clone() });
+        }
+        server.cheats_changed = true;
+        server.collect();
+        Ok((server, seat))
+    }
+
     /// Brings the game to a place in the journal, made again from the beginning, and tells
     /// every seat the whole of the log as it now stands.
     fn go_to(&mut self, point: usize) {
@@ -472,6 +633,13 @@ fn first_difference(a: &serde_json::Value, b: &serde_json::Value, path: String) 
 
 /// Does an entry of the journal again.
 fn replay(game: &mut Game, rng: &mut fastrand::Rng, kind: &Kind) {
+    if let Err(error) = try_replay(game, rng, kind) {
+        tracing::warn!(%error, "a command in the journal was refused on replay");
+    }
+}
+
+/// Does an entry of the journal again, saying if the game would not have it.
+fn try_replay(game: &mut Game, rng: &mut fastrand::Rng, kind: &Kind) -> Result<(), String> {
     // Time passes between entries, and what it comes to is written down; but the game also
     // takes notice of how things stand (who is where) on every step, with nothing to show.
     if !matches!(kind, Kind::Step) {
@@ -479,13 +647,12 @@ fn replay(game: &mut Game, rng: &mut fastrand::Rng, kind: &Kind) {
     }
     match kind {
         Kind::Command { actor, command } => {
-            if let Err(error) = apply(game, rng, *actor, command.clone()) {
-                tracing::warn!(%error, "a command in the journal was refused on replay");
-            }
+            apply(game, rng, *actor, command.clone()).map_err(|error| error.to_string())?;
         }
         Kind::Step => game.step(rng),
         Kind::Note(text) => game.note_cheat(text.clone()),
     }
+    Ok(())
 }
 
 /// The character whose turn it is to do what a command does.
@@ -600,6 +767,44 @@ impl Server {
         Ok(self.journal.len())
     }
 
+    /// Writes the journal out as a save would be, reads it back, plays it over the game's
+    /// beginning and says how the result differs from the game as it is. The number of
+    /// entries when it comes out the same.
+    pub fn verify_save(&mut self) -> Result<usize, String> {
+        if self.rebase {
+            return Ok(0);
+        }
+        let text = serde_json::to_string(self.journal.entries()).map_err(|e| e.to_string())?;
+        let entries: Vec<Entry> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let count = entries.len();
+        let (kept, mut game) = Journal::restored(
+            self.journal.base().clone(),
+            entries,
+            self.journal.end().clone(),
+            try_replay,
+        )
+        .map_err(|error| error.to_string())?;
+        if self.journal.at() < count {
+            game = kept.rebuild(self.journal.at(), false, replay).0;
+        } else {
+            game.put_mobs(&self.game.mobs());
+        }
+        let everyone = Viewer {
+            members: (0..self.game.party.len()).collect(),
+        };
+        let json = |game: &Game| {
+            let mut value = serde_json::to_value(game.view_for(&everyone)).unwrap_or_default();
+            strip(&mut value);
+            value
+        };
+        let (live, again) = (json(&self.game), json(&game));
+        if live != again {
+            let at = first_difference(&live, &again, String::new());
+            return Err(format!("the saved game differs from the live one at {at}"));
+        }
+        Ok(count)
+    }
+
     pub fn game(&self) -> &Game {
         &self.game
     }
@@ -613,12 +818,14 @@ impl Server {
 impl Server {
     pub fn game_mut(&mut self) -> &mut Game {
         self.rebase = true;
+        self.origin = None;
         &mut self.game
     }
 
     /// The game and the dice it uses, for a scenario to arrange what no player could.
     pub fn director(&mut self) -> (&mut Game, &mut fastrand::Rng) {
         self.rebase = true;
+        self.origin = None;
         (&mut self.game, &mut self.rng)
     }
 }
@@ -1042,6 +1249,183 @@ mod tests {
         server.handle(seat, Command::EndTurn)?;
         assert!(refused(server.handle(seat, Command::Cheat(Cheat::Redo))));
         assert!(server.verify_journal()? > 0);
+        Ok(())
+    }
+
+    const DATA: &str = include_str!("../../../data.toml");
+
+    fn saved_server()
+    -> Result<(Server, SeatId, save::MemorySaves, SaveStamp), Box<dyn std::error::Error>> {
+        let (mut server, seat) = server()?;
+        let saves = save::MemorySaves::new();
+        let stamp = SaveStamp::of_data(DATA);
+        server.keep_saves(Box::new(saves.clone()), stamp);
+        Ok((server, seat, saves, stamp))
+    }
+
+    /// What every seat of a game would be shown, with figures' places left out.
+    fn shown(server: &Server) -> serde_json::Value {
+        let everyone = Viewer {
+            members: (0..server.game.party.len()).collect(),
+        };
+        let mut value = serde_json::to_value(server.game.view_for(&everyone)).unwrap_or_default();
+        strip(&mut value);
+        value
+    }
+
+    fn restored(
+        saves: &save::MemorySaves,
+        stamp: SaveStamp,
+    ) -> Result<(Server, SeatId), Box<dyn std::error::Error>> {
+        let data: GameData = DATA.parse()?;
+        let (header, entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        // What is kept must be able to cross a wire or a storage as text.
+        let header: SaveHeader = serde_json::from_str(&serde_json::to_string(&header)?)?;
+        let entries: Vec<Entry> = serde_json::from_str(&serde_json::to_string(&entries)?)?;
+        Ok(Server::restore(&data, stamp, header, entries)?)
+    }
+
+    #[test]
+    fn a_game_is_saved_as_it_goes_and_comes_back_the_same() -> TestResult {
+        let (mut server, seat, saves, stamp) = saved_server()?;
+        // Saved before anything is done to it.
+        assert!(saves.look(|kept| kept.header.is_some()));
+        for _ in 0..150 {
+            server.handle(seat, Command::EndTurn)?;
+            server.tick(0.0);
+        }
+        let (mut again, again_seat) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&again));
+        assert_eq!(again.game().log.len(), server.game().log.len());
+        // The dice go on as they would have: the same moves come to the same.
+        server.handle(seat, Command::EndTurn)?;
+        again.handle(again_seat, Command::EndTurn)?;
+        assert_eq!(shown(&server), shown(&again));
+        Ok(())
+    }
+
+    #[test]
+    fn only_what_changed_is_written() -> TestResult {
+        let (mut server, seat, saves, _) = saved_server()?;
+        for _ in 0..3 {
+            server.handle(seat, Command::EndTurn)?;
+        }
+        server.tick(0.0);
+        let writes = saves.look(|kept| kept.writes.clone());
+        // The first write is of everything; the rest begin at the entry they added.
+        assert_eq!(writes, vec![0, 0, 1, 2]);
+        server.tick(0.0);
+        assert_eq!(saves.look(|kept| kept.writes.len()), writes.len());
+        Ok(())
+    }
+
+    #[test]
+    fn going_back_is_saved_and_can_be_gone_forward_from_after_coming_back() -> TestResult {
+        let (mut server, seat, saves, stamp) = saved_server()?;
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        for _ in 0..4 {
+            server.handle(seat, Command::EndTurn)?;
+        }
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        let (mut again, again_seat) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&again));
+        assert_eq!(server.journal.state(true, true).future.len(), 2);
+        assert_eq!(again.journal.state(true, true).future.len(), 2);
+        server.handle(seat, Command::Cheat(Cheat::Redo))?;
+        again.handle(again_seat, Command::Cheat(Cheat::Redo))?;
+        assert_eq!(shown(&server), shown(&again));
+        // A move after going back cuts the future off, in the save too.
+        server.handle(seat, Command::Cheat(Cheat::Undo))?;
+        server.handle(seat, Command::EndTurn)?;
+        let (third, _) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&third));
+        assert!(third.journal.state(true, true).future.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_game_that_was_set_up_by_hand_is_not_saved() -> TestResult {
+        let (mut server, _) = server()?;
+        server.director();
+        let saves = save::MemorySaves::new();
+        server.keep_saves(Box::new(saves.clone()), SaveStamp::of_data(DATA));
+        assert!(saves.look(|kept| kept.header.is_none()));
+        Ok(())
+    }
+
+    fn refusal(result: Result<(Server, SeatId), Box<dyn std::error::Error>>) -> String {
+        match result {
+            Ok(_) => "restored".to_owned(),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_save_from_other_data_or_that_plays_out_differently_is_refused() -> TestResult {
+        let (mut server, seat, saves, stamp) = saved_server()?;
+        for _ in 0..3 {
+            server.handle(seat, Command::EndTurn)?;
+        }
+        let other = SaveStamp::of_data("something else");
+        assert_ne!(other.data, stamp.data);
+        assert!(refusal(restored(&saves, other)).contains("changed"));
+
+        let older = SaveStamp {
+            format: stamp.format + 1,
+            ..stamp
+        };
+        assert!(refusal(restored(&saves, older)).contains("format"));
+
+        // An entry that no longer comes to what it did.
+        let (header, mut entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        entries[1].after = entries[0].after.clone();
+        let data: GameData = DATA.parse()?;
+        let result = Server::restore(&data, stamp, header.clone(), entries);
+        assert!(matches!(result, Err(SaveError::Diverged { entry: 1, .. })));
+
+        // A save that lost its end.
+        let (_, mut entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        entries.pop();
+        let result = Server::restore(&data, stamp, header, entries);
+        assert!(matches!(result, Err(SaveError::Corrupt(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn a_forced_haunt_is_made_again() -> TestResult {
+        let (mut server, _) = server()?;
+        server.force_haunt(3);
+        let saves = save::MemorySaves::new();
+        let stamp = SaveStamp::of_data(DATA);
+        server.keep_saves(Box::new(saves.clone()), stamp);
+        let (again, _) = restored(&saves, stamp)?;
+        assert!(again.game().haunt_started());
+        assert_eq!(shown(&server), shown(&again));
+        Ok(())
+    }
+
+    #[test]
+    fn entries_pack_into_text_and_back() -> TestResult {
+        let (mut server, seat, saves, _) = saved_server()?;
+        for _ in 0..40 {
+            server.handle(seat, Command::EndTurn)?;
+        }
+        let entries = saves.look(|kept| kept.entries.clone());
+        let text = save::pack(&entries)?;
+        let plain = serde_json::to_string(&entries)?;
+        assert!(
+            text.chars().count() * 4 < plain.len(),
+            "{} of {}",
+            text.len(),
+            plain.len()
+        );
+        let back = save::unpack(&text)?;
+        assert_eq!(serde_json::to_string(&back)?, plain);
+        assert!(matches!(
+            save::unpack("not packed \u{2603}"),
+            Err(SaveError::Corrupt(_))
+        ));
         Ok(())
     }
 }

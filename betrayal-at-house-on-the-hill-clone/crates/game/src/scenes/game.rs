@@ -2,11 +2,13 @@
 
 use client::Client;
 use glam::Vec2;
+use server::save::SaveStore;
 use server::{LocalHost, Server};
 
 use crate::gfx::{Camera, DrawList};
 use crate::map::{Key, Map};
 use crate::map_view::Screen;
+use crate::saves::{self, Saves};
 use crate::scene::{Ctx, Scene, Transition};
 use crate::scenes::end::EndScreen;
 use crate::scenes::title::Title;
@@ -19,6 +21,8 @@ pub(crate) enum StartError {
     Client(#[from] client::ClientError),
     #[error(transparent)]
     Map(#[from] crate::map::MapError),
+    #[error(transparent)]
+    Save(#[from] server::save::SaveError),
 }
 
 /// Starts a server for those chosen, in this program, with one seat that plays them all,
@@ -36,15 +40,35 @@ pub(crate) fn start(ctx: &mut Ctx, chosen: &[usize]) -> Result<Map, StartError> 
     {
         server.force_haunt(number);
     }
+    // A new game is the one kept from now on.
+    saves::forget();
+    server.keep_saves(Box::new(Saves::default()), saves::stamp());
     let connection = LocalHost::new(server).connect(seat);
     let client = Client::new(Box::new(connection), ctx.data)?;
     Ok(Map::new(ctx.data, ctx.table, ctx.font, chosen, client)?)
+}
+
+/// The game that was kept, if there is one, brought back as it stood.
+pub(crate) fn resume(ctx: &mut Ctx) -> Result<Option<Map>, StartError> {
+    let mut store = Saves::default();
+    let Some((header, entries)) = store.load()? else {
+        return Ok(None);
+    };
+    let chosen = header.setup.chosen.clone();
+    let (mut server, seat) = Server::restore(ctx.data, saves::stamp(), header, entries)?;
+    server.resume_saves(Box::new(store), saves::stamp());
+    let connection = LocalHost::new(server).connect(seat);
+    let client = Client::new(Box::new(connection), ctx.data)?;
+    Ok(Some(Map::new(
+        ctx.data, ctx.table, ctx.font, &chosen, client,
+    )?))
 }
 
 impl Map {
     /// Back to the title, if the player has said so.
     fn leaving(&mut self, ctx: &mut Ctx) -> Transition {
         if self.take_leave() {
+            saves::forget();
             return Transition::Root(Box::new(Title::new(ctx)));
         }
         Transition::None

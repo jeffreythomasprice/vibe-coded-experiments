@@ -182,6 +182,8 @@ pub enum ServerMessage {
         /// Where play now stands, in words.
         to: String,
     },
+    /// The game was brought back from a save: this is the whole event log as it stands.
+    Resumed { log: Vec<rules::game::LogEntry> },
 }
 
 /// A client's way to a server. Sending never fails on the spot: whatever the server makes of

@@ -159,6 +159,12 @@ impl Client {
                 tracing::warn!(entries = log.len(), "play was taken back or forward");
                 self.log.clone_from(log);
             }
+            // A game brought back from a save: the log is all there is to take in.
+            ServerMessage::Resumed { ref log } => {
+                tracing::info!(entries = log.len(), "game resumed");
+                self.log.clone_from(log);
+                return;
+            }
         }
         self.pending.push(message);
     }

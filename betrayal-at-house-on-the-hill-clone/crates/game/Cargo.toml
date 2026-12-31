@@ -50,5 +50,6 @@ web-sys = { workspace = true, features = [
     "Performance",
     "PremultiplyAlpha",
     "Response",
+    "Storage",
     "Window",
 ] }
