@@ -308,6 +308,8 @@ impl ApplicationHandler<UserEvent> for App {
         let proxy = self.proxy.clone();
         let force_gl = self.options.force_gl;
         spawn_local(async move {
+            // The save that was kept is read first, so the stage can see it.
+            crate::saves::open().await;
             let result = Box::new(Renderer::new(window, force_gl).await);
             if proxy.send_event(UserEvent::RendererReady(result)).is_err() {
                 tracing::warn!("event loop closed before the renderer was ready");

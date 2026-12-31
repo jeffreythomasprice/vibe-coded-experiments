@@ -2,7 +2,7 @@
 //! since (see [`crate::journal`]): loading plays the journal over the setup again, which
 //! makes the same game, its log and its dice.
 //!
-//! Where a save goes is a [`SaveStore`]. The browser keeps them in local storage; a server
+//! Where a save goes is a [`SaveStore`]. The browser keeps them in IndexedDB; a server
 //! could keep them on a disk or send them over a network.
 
 use std::cell::RefCell;

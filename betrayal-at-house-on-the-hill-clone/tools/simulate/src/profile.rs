@@ -84,7 +84,7 @@ pub fn write(out: &mut impl Write, path: &Path, reports: &[Report]) -> io::Resul
     )?;
     writeln!(
         out,
-        "\nsave size at the end of a game (characters in local storage) and the slowest load\n"
+        "\nsave size at the end of a game (characters, as the browser would keep them) and the slowest load\n"
     )?;
     writeln!(
         out,

@@ -1,7 +1,6 @@
 in flight:
 
 
-
 todo:
 
 currently we have a client-server architecture, but we only support one client and the server is local
@@ -23,5 +22,3 @@ I want hovering over the "mask" entry in the item list to produce hover text ide
 this hover should appear anywhere on that line, the item sprite, or the text, or over the buttons like "use" or "drop"
 
 
-replace local storage with something that doesn't have as tight of a storage limit
-indexeddb?
