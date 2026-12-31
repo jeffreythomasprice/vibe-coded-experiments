@@ -37,6 +37,7 @@ mod rolls;
 mod scatter;
 mod script;
 mod scripts;
+mod snapshot;
 mod stacks;
 mod states;
 mod stuck;
@@ -149,10 +150,11 @@ pub enum Pick {
     Spot(Area, Pos),
 }
 
-/// The state of a game, and its rules.
-#[derive(Clone)]
+/// The state of a game, and its rules. It is saved whole as a [`snapshot`].
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Game {
     /// What the rooms and their printed rules are.
+    #[serde(skip, default = "snapshot::data_now")]
     pub data: Arc<GameData>,
     pub house: House,
     /// In turn order.
@@ -162,9 +164,11 @@ pub struct Game {
     /// How many more rooms the active character may enter this turn.
     pub moves_left: u32,
     /// The rooms that have to be entered to get the active character to each room.
+    #[serde(with = "data::pairs")]
     pub reach: HashMap<(Area, Pos), u32>,
     /// The rooms that are really entered to get to each room, with nothing slowing the
     /// way: what "you can always move at least 1 space" is judged by.
+    #[serde(with = "data::pairs")]
     pub(super) hops: HashMap<(Area, Pos), u32>,
     /// The active character has moved a room already this turn.
     pub(super) stepped: bool,
@@ -174,12 +178,14 @@ pub struct Game {
     pub reveal: Option<Reveal>,
     /// A room that was drawn for someone to fall into, and has not been put down yet.
     pub falling: Option<Falling>,
+    #[serde(with = "snapshot::decks")]
     pub decks: Decks,
     /// The deck each room draws from, by its id; none if it has no symbol.
     pub room_cards: HashMap<String, Option<CardKind>>,
     pub card: Option<OpenCard>,
     /// Cards still to be shown after the open one.
     pub queue: VecDeque<Source>,
+    #[serde(with = "data::pairs")]
     pub fixtures: HashMap<(Area, Pos), Vec<Lasting<Fixture>>>,
     /// The fixtures already used this turn.
     pub used_fixtures: HashSet<u32>,
@@ -203,6 +209,7 @@ pub struct Game {
     pub grant_due: bool,
     /// The tokens in rooms, by place. Ordered, as haunts go through them and a seed has to
     /// play out the same way every time.
+    #[serde(with = "data::pairs")]
     pub tokens: BTreeMap<(Area, Pos), Vec<String>>,
     /// The figures of the tokens that walk, kept in step with `tokens` by `tick`.
     pub figures: Vec<TokenFigure>,
@@ -243,6 +250,7 @@ pub struct Game {
     /// Whether the Mystic Elevator has moved since the villains last had their turn.
     pub villains: crate::monsters::VillainRound,
     /// Who discovered each room that only its first discoverer is rolled for.
+    #[serde(with = "data::pairs")]
     pub discoverers: HashMap<(Area, Pos), usize>,
     /// Ways between rooms that are not doors: secret stairs and passages, wall switches.
     pub links: Vec<Link>,
@@ -267,10 +275,13 @@ pub struct Game {
     /// A stack effect to ask about once the card is put away.
     pub(super) stack_due: Option<(cards::StackOp, data::StackKind, u32)>,
     /// The haunt in play: its counters, track and secrets, and how it ended.
+    #[serde(with = "snapshot::runtime")]
     pub rt: Option<HauntRuntime>,
     /// Code for haunts that have it, by number, in place of the haunt's data.
+    #[serde(skip)]
     pub scripts: HashMap<u32, Box<dyn HauntScript>>,
     /// What the screen has yet to be told.
+    #[serde(skip)]
     pub events: Vec<Event>,
     /// Haunt questions waiting to be put, and the one on the table.
     pub(super) asks: VecDeque<Ask>,
@@ -290,6 +301,7 @@ pub struct Game {
     pub(super) extra_turn: Option<usize>,
     /// Rooms that can no longer be entered, such as ones that have collapsed or burned, with
     /// the word for what happened to them.
+    #[serde(with = "data::pairs")]
     pub closed: HashMap<(Area, Pos), String>,
     /// Everything that has happened, oldest first. See `log.rs`.
     pub log: Vec<LogEntry>,

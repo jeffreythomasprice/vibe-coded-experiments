@@ -28,12 +28,12 @@ const ASLEEP: &str = "asleep";
 const WAKE_SANITY: &str = "wake_sanity";
 const WAKE_MIGHT: &str = "wake_might";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Dream {
     bed: Option<Room>,
     dreamer: Option<usize>,
     /// The ways out the traitor was offered to add.
-    offered: Vec<&'static str>,
+    offered: Vec<String>,
 }
 
 impl Dream {
@@ -107,12 +107,12 @@ impl Dream {
                     "Which way out is added to the house?",
                     names,
                 );
-                self.offered = rooms;
+                self.offered = rooms.iter().map(|room| (*room).to_owned()).collect();
             }
         }
     }
 
-    fn ask_where(&mut self, game: &mut Game, room: &'static str, rng: &mut fastrand::Rng) {
+    fn ask_where(&mut self, game: &mut Game, room: &str, rng: &mut fastrand::Rng) {
         let Some(traitor) = self.dreamer else {
             return;
         };
@@ -160,10 +160,10 @@ impl HauntScript for Dream {
         rng: &mut fastrand::Rng,
     ) {
         if key == WHICH
-            && let Some(&room) = self.offered.get(option)
+            && let Some(room) = self.offered.get(option).cloned()
         {
             self.offered.clear();
-            self.ask_where(game, room, rng);
+            self.ask_where(game, &room, rng);
         }
     }
 

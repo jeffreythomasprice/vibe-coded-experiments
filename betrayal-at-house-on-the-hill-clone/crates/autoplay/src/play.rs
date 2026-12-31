@@ -11,7 +11,7 @@ use server::{LocalHost, Server, ServerError};
 /// the game share, so that a seed always plays out the same way.
 pub struct Play {
     pub client: Client,
-    host: LocalHost,
+    pub(crate) host: LocalHost,
     pub rng: fastrand::Rng,
     /// What the game has said, not yet written down.
     pub events: Vec<Event>,

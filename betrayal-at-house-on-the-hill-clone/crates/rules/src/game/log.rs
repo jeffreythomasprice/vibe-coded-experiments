@@ -270,7 +270,7 @@ fn because(cause: &Option<String>) -> String {
 }
 
 /// How the game stood when it was last looked at.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct LogSnapshot {
     members: Vec<MemberSnap>,
     counters: Vec<(String, i64)>,
@@ -278,7 +278,7 @@ pub(super) struct LogSnapshot {
     monsters: BTreeMap<u32, (String, String, bool)>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct MemberSnap {
     stats: [u32; 4],
     items: Vec<(String, String, bool)>,

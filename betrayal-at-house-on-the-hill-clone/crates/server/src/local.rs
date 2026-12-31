@@ -54,6 +54,19 @@ impl LocalHost {
         self.server.borrow_mut().verify_save()
     }
 
+    /// What the journal holds so far, copied.
+    #[cfg(feature = "inspect")]
+    pub fn journal_entries(&self) -> Vec<crate::journal::Entry> {
+        self.server.borrow().journal_entries()
+    }
+
+    /// Plays the journal over the beginning, calling `each` with the entries done and the
+    /// game, from none to all.
+    #[cfg(feature = "inspect")]
+    pub fn replay_each(&self, each: impl FnMut(usize, &rules::game::Game)) {
+        self.server.borrow().replay_each(each);
+    }
+
     /// Looks at the whole game, which no client may.
     #[cfg(feature = "inspect")]
     pub fn inspect<T>(&self, look: impl FnOnce(&rules::game::Game) -> T) -> T {

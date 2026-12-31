@@ -29,7 +29,7 @@ const WAYS: [Side; 4] = [Side::North, Side::East, Side::South, Side::West];
 /// How far a Victim goes, on their own or led.
 const PACE: u32 = 2;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Feast {
     /// Where each living Victim is, and which way they face.
     victims: Vec<(Room, Side)>,

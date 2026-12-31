@@ -16,7 +16,7 @@ const DEFIED: &str = "dance_defy";
 const HOLD: &str = "dance_hold:";
 const FIDDLE: &str = "dance_fiddle:";
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Dance;
 
 impl Dance {

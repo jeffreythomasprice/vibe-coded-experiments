@@ -18,7 +18,7 @@ const DEAR: [&str; 6] = [
     "attic",
 ];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Family {
     /// Rooms that already hold a Zombie.
     taken: Vec<Room>,

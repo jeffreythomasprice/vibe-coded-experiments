@@ -21,7 +21,7 @@ const STRIKE: &str = "demon_strike:";
 const TRAITOR: &str = "traitor";
 const STRIKE_KEY: &str = "demon_strike_roll";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Solomon {
     /// The Demons the Ring holds.
     bound: BTreeSet<u32>,

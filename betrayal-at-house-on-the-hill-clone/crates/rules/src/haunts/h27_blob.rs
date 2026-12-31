@@ -31,7 +31,7 @@ const SOURCES: [&str; 12] = [
     "wine_cellar",
 ];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Blob {
     start: Option<Room>,
     grown: bool,

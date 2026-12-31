@@ -15,7 +15,7 @@ const CURSE: &str = "curse:";
 const FIND: &str = "find_doll";
 const HIDE: &str = "doll_room";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum Doll {
     Wax,
     China,
@@ -68,10 +68,10 @@ impl Doll {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Voodoo {
     /// Each hero's doll, and the room it is hidden in.
-    dolls: Vec<(usize, Doll, &'static str)>,
+    dolls: Vec<(usize, Doll, String)>,
     begun: bool,
     /// The heroes who have no doll yet, and the dolls not yet given to one.
     waiting: VecDeque<usize>,
@@ -105,7 +105,7 @@ impl Voodoo {
 
     fn hide(&mut self, game: &mut Game, doll: Doll, room: &'static str) {
         if let Some(hero) = self.waiting.pop_front() {
-            self.dolls.push((hero, doll, room));
+            self.dolls.push((hero, doll, room.to_owned()));
         }
         self.next_doll(game);
     }

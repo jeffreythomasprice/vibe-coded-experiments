@@ -13,7 +13,7 @@ const DEFUSE: &str = "defuse";
 const HIDE: &str = "hide_phantom";
 const BLAST: &str = "bomb_blast";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Phantom {
     /// Rooms it has been found in.
     haunted: Vec<Room>,

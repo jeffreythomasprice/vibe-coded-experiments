@@ -37,7 +37,7 @@ const PLACE: &str = "arm_place";
 const HEAD: &str = "head_place";
 const ELEVATOR: &str = "mystic_elevator";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Tentacles {
     tentacles: Pairs,
     seen_head: bool,
@@ -46,10 +46,10 @@ pub(super) struct Tentacles {
     lairs: Vec<Room>,
     arms_left: usize,
     /// The rooms offered to join the house, and the one being placed.
-    offered: Vec<&'static str>,
-    joining: Option<&'static str>,
+    offered: Vec<String>,
+    joining: Option<String>,
     /// The room of the Head, waiting for a place.
-    head_room: Option<&'static str>,
+    head_room: Option<String>,
     /// Who pulled free this turn, and pays double for each room.
     freed: Option<usize>,
 }
@@ -88,8 +88,9 @@ impl Tentacles {
                 .filter(|room| {
                     game.house.find(room).is_none() && !game.places_for_room(room, rng).is_empty()
                 })
+                .map(str::to_owned)
                 .collect();
-            match self.offered[..] {
+            match self.offered.clone().as_slice() {
                 [] => self.arms_left = 0,
                 [only] => {
                     self.join(game, only, rng);
@@ -113,9 +114,9 @@ impl Tentacles {
         }
     }
 
-    fn join(&mut self, game: &mut Game, room: &'static str, rng: &mut fastrand::Rng) {
+    fn join(&mut self, game: &mut Game, room: &str, rng: &mut fastrand::Rng) {
         let places = game.places_for_room(room, rng);
-        self.joining = Some(room);
+        self.joining = Some(room.to_owned());
         let prompt = format!("Where does the {} go?", room.replace('_', " "));
         game.ask_room(self.traitor, PLACE, &prompt, places, Vec::new());
         game.ask_builds(room);
@@ -176,14 +177,14 @@ impl HauntScript for Tentacles {
             ARM => self.arm(game, at),
             PLACE => {
                 if let Some(room) = self.joining.take()
-                    && game.build_room_at(room, at, rng)
+                    && game.build_room_at(&room, at, rng)
                 {
                     self.arm(game, at);
                 }
             }
             HEAD => {
                 if let Some(room) = self.head_room.take()
-                    && game.build_room_at(room, at, rng)
+                    && game.build_room_at(&room, at, rng)
                 {
                     self.show_head(game, at);
                 }
@@ -203,9 +204,9 @@ impl HauntScript for Tentacles {
         rng: &mut fastrand::Rng,
     ) {
         if key == GROW
-            && let Some(&room) = self.offered.get(option)
+            && let Some(room) = self.offered.get(option).cloned()
         {
-            self.join(game, room, rng);
+            self.join(game, &room, rng);
         }
     }
 
@@ -388,7 +389,7 @@ impl HauntScript for Tentacles {
         match standing {
             Some(at) => self.show_head(game, at),
             None => {
-                self.head_room = Some(room);
+                self.head_room = Some(room.to_owned());
                 let prompt = format!("Where does the {} go?", room.replace('_', " "));
                 game.ask_room(self.traitor, HEAD, &prompt, places, Vec::new());
                 game.ask_builds(room);

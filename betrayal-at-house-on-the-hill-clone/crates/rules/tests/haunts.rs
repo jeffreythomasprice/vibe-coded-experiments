@@ -858,8 +858,10 @@ icon = "a chalk mark"
 #[derive(Default)]
 struct Log(RefCell<Vec<String>>);
 
-#[derive(Clone)]
+/// Tests' scripts keep nothing a saved game would need, so what they hold is not saved.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Spy {
+    #[serde(skip)]
     log: Rc<Log>,
 }
 
@@ -1058,7 +1060,7 @@ fn a_registered_script_takes_the_place_of_the_data_and_its_hooks_are_called() ->
 
 #[test]
 fn a_script_can_hold_the_data_script_and_pass_hooks_on() -> TestResult {
-    #[derive(Clone)]
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Wrapper(rules::game::DataScript);
     impl HauntScript for Wrapper {
         fn setup(&mut self, game: &mut Game, rng: &mut fastrand::Rng) {
@@ -1158,19 +1160,19 @@ fn a_monster_that_attacks_and_loses_is_stunned_and_uses_only_its_traits() -> Tes
 }
 
 /// Sends every monster to one room.
-#[derive(Clone)]
-struct SendTo(&'static str);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+struct SendTo(String);
 
 impl HauntScript for SendTo {
     fn monster_targets(&self, game: &Game, _token: u32) -> Option<Vec<(Area, house::Pos)>> {
-        game.house.find(self.0).map(|at| vec![at])
+        game.house.find(&self.0).map(|at| vec![at])
     }
 }
 
 #[test]
 fn a_monster_beside_a_hero_can_still_move_one_room() -> TestResult {
     let (mut game, mut rng, number) = game_with(3, THE_WRAITH)?;
-    game.register_script(number, Box::new(SendTo("grand_staircase")));
+    game.register_script(number, Box::new(SendTo("grand_staircase".to_owned())));
     begin(&mut game, number, 0, &mut rng);
     let start = game.room_of(0).ok_or("nowhere")?;
     let kind = rules::monsters::Kind {

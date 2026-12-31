@@ -20,6 +20,7 @@ Games are played in parallel, on every core, and reported in seed order, so a sw
 | `--count C` | Play C seeds, starting at the scenario's `seed`. |
 | `--max-moves M` | Instead of the scenario's `max_moves`. |
 | `--log` | Print the log of every game. |
+| `--save-profile CSV` | Play each game's journal over again and measure what a save would cost with a snapshot every X turns, for X from 1 to 100 and three policies of what to keep: one row per turn of every game in `CSV`, a summary by game length in `CSV` with `.summary.csv`, and a table on stdout. Use `--max-moves 30000` to let games run to hundreds of turns. This is how `SNAPSHOT_EVERY_TURNS` was chosen. |
 | `--data PATH` | Read another `data.toml`. |
 
 The log goes to stdout. Warnings from the rules go to stderr; `RUST_LOG` changes what is shown; `RUST_LOG=client=info,server=debug,rules=info,house=info` shows every command and what came of it.

@@ -12,7 +12,7 @@ const MOST: usize = 20;
 const BURN: &str = "burn:";
 const BREED: &str = "breed";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Hellbeasts {
     /// What was rolled for the Firebats' moves this turn, noted as the first of them moves.
     roll: Cell<Option<u32>>,

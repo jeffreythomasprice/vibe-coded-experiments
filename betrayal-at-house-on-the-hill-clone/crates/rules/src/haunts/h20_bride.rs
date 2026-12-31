@@ -17,7 +17,7 @@ const CRYPT: &str = "place_crypt";
 /// The turn of the wedding on which it is done.
 const MARRIED: i64 = 3;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Bride {
     groom: Option<usize>,
 }

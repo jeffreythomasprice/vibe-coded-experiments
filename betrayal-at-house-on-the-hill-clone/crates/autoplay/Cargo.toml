@@ -12,6 +12,7 @@ fastrand.workspace = true
 house.workspace = true
 protocol.workspace = true
 json-serde.workspace = true
+miniz_oxide.workspace = true
 rooms.workspace = true
 rules.workspace = true
 serde.workspace = true

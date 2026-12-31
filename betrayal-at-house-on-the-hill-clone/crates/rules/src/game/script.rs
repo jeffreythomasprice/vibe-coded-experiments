@@ -142,6 +142,24 @@ impl<T: HauntScript + Clone + 'static> ScriptClone for T {
     }
 }
 
+/// What a script keeps, as JSON, so that a snapshot of a game can hold it. Every script that
+/// is `Serialize` and `Deserialize` has it, so one that keeps state cannot be left out.
+pub trait ScriptState {
+    fn save_state(&self) -> Result<serde_json::Value, serde_json::Error>;
+    fn load_state(&mut self, state: serde_json::Value) -> Result<(), serde_json::Error>;
+}
+
+impl<T: serde::Serialize + serde::de::DeserializeOwned> ScriptState for T {
+    fn save_state(&self) -> Result<serde_json::Value, serde_json::Error> {
+        serde_json::to_value(self)
+    }
+
+    fn load_state(&mut self, state: serde_json::Value) -> Result<(), serde_json::Error> {
+        *self = serde_json::from_value(state)?;
+        Ok(())
+    }
+}
+
 impl Clone for Box<dyn HauntScript> {
     fn clone(&self) -> Self {
         self.clone_script()
@@ -153,7 +171,7 @@ impl Clone for Box<dyn HauntScript> {
 ///
 /// While a hook runs the script is out of the game: what the hook does to the game does
 /// not call the hooks again.
-pub trait HauntScript: ScriptClone {
+pub trait HauntScript: ScriptClone + ScriptState {
     /// The haunt begins, after roles are settled.
     fn setup(&mut self, _game: &mut Game, _rng: &mut fastrand::Rng) {}
     /// A turn begins for the member, who has this role.
@@ -452,14 +470,14 @@ pub trait HauntScript: ScriptClone {
 }
 
 /// A script with nothing to say: every hook does what the trait does.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct NoScript;
 
 impl HauntScript for NoScript {}
 
 /// A haunt as its data says it: setup steps, track events, goals and what the escape room
 /// does.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DataScript {
     def: HauntDef,
 }

@@ -28,7 +28,7 @@ const RITUAL: &str = "aging:ritual";
 const BODY: [Stat; 2] = [Stat::Might, Stat::Speed];
 const MIND: [Stat; 2] = [Stat::Sanity, Stat::Knowledge];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Aging {
     /// Each explorer's age in decades, by seat.
     decades: Vec<u32>,

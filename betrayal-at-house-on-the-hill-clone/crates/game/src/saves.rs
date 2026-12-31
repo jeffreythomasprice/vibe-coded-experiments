@@ -3,9 +3,10 @@
 //! are held in memory.
 //!
 //! What is kept is the server's: see `server::save`. The header is one key, and the entries
-//! are in pieces of [`CHUNK`] each, so that a move rewrites only the last piece.
+//! are in pieces of [`CHUNK`] each, so that a move rewrites only the last piece. Each
+//! snapshot of the game is a key of its own.
 
-use server::save::{Entry, SaveError, SaveHeader, SaveStamp, SaveStore};
+use server::save::{Entry, SaveError, SaveHeader, SaveStamp, SaveStore, Saved, Snapshot};
 
 /// The text of the game's data, which the stamp of a save says it was made with.
 const GAME_DATA: &str = include_str!("../../../data.toml");
@@ -39,7 +40,7 @@ impl Saves {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl SaveStore for Saves {
-    fn load(&mut self) -> Result<Option<(SaveHeader, Vec<Entry>)>, SaveError> {
+    fn load(&mut self) -> Result<Option<Saved>, SaveError> {
         self.memory.load()
     }
 
@@ -47,9 +48,10 @@ impl SaveStore for Saves {
         &mut self,
         header: &SaveHeader,
         entries: &[Entry],
+        snapshots: &[Snapshot],
         from: usize,
     ) -> Result<(), SaveError> {
-        self.memory.write(header, entries, from)
+        self.memory.write(header, entries, snapshots, from)
     }
 
     fn clear(&mut self) -> Result<(), SaveError> {
@@ -61,12 +63,16 @@ impl SaveStore for Saves {
 mod web {
     use server::save::CHUNK;
 
-    use super::{Entry, SaveError, SaveHeader, SaveStore, Saves};
+    use super::{Entry, SaveError, SaveHeader, SaveStore, Saved, Saves, Snapshot};
 
     const HEADER: &str = "betrayal/save/header";
 
     fn chunk_key(place: usize) -> String {
         format!("betrayal/save/chunk/{place}")
+    }
+
+    fn snapshot_key(place: usize) -> String {
+        format!("betrayal/save/snapshot/{place}")
     }
 
     fn storage() -> Result<web_sys::Storage, SaveError> {
@@ -105,7 +111,7 @@ mod web {
     }
 
     impl SaveStore for Saves {
-        fn load(&mut self) -> Result<Option<(SaveHeader, Vec<Entry>)>, SaveError> {
+        fn load(&mut self) -> Result<Option<Saved>, SaveError> {
             let storage = storage()?;
             let Some(text) = read(&storage, HEADER)? else {
                 return Ok(None);
@@ -118,13 +124,24 @@ mod web {
                     .ok_or_else(|| SaveError::Corrupt(format!("piece {place} is missing")))?;
                 entries.extend(server::save::unpack(&chunk)?);
             }
-            Ok(Some((header, entries)))
+            let mut snapshots = Vec::with_capacity(header.snapshots.len());
+            for (place, &at) in header.snapshots.iter().enumerate() {
+                let packed = read(&storage, &snapshot_key(place))?
+                    .ok_or_else(|| SaveError::Corrupt(format!("snapshot {place} is missing")))?;
+                snapshots.push(Snapshot { at, packed });
+            }
+            Ok(Some(Saved {
+                header,
+                entries,
+                snapshots,
+            }))
         }
 
         fn write(
             &mut self,
             header: &SaveHeader,
             entries: &[Entry],
+            snapshots: &[Snapshot],
             from: usize,
         ) -> Result<(), SaveError> {
             let storage = storage()?;
@@ -140,6 +157,17 @@ mod web {
                 remove(&storage, &chunk_key(place))?;
                 place += 1;
             }
+            // Snapshots of the game as it was after more entries than `from` are new or
+            // changed; the rest are as they were.
+            let first = snapshots.partition_point(|snapshot| snapshot.at <= from);
+            for (place, snapshot) in snapshots.iter().enumerate().skip(first) {
+                put(&storage, &snapshot_key(place), &snapshot.packed)?;
+            }
+            let mut place = snapshots.len();
+            while read(&storage, &snapshot_key(place))?.is_some() {
+                remove(&storage, &snapshot_key(place))?;
+                place += 1;
+            }
             // The header last, so that it only ever describes what is all there.
             let text = serde_json::to_string(header)
                 .map_err(|error| SaveError::Corrupt(error.to_string()))?;
@@ -152,6 +180,11 @@ mod web {
             let mut place = 0;
             while read(&storage, &chunk_key(place))?.is_some() {
                 remove(&storage, &chunk_key(place))?;
+                place += 1;
+            }
+            let mut place = 0;
+            while read(&storage, &snapshot_key(place))?.is_some() {
+                remove(&storage, &snapshot_key(place))?;
                 place += 1;
             }
             Ok(())

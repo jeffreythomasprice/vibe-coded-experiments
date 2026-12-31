@@ -16,7 +16,7 @@ use protocol::{Cheat, Command, DEFAULT_SEAT_NAME, SeatId, SeatInfo, ServerMessag
 use rules::game::{Game, GameError, GameView, Viewer};
 use thiserror::Error;
 
-use journal::{Entry, Journal, Kind};
+use journal::{Entry, Journal, Kind, Snapshot};
 pub use local::{LocalConnection, LocalHost};
 use save::{SaveError, SaveHeader, SaveStamp, SaveStore, Setup};
 
@@ -480,12 +480,23 @@ impl Server {
             entries: self.journal.len(),
             at: self.journal.at(),
             end: self.journal.end().clone(),
+            snapshots: self
+                .journal
+                .snapshots()
+                .iter()
+                .map(|each| each.at)
+                .collect(),
             rng: self.rng.get_seed(),
             mobs: self.game.mobs(),
             cheats: self.cheats,
             cheats_used: self.cheats_used,
         };
-        match saver.store.write(&header, self.journal.entries(), from) {
+        match saver.store.write(
+            &header,
+            self.journal.entries(),
+            self.journal.snapshots(),
+            from,
+        ) {
             Ok(()) => {
                 saver.from = None;
                 tracing::debug!(from, entries = header.entries, "game saved");
@@ -502,6 +513,7 @@ impl Server {
         stamp: SaveStamp,
         header: SaveHeader,
         entries: Vec<Entry>,
+        snapshots: Vec<Snapshot>,
     ) -> Result<(Self, SeatId), SaveError> {
         if header.stamp.format != stamp.format {
             return Err(SaveError::Format);
@@ -516,6 +528,12 @@ impl Server {
                 entries.len()
             )));
         }
+        let marked: Vec<usize> = snapshots.iter().map(|each| each.at).collect();
+        if marked != header.snapshots || marked.iter().any(|&at| at > entries.len()) {
+            return Err(SaveError::Corrupt(
+                "its snapshots are not the ones it says".to_owned(),
+            ));
+        }
         let setup = header.setup.clone();
         let (mut server, seat) = Self::new(
             data,
@@ -529,14 +547,17 @@ impl Server {
         }
         server.sync();
         let count = entries.len();
-        let (journal, game) =
-            Journal::restored(server.game.clone(), entries, header.end.clone(), try_replay)?;
+        let (journal, game) = Journal::restored(
+            server.game.clone(),
+            entries,
+            snapshots,
+            header.at,
+            header.end.clone(),
+            try_replay,
+        )?;
         server.journal = journal;
         server.game = game;
-        if header.at < count {
-            server.game = server.journal.rebuild(header.at, false, replay).0;
-            server.journal.go(header.at);
-        } else {
+        if header.at >= count {
             server.game.put_mobs(&header.mobs);
         }
         server.rng = fastrand::Rng::with_seed(header.rng);
@@ -563,7 +584,7 @@ impl Server {
     fn go_to(&mut self, point: usize) {
         self.journal.leave(&self.game);
         self.game = self.journal.rebuild(point, false, replay).0;
-        self.journal.go(point);
+        self.journal.go(point, &self.game);
         let log = self.game.log.clone();
         let to = Journal::mark(&self.game).label;
         for seat in &mut self.seats {
@@ -584,6 +605,25 @@ impl Server {
     }
 }
 
+/// The fields of a game that are hash sets or maps, which are lists of no set order.
+#[cfg(any(test, feature = "inspect"))]
+const UNORDERED: &[&str] = &[
+    "used_fixtures",
+    "spent",
+    "escaped",
+    "converted",
+    "destroyed",
+    "acted_this_turn",
+    "done_actions",
+    "done_rooms",
+    "discoverers",
+    "fixtures",
+    "closed",
+    "piles",
+    "companions",
+    "attempts",
+];
+
 /// Takes out what a replay does not keep exact: where each figure stands and drifts.
 #[cfg(any(test, feature = "inspect"))]
 fn strip(value: &mut serde_json::Value) {
@@ -594,6 +634,21 @@ fn strip(value: &mut serde_json::Value) {
             map.remove("reach");
             map.remove("figures");
             map.remove("known_rooms");
+            // Sets and maps are written in the order a hash keeps them, which is another
+            // for every game made again from text.
+            for key in UNORDERED {
+                if let Some(serde_json::Value::Array(items)) = map.get_mut(*key) {
+                    items.sort_by_cached_key(serde_json::Value::to_string);
+                }
+            }
+            // Everything the ledger holds is a set or a map.
+            if let Some(serde_json::Value::Object(ledger)) = map.get_mut("ledger") {
+                for items in ledger.values_mut() {
+                    if let serde_json::Value::Array(items) = items {
+                        items.sort_by_cached_key(serde_json::Value::to_string);
+                    }
+                }
+            }
             map.values_mut().for_each(strip);
         }
         serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
@@ -761,10 +816,35 @@ impl Server {
         }
         // Starting from a copy part of the way along must come to the same game.
         let (quick, _) = self.journal.rebuild(self.journal.len(), false, replay);
-        if json(&quick) != again {
-            return Err("replaying from a copy kept on the way differs".to_owned());
+        let quick = json(&quick);
+        if quick != again {
+            let at = first_difference(&again, &quick, String::new());
+            return Err(format!(
+                "replaying from a snapshot differs from replaying from the beginning at {at}"
+            ));
         }
         Ok(self.journal.len())
+    }
+
+    /// What the journal holds so far, copied.
+    pub fn journal_entries(&self) -> Vec<Entry> {
+        self.journal.entries().to_vec()
+    }
+
+    /// Plays the journal over the game's beginning, calling `each` with how many entries
+    /// are done and the game, once for the beginning and again after every entry. For the
+    /// experiments that measure what a save costs.
+    pub fn replay_each(&self, mut each: impl FnMut(usize, &Game)) {
+        let mut game = self.journal.base().clone();
+        each(0, &game);
+        for (place, entry) in self.journal.entries().iter().enumerate() {
+            game.put_mobs(&entry.mobs);
+            let mut rng = entry.rng.clone();
+            replay(&mut game, &mut rng, &entry.kind);
+            drop(game.take_events());
+            drop(game.take_log());
+            each(place + 1, &game);
+        }
     }
 
     /// Writes the journal out as a save would be, reads it back, plays it over the game's
@@ -776,17 +856,19 @@ impl Server {
         }
         let text = serde_json::to_string(self.journal.entries()).map_err(|e| e.to_string())?;
         let entries: Vec<Entry> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string(self.journal.snapshots()).map_err(|e| e.to_string())?;
+        let snapshots: Vec<Snapshot> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let count = entries.len();
-        let (kept, mut game) = Journal::restored(
+        let (_, mut game) = Journal::restored(
             self.journal.base().clone(),
             entries,
+            snapshots,
+            self.journal.at(),
             self.journal.end().clone(),
             try_replay,
         )
         .map_err(|error| error.to_string())?;
-        if self.journal.at() < count {
-            game = kept.rebuild(self.journal.at(), false, replay).0;
-        } else {
+        if self.journal.at() >= count {
             game.put_mobs(&self.game.mobs());
         }
         let everyone = Viewer {
@@ -1278,11 +1360,13 @@ mod tests {
         stamp: SaveStamp,
     ) -> Result<(Server, SeatId), Box<dyn std::error::Error>> {
         let data: GameData = DATA.parse()?;
-        let (header, entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        let kept = saves.clone().load()?.ok_or("nothing was saved")?;
         // What is kept must be able to cross a wire or a storage as text.
-        let header: SaveHeader = serde_json::from_str(&serde_json::to_string(&header)?)?;
-        let entries: Vec<Entry> = serde_json::from_str(&serde_json::to_string(&entries)?)?;
-        Ok(Server::restore(&data, stamp, header, entries)?)
+        let header: SaveHeader = serde_json::from_str(&serde_json::to_string(&kept.header)?)?;
+        let entries: Vec<Entry> = serde_json::from_str(&serde_json::to_string(&kept.entries)?)?;
+        let snapshots: Vec<Snapshot> =
+            serde_json::from_str(&serde_json::to_string(&kept.snapshots)?)?;
+        Ok(Server::restore(&data, stamp, header, entries, snapshots)?)
     }
 
     #[test]
@@ -1345,6 +1429,50 @@ mod tests {
     }
 
     #[test]
+    fn a_save_holds_a_snapshot_every_few_turns_and_loads_from_the_newest() -> TestResult {
+        let (mut server, seat, saves, stamp) = saved_server()?;
+        for _ in 0..60 {
+            server.handle(seat, Command::EndTurn)?;
+            server.tick(0.0);
+        }
+        let ats = saves.look(|kept| {
+            kept.snapshots
+                .iter()
+                .map(|each| each.at)
+                .collect::<Vec<_>>()
+        });
+        assert!(ats.len() >= 10, "{ats:?}");
+        assert!(ats.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(
+            saves.look(|kept| kept.header.as_ref().map(|h| h.snapshots.clone())),
+            Some(ats)
+        );
+        let (mut again, again_seat) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&again));
+        // Both go on the same way from the snapshot.
+        for _ in 0..8 {
+            server.handle(seat, Command::EndTurn)?;
+            again.handle(again_seat, Command::EndTurn)?;
+        }
+        assert_eq!(shown(&server), shown(&again));
+        assert!(again.verify_journal()? >= 68);
+        assert!(again.verify_save()? >= 68);
+
+        // Taking play back to before most of the snapshots, and moving on, drops the later ones.
+        server.handle(seat, Command::Cheat(Cheat::Enable(true)))?;
+        server.handle(seat, Command::Cheat(Cheat::Rewind { to: 20 }))?;
+        let (back, _) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&back));
+        server.handle(seat, Command::EndTurn)?;
+        let (moved, _) = restored(&saves, stamp)?;
+        assert_eq!(shown(&server), shown(&moved));
+        let kept = saves.look(|kept| kept.snapshots.iter().map(|each| each.at).max());
+        assert!(kept.is_some_and(|at| at <= server.journal.len()));
+        assert!(server.journal.len() < 40);
+        Ok(())
+    }
+
+    #[test]
     fn a_game_that_was_set_up_by_hand_is_not_saved() -> TestResult {
         let (mut server, _) = server()?;
         server.director();
@@ -1378,16 +1506,17 @@ mod tests {
         assert!(refusal(restored(&saves, older)).contains("format"));
 
         // An entry that no longer comes to what it did.
-        let (header, mut entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        let kept = saves.clone().load()?.ok_or("nothing was saved")?;
+        let (header, mut entries) = (kept.header, kept.entries);
         entries[1].after = entries[0].after.clone();
         let data: GameData = DATA.parse()?;
-        let result = Server::restore(&data, stamp, header.clone(), entries);
+        let result = Server::restore(&data, stamp, header.clone(), entries, Vec::new());
         assert!(matches!(result, Err(SaveError::Diverged { entry: 1, .. })));
 
         // A save that lost its end.
-        let (_, mut entries) = saves.clone().load()?.ok_or("nothing was saved")?;
+        let mut entries = saves.clone().load()?.ok_or("nothing was saved")?.entries;
         entries.pop();
-        let result = Server::restore(&data, stamp, header, entries);
+        let result = Server::restore(&data, stamp, header, entries, Vec::new());
         assert!(matches!(result, Err(SaveError::Corrupt(_))));
         Ok(())
     }

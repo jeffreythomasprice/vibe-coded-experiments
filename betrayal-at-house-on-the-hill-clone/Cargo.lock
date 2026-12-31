@@ -233,6 +233,7 @@ dependencies = [
  "fastrand",
  "house",
  "json-serde",
+ "miniz_oxide 0.8.9",
  "protocol",
  "rooms",
  "rules",

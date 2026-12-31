@@ -1,6 +1,7 @@
 in flight:
 
 
+
 todo:
 
 currently we have a client-server architecture, but we only support one client and the server is local
@@ -12,14 +13,15 @@ when information is being displayed that relates to another seat taking action t
 we don't need to be robust to disconnects yet, if a seat disconnects we can just warn everybody and prevent the game from continuing
 
 
-we have a replay mechanism that is used for both moving to specific places on the event log timeline with cheat mode, and for reloading a saved game
-theoretically this slows down when the event log grows big enough
-let's see if we can mitigate that by having the option to take a bigger or more complete snapshot periodically at some events
-the goal would be that we start from the most recent snapshot and only replay events after that
-we'll take such a snapshot every X turns, where X is a constant somewhere
-this will obviously need more storage space to hold the whole save game, because we have to take these snapshots
-let's do some experiments first to see if we can determine a good value for X
-we can run a bunch of simulated games using the simulate tool, of various numbers of total simulated turns, and using various values for X, and then measure how big the resulting save file would be when stored as a save file in the browser
-we can then graph the results and try to guess a good value for X
-we should make sure the number of simulated turns covers a good range, e.g. some games are just a few turns, some games are hundreds of turns
-once we have this in place, moving to an event on the log or reloading a save game should be very quick in all cases, because we'll always by max X turns worth of events to replay from a snapshot
+I have the omen card "mask"
+I open up my items menu
+the mask shows up with only the text "Once a turn: a sanity check."
+when I click on "use" I now get the full item card, with a description of the full item
+however, now that I can see the full text of the item, I can't change my mind and not use it, I must roll
+there needs to be some way to see the item (or omen in this case) card without using it
+I want hovering over the "mask" entry in the item list to produce hover text identical to the item card text
+this hover should appear anywhere on that line, the item sprite, or the text, or over the buttons like "use" or "drop"
+
+
+replace local storage with something that doesn't have as tight of a storage limit
+indexeddb?

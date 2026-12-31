@@ -27,7 +27,7 @@ const EXITS: [&str; 5] = [
     "collapsed_room",
 ];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Airborne {
     /// Parachutes not yet found.
     hidden: usize,

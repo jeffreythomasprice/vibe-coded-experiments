@@ -14,7 +14,7 @@ const HOLE: &str = "hole_boat";
 /// The blows it takes before the one that sinks it.
 const HULL: i64 = 4;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Flood {
     launched: bool,
 }

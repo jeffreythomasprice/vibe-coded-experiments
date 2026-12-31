@@ -13,10 +13,10 @@ use rules::game::MobSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use crate::journal::{Entry, Kind};
+pub use crate::journal::{Entry, Kind, SNAPSHOT_EVERY_TURNS, Snapshot};
 
 /// Bumped when the layout of a save changes.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
 
 /// What a save was made with. A save is refused unless it matches what is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +66,8 @@ pub struct SaveHeader {
     pub at: usize,
     /// The newest point on the timeline.
     pub end: Mark,
+    /// How many entries had been done at each snapshot kept with the save, oldest first.
+    pub snapshots: Vec<usize>,
     /// The dice now.
     pub rng: u64,
     /// Where everyone stood last.
@@ -100,40 +102,50 @@ pub enum SaveError {
 /// How many entries a store that keeps text may put in one piece.
 pub const CHUNK: usize = 64;
 
-/// Entries as text for a store that keeps strings: written out as JSON, deflated, and each
-/// byte put in a character of its own, which such stores take whole.
-pub fn pack(entries: &[Entry]) -> Result<String, SaveError> {
-    let json =
-        serde_json::to_vec(entries).map_err(|error| SaveError::Corrupt(error.to_string()))?;
-    let packed = miniz_oxide::deflate::compress_to_vec(&json, 6);
-    Ok(packed.into_iter().map(char::from).collect())
+/// Bytes as text for a store that keeps strings: deflated, and each byte put in a character
+/// of its own, which such stores take whole.
+pub(crate) fn to_text(bytes: &[u8]) -> String {
+    let packed = miniz_oxide::deflate::compress_to_vec(bytes, 6);
+    packed.into_iter().map(char::from).collect()
 }
 
-/// What [`pack`] made, as the entries.
-pub fn unpack(text: &str) -> Result<Vec<Entry>, SaveError> {
+/// What [`to_text`] made, as the bytes.
+pub(crate) fn from_text(text: &str) -> Result<Vec<u8>, SaveError> {
     let bytes = text
         .chars()
         .map(|each| u8::try_from(u32::from(each)))
         .collect::<Result<Vec<u8>, _>>()
         .map_err(|_| SaveError::Corrupt("a piece of it is not what was written".to_owned()))?;
-    let json = miniz_oxide::inflate::decompress_to_vec(&bytes).map_err(|error| {
-        SaveError::Corrupt(format!("a piece of it will not unpack ({error:?})"))
-    })?;
-    serde_json::from_slice(&json).map_err(|error| SaveError::Corrupt(error.to_string()))
+    miniz_oxide::inflate::decompress_to_vec(&bytes)
+        .map_err(|error| SaveError::Corrupt(format!("a piece of it will not unpack ({error:?})")))
+}
+
+/// Entries as text for a store that keeps strings: written out as JSON, then [`to_text`].
+pub fn pack(entries: &[Entry]) -> Result<String, SaveError> {
+    let json =
+        serde_json::to_vec(entries).map_err(|error| SaveError::Corrupt(error.to_string()))?;
+    Ok(to_text(&json))
+}
+
+/// What [`pack`] made, as the entries.
+pub fn unpack(text: &str) -> Result<Vec<Entry>, SaveError> {
+    serde_json::from_slice(&from_text(text)?).map_err(|error| SaveError::Corrupt(error.to_string()))
 }
 
 /// A place saves are kept. One game at a time.
 pub trait SaveStore {
-    /// The game that was kept, if there was one.
-    fn load(&mut self) -> Result<Option<(SaveHeader, Vec<Entry>)>, SaveError>;
+    /// The game that was kept, if there was one: its entries and its snapshots.
+    fn load(&mut self) -> Result<Option<Saved>, SaveError>;
 
     /// Keeps the game. The entries before `from` are as they were when last written, so
     /// only the rest need be: `entries` is all of them, and there may be fewer than there
-    /// were.
+    /// were. Likewise the snapshots taken after `from` entries or fewer: `snapshots` is
+    /// all of them, oldest first.
     fn write(
         &mut self,
         header: &SaveHeader,
         entries: &[Entry],
+        snapshots: &[Snapshot],
         from: usize,
     ) -> Result<(), SaveError>;
 
@@ -141,11 +153,19 @@ pub trait SaveStore {
     fn clear(&mut self) -> Result<(), SaveError>;
 }
 
+/// A game as a store gives it back.
+pub struct Saved {
+    pub header: SaveHeader,
+    pub entries: Vec<Entry>,
+    pub snapshots: Vec<Snapshot>,
+}
+
 /// What a [`MemorySaves`] holds, for a test to look at.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Kept {
     pub header: Option<SaveHeader>,
     pub entries: Vec<Entry>,
+    pub snapshots: Vec<Snapshot>,
     /// The `from` of every write, oldest first.
     pub writes: Vec<usize>,
 }
@@ -166,24 +186,30 @@ impl MemorySaves {
 }
 
 impl SaveStore for MemorySaves {
-    fn load(&mut self) -> Result<Option<(SaveHeader, Vec<Entry>)>, SaveError> {
+    fn load(&mut self) -> Result<Option<Saved>, SaveError> {
         let kept = self.0.borrow();
-        Ok(kept
-            .header
-            .clone()
-            .map(|header| (header, kept.entries.clone())))
+        Ok(kept.header.clone().map(|header| Saved {
+            header,
+            entries: kept.entries.clone(),
+            snapshots: kept.snapshots.clone(),
+        }))
     }
 
     fn write(
         &mut self,
         header: &SaveHeader,
         entries: &[Entry],
+        snapshots: &[Snapshot],
         from: usize,
     ) -> Result<(), SaveError> {
         let mut kept = self.0.borrow_mut();
         kept.entries.truncate(from);
         kept.entries
             .extend_from_slice(&entries[from.min(entries.len())..]);
+        kept.snapshots.retain(|snapshot| snapshot.at <= from);
+        let have = kept.snapshots.len();
+        kept.snapshots
+            .extend_from_slice(&snapshots[have.min(snapshots.len())..]);
         kept.header = Some(header.clone());
         kept.writes.push(from);
         Ok(())
@@ -199,11 +225,17 @@ impl SaveStore for MemorySaves {
 pub struct NoSaves;
 
 impl SaveStore for NoSaves {
-    fn load(&mut self) -> Result<Option<(SaveHeader, Vec<Entry>)>, SaveError> {
+    fn load(&mut self) -> Result<Option<Saved>, SaveError> {
         Ok(None)
     }
 
-    fn write(&mut self, _: &SaveHeader, _: &[Entry], _: usize) -> Result<(), SaveError> {
+    fn write(
+        &mut self,
+        _: &SaveHeader,
+        _: &[Entry],
+        _: &[Snapshot],
+        _: usize,
+    ) -> Result<(), SaveError> {
         Ok(())
     }
 

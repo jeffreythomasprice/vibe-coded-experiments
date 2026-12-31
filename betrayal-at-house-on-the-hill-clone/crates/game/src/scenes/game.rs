@@ -51,11 +51,17 @@ pub(crate) fn start(ctx: &mut Ctx, chosen: &[usize]) -> Result<Map, StartError> 
 /// The game that was kept, if there is one, brought back as it stood.
 pub(crate) fn resume(ctx: &mut Ctx) -> Result<Option<Map>, StartError> {
     let mut store = Saves::default();
-    let Some((header, entries)) = store.load()? else {
+    let Some(saved) = store.load()? else {
         return Ok(None);
     };
-    let chosen = header.setup.chosen.clone();
-    let (mut server, seat) = Server::restore(ctx.data, saves::stamp(), header, entries)?;
+    let chosen = saved.header.setup.chosen.clone();
+    let (mut server, seat) = Server::restore(
+        ctx.data,
+        saves::stamp(),
+        saved.header,
+        saved.entries,
+        saved.snapshots,
+    )?;
     server.resume_saves(Box::new(store), saves::stamp());
     let connection = LocalHost::new(server).connect(seat);
     let client = Client::new(Box::new(connection), ctx.data)?;

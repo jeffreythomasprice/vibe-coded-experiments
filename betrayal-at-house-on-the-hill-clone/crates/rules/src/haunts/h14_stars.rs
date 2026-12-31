@@ -20,7 +20,7 @@ const THROW: &str = "throw_paint";
 const STORE: &str = "place_store:";
 const OFFER: &str = "sacrifice:";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Stars {
     begun: bool,
 }

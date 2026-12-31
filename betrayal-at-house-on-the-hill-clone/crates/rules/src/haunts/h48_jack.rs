@@ -21,7 +21,7 @@ const STUDIED: &str = "jack_study";
 const STUDY_MIGHT: &str = "study_might";
 const STUDY_KNOWLEDGE: &str = "study_knowledge";
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Jack;
 
 impl Jack {

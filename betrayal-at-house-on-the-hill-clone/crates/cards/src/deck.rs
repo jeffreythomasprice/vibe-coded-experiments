@@ -18,7 +18,35 @@ pub struct Decks {
     omens: Pile,
 }
 
+/// What of the decks changes as a game goes on: the piles, whose places are in
+/// [`Decks::cards`] (the cards themselves are the game data's, and are not repeated).
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub struct Piles {
+    events: Pile,
+    items: Pile,
+    omens: Pile,
+}
+
 impl Decks {
+    /// The piles alone, to be saved.
+    pub fn piles(&self) -> Piles {
+        Piles {
+            events: self.events.clone(),
+            items: self.items.clone(),
+            omens: self.omens.clone(),
+        }
+    }
+
+    /// The decks as they were when [`Decks::piles`] was taken, with `cards` the data's.
+    pub fn from_piles(cards: &[Card], piles: Piles) -> Self {
+        Self {
+            cards: cards.to_vec(),
+            events: piles.events,
+            items: piles.items,
+            omens: piles.omens,
+        }
+    }
+
     /// The same decks with no telling what comes next: how many cards each pile holds
     /// stays, but not which.
     pub fn hidden(&self) -> Self {

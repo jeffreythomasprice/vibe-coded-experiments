@@ -18,7 +18,7 @@ const ROB: &str = "rob:";
 /// The rooms where the true name can be found, besides that of the Sarcophagus.
 const STUDIES: [&str; 2] = ["research_laboratory", "library"];
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Mummy;
 
 impl Mummy {

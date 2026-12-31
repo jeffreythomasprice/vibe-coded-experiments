@@ -23,7 +23,7 @@ const DOMINATE: &str = "dominate:";
 const DOMINATE_KEY: &str = "dominate_will";
 
 /// What follows a Vampire's win of a contest of wills.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum After {
     /// The game's Vampire draws the hero into its room.
     Draw(Room),
@@ -31,7 +31,7 @@ enum After {
     Offer(usize, Room),
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Dracula {
     /// Where each Vampire monster was last, to turn it back to.
     last: HashMap<u32, Room>,

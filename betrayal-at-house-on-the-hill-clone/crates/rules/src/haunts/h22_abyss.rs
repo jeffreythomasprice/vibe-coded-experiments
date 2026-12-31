@@ -18,7 +18,7 @@ const PASSAGES: [(&str, &str); 2] = [
     ("secret_passage", "Secret Passage"),
 ];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Abyss {
     start: Option<Room>,
     begun: bool,
@@ -27,7 +27,7 @@ pub(super) struct Abyss {
     /// Whose player is collapsing rooms, and how many they still have to.
     owed: (usize, u32),
     /// The events offered to the traitor in the basement.
-    offered: Vec<&'static str>,
+    offered: Vec<String>,
     /// The next event drawn is not to be offered again.
     searched: bool,
 }
@@ -204,7 +204,7 @@ impl HauntScript for Abyss {
         if found.is_empty() {
             return false;
         }
-        self.offered = found.iter().map(|each| each.0).collect();
+        self.offered = found.iter().map(|each| each.0.to_owned()).collect();
         let mut options = vec!["Draw as usual".to_owned()];
         options.extend(found.iter().map(|each| format!("Find {}", each.1)));
         game.ask(member, SEARCH, "Search the event stack?", options);
@@ -222,7 +222,7 @@ impl HauntScript for Abyss {
         if key != SEARCH {
             return;
         }
-        if let Some(&id) = option.checked_sub(1).and_then(|at| self.offered.get(at)) {
+        if let Some(id) = option.checked_sub(1).and_then(|at| self.offered.get(at)) {
             game.decks.search(id, rng);
         }
         self.searched = true;

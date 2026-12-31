@@ -13,15 +13,15 @@ const WEAKENED: &str = "worm:weaken:";
 /// The lengths of body at which the house gives way.
 const GROWN: i64 = 16;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Head {
     token: u32,
     at: Room,
     weak: bool,
-    counter: &'static str,
+    counter: String,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Worm {
     heads: Vec<Head>,
 }
@@ -82,7 +82,7 @@ impl HauntScript for Worm {
                         token,
                         at,
                         weak: false,
-                        counter,
+                        counter: counter.to_owned(),
                     });
                 }
             }
@@ -151,7 +151,7 @@ impl HauntScript for Worm {
             return true;
         }
         let needed = i64::try_from(game.party.len().div_ceil(2)).unwrap_or(1);
-        if game.change_counter(self.heads[place].counter, 1) >= needed {
+        if game.change_counter(&self.heads[place].counter, 1) >= needed {
             self.heads.remove(place);
             game.kill_monster(token);
         }

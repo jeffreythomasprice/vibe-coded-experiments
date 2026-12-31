@@ -22,7 +22,7 @@ const SHAFTS: [(&str, &str); 3] = [
     ("gallery", "ballroom"),
 ];
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Body {
     owner: usize,
     at: Room,
@@ -31,7 +31,7 @@ struct Body {
     marks: usize,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Souls {
     bodies: Vec<Body>,
     /// Whose body is being struck, until the harm has landed.

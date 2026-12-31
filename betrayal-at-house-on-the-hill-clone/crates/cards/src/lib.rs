@@ -12,7 +12,7 @@ mod resolve;
 #[cfg(test)]
 mod tests;
 
-pub use deck::Decks;
+pub use deck::{Decks, Piles};
 pub use describe::{
     condition_rules, describe, describe_aid, describe_all, describe_test, fixture_details,
     fixture_rules, item_rules, outcome_range, outcome_text,

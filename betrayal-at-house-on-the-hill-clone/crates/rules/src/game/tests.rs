@@ -3781,8 +3781,12 @@ fn an_attacker_may_use_a_roll_aid_on_the_roll_before_it_is_settled() -> TestResu
 fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestResult {
     use std::sync::{Arc, Mutex};
 
-    #[derive(Clone)]
-    struct Listener(Arc<Mutex<Vec<(u32, u32)>>>);
+    /// Listens to what it is told; what it heard is not part of a game that is saved.
+    #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+    struct Listener {
+        #[serde(skip)]
+        heard: Arc<Mutex<Vec<(u32, u32)>>>,
+    }
     impl HauntScript for Listener {
         fn contested(
             &mut self,
@@ -3793,7 +3797,7 @@ fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestRes
             second: u32,
             _rng: &mut fastrand::Rng,
         ) {
-            if let Ok(mut heard) = self.0.lock() {
+            if let Ok(mut heard) = self.heard.lock() {
                 heard.push((first, second));
             }
         }
@@ -3801,8 +3805,12 @@ fn a_contest_a_haunt_asks_for_offers_roll_aids_and_tells_the_script() -> TestRes
 
     let mut rig = three_players()?;
     let heard = Arc::new(Mutex::new(Vec::new()));
-    rig.game
-        .register_script(1, Box::new(Listener(Arc::clone(&heard))));
+    rig.game.register_script(
+        1,
+        Box::new(Listener {
+            heard: Arc::clone(&heard),
+        }),
+    );
     let omen = rig
         .data
         .haunt_chart

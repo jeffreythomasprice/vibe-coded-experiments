@@ -27,7 +27,7 @@ const CEILING: &str = "ceiling:";
 const HURT: &str = "hurt:";
 const PUZZLE_ROLL: &str = "puzzle_roll:";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Treasure {
     /// Clues not yet put down.
     spare: Vec<u32>,

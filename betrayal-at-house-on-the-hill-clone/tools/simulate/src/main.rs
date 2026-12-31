@@ -6,6 +6,8 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod profile;
+
 use autoplay::{Ending, Report, Scenario, ScenarioError};
 use clap::Parser;
 use data::{DataError, GameData, Winner};
@@ -32,6 +34,10 @@ struct Args {
     /// Print the log of every game.
     #[arg(long)]
     log: bool,
+    /// Measure what saves of each game would cost with a snapshot every so many turns,
+    /// write one row per turn of every game to this CSV, and its summary beside it.
+    #[arg(long)]
+    save_profile: Option<PathBuf>,
     #[arg(long, default_value = "data.toml")]
     data: PathBuf,
 }
@@ -137,7 +143,7 @@ fn run(args: &Args) -> Result<bool, SimulateError> {
     // Every seed is played at once; `AUTOPLAY_THREADS=1` plays them one at a time.
     let played = autoplay::par_map(&seeds, |&seed| {
         tracing::debug!(seed, "playing");
-        autoplay::play(&data, &scenario, seed)
+        autoplay::play_profiled(&data, &scenario, seed, args.save_profile.is_some())
             .map_err(|source| SimulateError::Seed { seed, source })
     });
     let mut out = io::stdout().lock();
@@ -155,6 +161,9 @@ fn run(args: &Args) -> Result<bool, SimulateError> {
 
     if args.seed.is_none() {
         summary(&mut out, &reports)?;
+    }
+    if let Some(path) = &args.save_profile {
+        profile::write(&mut out, path, &reports)?;
     }
     let checks = autoplay::check(&scenario, &reports, whole);
     for check in &checks {

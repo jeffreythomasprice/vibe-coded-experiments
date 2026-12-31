@@ -17,7 +17,7 @@ const SPELL: &str = "frog_spell:";
 const BOLT: &str = "frog_bolt:";
 const REVERSE: &str = "frog_unfrog";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Frog {
     begun: bool,
     cat_out: bool,

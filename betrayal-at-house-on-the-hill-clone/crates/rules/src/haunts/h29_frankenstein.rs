@@ -17,10 +17,10 @@ const FLING: &str = "frankenstein:throw";
 const DODGE: &str = "frankenstein:dodge";
 const SHOVE: &str = "frankenstein:push";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Frankenstein {
     /// The laboratory being put in the house.
-    lab: &'static str,
+    lab: String,
     /// What the hero threw the Torch with, while the Monster rolls to dodge.
     thrown: u32,
 }
@@ -55,7 +55,7 @@ impl HauntScript for Frankenstein {
                         .filter(|place| place.0 == Area::SecondFloor)
                         .collect();
                     if let Some(chooser) = traitor.filter(|_| !places.is_empty()) {
-                        self.lab = lab;
+                        self.lab = lab.to_owned();
                         let prompt = format!(
                             "Where does the {} go? The Monster starts there.",
                             lab.replace('_', " ")
@@ -96,7 +96,7 @@ impl HauntScript for Frankenstein {
     ) {
         let placed = match key {
             WHICH => true,
-            BUILD => game.build_room_at(self.lab, at, rng),
+            BUILD => game.build_room_at(&self.lab, at, rng),
             _ => return,
         };
         if placed {

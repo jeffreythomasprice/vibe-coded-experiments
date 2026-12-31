@@ -41,7 +41,7 @@ const ORGAN_WAYS: [&str; 2] = ["play_organ", "play_organ_music"];
 /// Where the first Bats are, three in one of each pair.
 const ROOSTS: [[&str; 2]; 2] = [["tower", "attic"], ["chasm", "catacombs"]];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Bats {
     /// Who has Bats on them, and how many.
     clinging: Vec<u32>,
@@ -59,7 +59,7 @@ pub(super) struct Bats {
     swat: Option<Swat>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Swat {
     member: usize,
     bitten: usize,

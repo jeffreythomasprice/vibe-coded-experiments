@@ -9,14 +9,14 @@ use super::Room;
 pub(super) const GRABBED: &str = "grabbed";
 
 /// One creature: its root, the part that hunts and whom that holds.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Pair {
     root: u32,
     grabber: u32,
     holds: Option<usize>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Pairs(Vec<Pair>);
 
 impl Pairs {

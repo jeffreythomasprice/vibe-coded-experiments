@@ -38,7 +38,7 @@ const OPENINGS: [&str; 12] = [
 const STAIRS: &str = "stairs_from_basement";
 const HEART: [&str; 3] = ["foyer", "entrance_hall", "grand_staircase"];
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct United {
     /// Who set the furnace, until it blows.
     stoker: Option<usize>,

@@ -11,7 +11,7 @@ const MOVE: &str = "leave_chamber";
 const PLACE: &str = "place_rat";
 const CALL: &str = "call_rat_room";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Piper {
     /// The traitor has been in the Pentagram Chamber.
     reached: bool,

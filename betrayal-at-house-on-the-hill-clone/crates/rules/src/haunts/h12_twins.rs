@@ -10,7 +10,7 @@ const BALL: &str = "crystal_ball";
 const BORROW: &str = "borrow:";
 const LEND: &str = "lend:";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Twins {
     /// Each Twin and whose it is.
     twins: Vec<(u32, usize)>,

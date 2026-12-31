@@ -20,7 +20,7 @@ const HEAL: &str = "buried:heal";
 /// The basement rooms there are at least to hide in.
 const ROOMS: usize = 5;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Buried {
     grave: Option<Room>,
     /// Rooms searched this turn.

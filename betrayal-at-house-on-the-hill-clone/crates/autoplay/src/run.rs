@@ -78,6 +78,8 @@ pub struct Report {
     pub rounds: u32,
     /// The highest each counter of the haunt got.
     pub counters: BTreeMap<String, i64>,
+    /// What a save would cost at each turn, if the game was profiled.
+    pub samples: Vec<crate::profile::TurnSample>,
 }
 
 /// The member's Might, Speed, Sanity and Knowledge.
@@ -97,6 +99,10 @@ struct Record {
     counters: BTreeMap<String, i64>,
     /// How many entries of the game's log are written down.
     printed: usize,
+    /// Whether to measure what saves of the game would cost.
+    profile: bool,
+    samples: Vec<crate::profile::TurnSample>,
+    seed: u64,
 }
 
 impl Record {
@@ -538,7 +544,10 @@ fn add_to_haunt(
 
 /// How the game ends if what the server wrote down of it, played again, does not make the
 /// same game.
-fn journal_ending(play: &Play) -> Option<Ending> {
+fn journal_ending(play: &Play, record: &mut Record) -> Option<Ending> {
+    if record.profile {
+        record.samples = play.profile(record.seed);
+    }
     play.verify_journal()
         .err()
         .map(|reason| Ending::Panicked(format!("the journal does not replay: {reason}")))
@@ -573,7 +582,7 @@ fn run(
             continue;
         }
         if moves >= limit {
-            return Ok(journal_ending(&play).unwrap_or(Ending::MoveLimit));
+            return Ok(journal_ending(&play, record).unwrap_or(Ending::MoveLimit));
         }
         moves += 1;
         let line = act(&mut play);
@@ -590,7 +599,7 @@ fn run(
     if !begun {
         record.take_start(&play.client);
     }
-    if let Some(ending) = journal_ending(&play) {
+    if let Some(ending) = journal_ending(&play, record) {
         return Ok(ending);
     }
     Ok(match play.client.outcome() {
@@ -605,8 +614,22 @@ fn run(
 /// Plays one seed of the scenario. A panic in the game is caught and reported as how the
 /// game ended.
 pub fn play(data: &GameData, scenario: &Scenario, seed: u64) -> Result<Report, ScenarioError> {
+    play_profiled(data, scenario, seed, false)
+}
+
+/// Plays one seed, and with `profile` measures what saving the game would cost.
+pub fn play_profiled(
+    data: &GameData,
+    scenario: &Scenario,
+    seed: u64,
+    profile: bool,
+) -> Result<Report, ScenarioError> {
     scenario.validate(data)?;
-    let mut record = Record::default();
+    let mut record = Record {
+        profile,
+        seed,
+        ..Record::default()
+    };
     let ending = catch_unwind(AssertUnwindSafe(|| run(data, scenario, seed, &mut record)));
     let ending = match ending {
         Ok(ending) => ending?,
@@ -627,5 +650,6 @@ pub fn play(data: &GameData, scenario: &Scenario, seed: u64) -> Result<Report, S
         start: record.start,
         rounds: record.rounds,
         counters: record.counters,
+        samples: record.samples,
     })
 }

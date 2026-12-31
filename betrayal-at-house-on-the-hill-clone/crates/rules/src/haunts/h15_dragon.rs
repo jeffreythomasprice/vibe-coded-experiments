@@ -26,7 +26,7 @@ const DON: &str = "don_armor";
 const DOFF: &str = "doff_armor";
 const PASS: &str = "pass_armor:";
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Dragon {
     /// The gear not yet put down.
     waiting: Vec<usize>,
